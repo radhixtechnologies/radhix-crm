@@ -339,6 +339,120 @@ const RealEstateDashboard = () => {
 
           {section === 'properties' && (
             <section className="re-panel re-listing-page">
+              <div
+                style={{
+                  background: '#ffffff',
+                  border: '1px solid #e2e8f0',
+                  borderRadius: '16px',
+                  padding: '16px 18px',
+                  marginBottom: '16px',
+                  boxShadow: '0 4px 16px rgba(15, 23, 42, 0.04)',
+                }}
+              >
+                <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: '12px', marginBottom: '12px' }}>
+                  <div>
+                    <h3 style={{ margin: 0, fontSize: '15px', fontWeight: 700, color: '#0f172a', display: 'flex', alignItems: 'center', gap: '8px' }}>
+                      <FiHome /> Visual Unit Inventory Matrix
+                    </h3>
+                    <p style={{ margin: '2px 0 0', fontSize: '12.5px', color: '#64748b' }}>
+                      Click any unit chip to update status, pricing, or booking details
+                    </p>
+                  </div>
+                  <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '8px' }}>
+                    <span style={{ fontSize: '12px', fontWeight: 600, padding: '4px 10px', borderRadius: '999px', background: '#dcfce7', color: '#166534' }}>
+                      Available: {properties.filter((p) => (p.status || 'available') === 'available').length}
+                    </span>
+                    <span style={{ fontSize: '12px', fontWeight: 600, padding: '4px 10px', borderRadius: '999px', background: '#fef3c7', color: '#92400e' }}>
+                      Reserved: {properties.filter((p) => ['reserved', 'under_offer'].includes(p.status)).length}
+                    </span>
+                    <span style={{ fontSize: '12px', fontWeight: 600, padding: '4px 10px', borderRadius: '999px', background: '#fee2e2', color: '#991b1b' }}>
+                      Sold / Rented: {properties.filter((p) => ['sold', 'rented'].includes(p.status)).length}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        const btn = e.currentTarget;
+                        const url = `${window.location.origin}/book/real-estate`;
+                        navigator.clipboard?.writeText(url);
+                        btn.textContent = 'Copied Link!';
+                        setTimeout(() => {
+                          btn.textContent = 'Copy Site Visit Link';
+                        }, 1800);
+                      }}
+                      style={{
+                        border: '1px solid #cbd5e1',
+                        background: '#f8fafc',
+                        color: '#0f172a',
+                        padding: '6px 11px',
+                        borderRadius: '8px',
+                        fontSize: '12px',
+                        fontWeight: 600,
+                        cursor: 'pointer',
+                      }}
+                    >
+                      Copy Site Visit Link
+                    </button>
+                    <a
+                      href="/book/real-estate"
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      style={{
+                        background: '#4f46e5',
+                        color: '#ffffff',
+                        padding: '6px 12px',
+                        borderRadius: '8px',
+                        fontSize: '12px',
+                        fontWeight: 600,
+                        textDecoration: 'none',
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        gap: '5px',
+                      }}
+                    >
+                      <FiCalendar /> Public Booking Page <FiArrowUpRight />
+                    </a>
+                  </div>
+                </div>
+                {filteredProperties.length > 0 && (
+                  <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px' }}>
+                    {filteredProperties.slice(0, 36).map((prop) => {
+                      const status = (prop.status || 'available').toLowerCase();
+                      const palette =
+                        status === 'sold' || status === 'rented'
+                          ? { bg: '#fee2e2', border: '#fca5a5', text: '#991b1b' }
+                          : status === 'reserved' || status === 'under_offer'
+                            ? { bg: '#fef3c7', border: '#fcd34d', text: '#92400e' }
+                            : { bg: '#dcfce7', border: '#86efac', text: '#166534' };
+                      return (
+                        <button
+                          key={prop._id || prop.code || prop.title}
+                          type="button"
+                          onClick={() => openProperty(prop)}
+                          title={`${prop.title} — ${status.toUpperCase()}`}
+                          style={{
+                            padding: '6px 11px',
+                            borderRadius: '10px',
+                            border: `1px solid ${palette.border}`,
+                            background: palette.bg,
+                            color: palette.text,
+                            fontSize: '12px',
+                            fontWeight: 600,
+                            cursor: 'pointer',
+                            display: 'inline-flex',
+                            alignItems: 'center',
+                            gap: '6px',
+                          }}
+                        >
+                          <span>{prop.code || prop.unitNumber || prop.title?.slice(0, 14) || 'Unit'}</span>
+                          <span style={{ opacity: 0.78, fontSize: '11px', textTransform: 'capitalize' }}>
+                            • {status.replace('_', ' ')}
+                          </span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
               <div className="re-toolbar">
                 <label className="re-search"><FiSearch /><input type="search" placeholder="Search property, location or code" value={search} onChange={(event) => setSearch(event.target.value)} /></label>
                 <span className="re-result-count">{filteredProperties.length} listings</span>

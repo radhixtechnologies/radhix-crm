@@ -231,6 +231,28 @@ const AiCallTriggerModal = ({ isOpen, onClose, lead, onCallCompleted }) => {
                 </div>
               </label>
 
+              {Array.isArray(config?.industryPresets) && config.industryPresets.length > 0 && (
+                <div className="ai-field-group" style={{ marginBottom: '14px' }}>
+                  <label>Quick Industry Script Preset (Optional)</label>
+                  <select
+                    defaultValue=""
+                    onChange={(e) => {
+                      const preset = config.industryPresets.find((item) => item.id === e.target.value);
+                      if (preset?.aiScript) {
+                        setCustomScript(preset.aiScript);
+                      }
+                    }}
+                  >
+                    <option value="">-- Select an Industry Hinglish Script --</option>
+                    {config.industryPresets.map((preset) => (
+                      <option key={preset.id} value={preset.id}>
+                        {preset.emoji ? `${preset.emoji} ` : ''}{preset.name}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              )}
+
               <div className="ai-field-group" style={{ marginBottom: '18px' }}>
                 <label>Call Objective / Custom Prompt Context</label>
                 <textarea

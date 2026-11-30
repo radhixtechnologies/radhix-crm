@@ -98,6 +98,8 @@ const SalonDashboard = lazy(() => import('./pages/salon/SalonDashboard'));
 const RetailDashboard = lazy(() => import('./pages/retail/RetailDashboard'));
 const GymDashboard = lazy(() => import('./pages/gym/GymDashboard'));
 const IndustryHub = lazy(() => import('./pages/industry/IndustryHub'));
+const IndustryAutomationHub = lazy(() => import('./pages/industry/IndustryAutomationHub'));
+const PublicBookingPortal = lazy(() => import('./pages/sales/PublicBookingPortal'));
 const MySubscription = lazy(() => import('./pages/subscription/MySubscription'));
 const BranchHub = lazy(() => import('./pages/branches/BranchHub'));
 const BrandingSettings = lazy(() => import('./pages/settings/BrandingSettings'));
@@ -275,6 +277,14 @@ const AppRoutes = () => {
       <Route
         path="/quote/:token"
         element={<PublicQuotationView />}
+      />
+      <Route
+        path="/book"
+        element={<PublicBookingPortal />}
+      />
+      <Route
+        path="/book/:vertical"
+        element={<PublicBookingPortal />}
       />
       <Route
         path="/change-password"
@@ -1209,6 +1219,16 @@ const AppRoutes = () => {
           <ProtectedRoute>
             <Layout>
               <IndustryHub />
+            </Layout>
+          </ProtectedRoute>
+        }
+      />
+      <Route
+        path="/industry/automation"
+        element={
+          <ProtectedRoute allowedRoles={['super_admin', 'admin', 'sales_manager']}>
+            <Layout>
+              <IndustryAutomationHub />
             </Layout>
           </ProtectedRoute>
         }

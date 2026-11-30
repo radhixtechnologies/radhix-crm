@@ -1,5 +1,6 @@
 const Lead = require('../../models/Lead');
 const AiCallLog = require('../../models/AiCallLog');
+const { INDUSTRY_PRESETS } = require('../../utils/industryPresets');
 const {
   SUPPORTED_PROVIDERS,
   maskApiKey,
@@ -46,6 +47,7 @@ exports.getAiCallingConfig = async (req, res) => {
         dndEndHour: config.dndEndHour,
         webhookUrl: buildWebhookUrl(req, config.webhookSecret),
         providers: SUPPORTED_PROVIDERS,
+        industryPresets: INDUSTRY_PRESETS,
       },
     });
   } catch (error) {

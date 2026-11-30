@@ -341,6 +341,7 @@ mountRoute('/api/webhooks/ai-call', './routes/aiWebhook');
 mountRoute('/api/webhooks/leads', './routes/externalLeadWebhook');
 mountRoute('/api/webhooks/whatsapp', './routes/whatsappWebhook');
 mountRoute('/api/public/quotations', './routes/publicQuotation');
+mountRoute('/api/industry-automation', './routes/industryAutomation');
 
 
 // Health check route
@@ -432,6 +433,13 @@ const startServer = async () => {
           });
         });
         console.log('✅ Hot-Lead SLA escalation guard started (runs every 15 minutes)');
+        const runIndustryRetentionReminders = require('./jobs/industryRetentionReminders');
+        cron.schedule('0 10,16 * * *', () => {
+          runIndustryRetentionReminders().catch((error) => {
+            console.error('[Industry Retention Cron] Scheduled run failed:', error);
+          });
+        });
+        console.log('✅ Industry retention & renewal reminders scheduled (10:00 & 16:00)');
         cron.schedule('*/5 * * * *', () => {
           sendSiteVisitReminders().catch((error) => {
             console.error('[Real Estate reminders] Scheduled check failed:', error);

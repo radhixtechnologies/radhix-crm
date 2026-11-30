@@ -783,6 +783,42 @@ const AiCallingConsole = () => {
                 </div>
 
                 <div className="ai-field-group" style={{ gridColumn: '1 / -1' }}>
+                  {Array.isArray(config.industryPresets) && config.industryPresets.length > 0 && (
+                    <div style={{ marginBottom: '10px', padding: '12px', background: '#f8fafc', border: '1px solid #e2e8f0', borderRadius: '10px' }}>
+                      <div style={{ fontSize: '12px', fontWeight: 700, color: '#334155', marginBottom: '8px' }}>
+                        1-Click Industry Script Presets (Auto-fills Hinglish AI Voice & WhatsApp Templates):
+                      </div>
+                      <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px' }}>
+                        {config.industryPresets.map((preset) => (
+                          <button
+                            type="button"
+                            key={preset.id}
+                            disabled={!canManageSettings}
+                            onClick={() =>
+                              setConfig((c) => ({
+                                ...c,
+                                systemScript: preset.aiScript,
+                                whatsappInterestedTemplate: preset.whatsappInterested,
+                                whatsappNoAnswerTemplate: preset.whatsappNoAnswer,
+                              }))
+                            }
+                            style={{
+                              border: '1px solid #cbd5e1',
+                              background: '#ffffff',
+                              padding: '5px 10px',
+                              borderRadius: '999px',
+                              fontSize: '12px',
+                              fontWeight: 600,
+                              color: '#1e293b',
+                              cursor: canManageSettings ? 'pointer' : 'default',
+                            }}
+                          >
+                            {preset.emoji} {preset.name}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  )}
                   <label>Default AI Call Prompt / Script Context</label>
                   <textarea
                     rows={3}

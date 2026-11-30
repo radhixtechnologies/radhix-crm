@@ -4,7 +4,7 @@ import { useAuth } from '../../context/AuthContext';
 import { useSidebar } from '../../context/SidebarContext';
 import { useIndustrySuite } from '../../context/IndustrySuiteContext';
 import { useBranding } from '../../context/BrandingContext';
-import { INDUSTRY_SUITES, getIndustrySuiteById } from '../../constants/industrySuites';
+import { INDUSTRY_SUITES } from '../../constants/industrySuites';
 import {
   FiLayout,
   FiUsers,
@@ -45,7 +45,7 @@ import './Sidebar.css';
 
 const Sidebar = () => {
   const { user, hasModuleAccess, isAdmin, isSuperAdmin } = useAuth();
-  const { activeSuiteId, currentSuite, isAllSuites, availableSuites } = useIndustrySuite();
+  const { currentSuite, isAllSuites, availableSuites } = useIndustrySuite();
   const { branding } = useBranding();
   const { isOpen, toggleSidebar, activeModule, setActiveModule, closeSidebar, openSidebar } = useSidebar();
   const location = useLocation();
@@ -249,6 +249,7 @@ const Sidebar = () => {
             { path: '/subscription', label: 'Plans & Quotas', icon: FiCreditCard },
             { path: '/branches', label: 'Branch Hub', icon: FiMapPin },
             { path: '/automation/workflows', label: 'Workflow Automations', icon: FiZap },
+            { path: '/industry/automation', label: 'Booking & Retention', icon: FiCalendar },
             { path: '/settings/branding', label: 'Brand & Theme', icon: FiLayers },
             { path: '/settings/audit-logs', label: 'Audit Trail', icon: FiShield },
           ] : []),
@@ -438,7 +439,7 @@ const Sidebar = () => {
         ],
       },
     ];
-  }, [isAllSuites, currentSuite, activeModule, hasModuleAccess, isAdmin, isSuperAdmin, user]);
+  }, [isAllSuites, currentSuite, availableSuites, activeModule, hasModuleAccess, isAdmin, isSuperAdmin, user]);
 
   // Toggle function for mobile menus
   const toggleMobileMenu = (key) => {

@@ -17,7 +17,6 @@ import './IndustryHub.css';
 const IndustryHub = () => {
   const { activeSuiteId, setSuite, isAllSuites } = useIndustrySuite();
   const [search, setSearch] = useState('');
-  const [selectedCategory, setSelectedCategory] = useState('all');
   const navigate = useNavigate();
 
   const filteredSuites = useMemo(() => {
@@ -119,6 +118,15 @@ const IndustryHub = () => {
               <span>Switch to All-in-One Enterprise Mode</span>
             </button>
           )}
+          <button
+            type="button"
+            className="reset-mode-btn"
+            style={{ marginTop: '8px', background: '#059669', color: '#ffffff', borderColor: '#059669' }}
+            onClick={() => navigate('/industry/automation')}
+          >
+            <FiZap />
+            <span>Open Booking Portals & Retention Hub</span>
+          </button>
         </div>
       </div>
 
@@ -214,6 +222,17 @@ const IndustryHub = () => {
                 >
                   {isActive ? 'Current Vertical' : 'Set as Active'}
                 </button>
+
+                <a
+                  href={`/book/${suite.id}`}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="btn-set-active"
+                  style={{ textDecoration: 'none', textAlign: 'center' }}
+                  title="Open Public Booking Page for this vertical"
+                >
+                  Booking Link
+                </a>
               </div>
             </div>
           );
