@@ -179,3 +179,116 @@ exports.respondPublicQuotation = async (req, res) => {
     sendError(res, e);
   }
 };
+
+exports.convertQuotationToInvoice = async (req, res) => {
+  try {
+    const Invoice = require('../../models/Invoice');
+    const Client = require('../../models/Client');
+    const logActivity = require('../../utils/activityLogger');
+
+    const quotation = await Quotation.findOne({ _id: req.params.id, isDeleted: { $ne: true } })
+      .populate('client')
+      .populate('deal');
+    if (!quotation) return res.status(404).json({ success: false, message: 'Quotation not found' });
+
+    if (quotation.convertedToInvoice) {
+      const existing = await Invoice.findById(quotation.convertedToInvoice);
+      if (existing) {
+        return res.json({
+          success: true,
+          alreadyConverted: true,
+          data: existing,
+          message: 'Invoice already created from this quotation',
+        });
+      }
+    }
+
+    let clientId = quotation.client?._id || quotation.client || null;
+    const clientName = quotation.client?.name || quotation.customClientDetails?.name || 'Client';
+    const clientEmail = quotation.client?.email || quotation.customClientDetails?.email || '';
+    const clientPhone = quotation.client?.phone || quotation.customClientDetails?.phone || '';
+    const clientAddress = quotation.customClientDetails?.address || '';
+
+    if (!clientId) {
+      const createdClient = await Client.create({
+        name: clientName,
+        email: clientEmail,
+        phone: clientPhone,
+        company: quotation.customClientDetails?.company || clientName,
+        status: 'active',
+      });
+      clientId = createdClient._id;
+      quotation.client = clientId;
+    }
+
+    const invoiceCount = await Invoice.countDocuments();
+    const invoiceNumber = `INV-${String(invoiceCount + 1).padStart(6, '0')}`;
+
+    const mappedItems = (Array.isArray(quotation.items) ? quotation.items : []).map((item) => {
+      const qty = Number(item.quantity) || 1;
+      const rate = Number(item.unitPrice ?? item.rate) || 0;
+      const disc = Number(item.discount) || 0;
+      const net = qty * rate * (1 - disc / 100);
+      return {
+        name: item.name || item.description || 'Service Item',
+        description: item.description || item.name || '',
+        quantity: qty,
+        unit: item.unit || 'NOS',
+        rate,
+        taxRate: Number(quotation.taxRate) || 0,
+        amount: Math.round(net * 100) / 100,
+      };
+    });
+
+    const totalAmount = Number(quotation.grandTotal ?? quotation.total ?? 0);
+    const invoice = await Invoice.create({
+      invoiceNumber,
+      client: clientId,
+      relatedDeal: quotation.deal?._id || quotation.deal || null,
+      issueDate: new Date(),
+      dueDate: new Date(Date.now() + 15 * 24 * 60 * 60 * 1000),
+      items: mappedItems,
+      billedTo: {
+        name: clientName,
+        address: clientAddress,
+      },
+      subtotal: Number(quotation.subtotal) || totalAmount,
+      tax: Number(quotation.taxAmount) || 0,
+      taxRate: Number(quotation.taxRate) || 0,
+      discount: Number(quotation.totalDiscount) || 0,
+      total: totalAmount,
+      balanceDue: totalAmount,
+      status: 'sent',
+      customerNotes: quotation.notes || '',
+      terms: quotation.paymentTerms || '',
+      notes: `Converted from Quotation ${quotation.quotationNumber}`,
+      createdBy: req.user._id,
+    });
+
+    quotation.convertedToInvoice = invoice._id;
+    quotation.convertedAt = new Date();
+    if (['draft', 'sent'].includes(quotation.status)) {
+      quotation.status = 'accepted';
+      quotation.acceptedAt = quotation.acceptedAt || new Date();
+    }
+    await quotation.save();
+
+    await logActivity(
+      req.user._id,
+      'convert',
+      'sales',
+      'Quotation',
+      quotation._id,
+      { quotationNumber: quotation.quotationNumber, invoiceId: invoice._id, invoiceNumber },
+      req.ip
+    );
+
+    res.status(201).json({
+      success: true,
+      data: invoice,
+      message: `Converted to GST Invoice #${invoiceNumber}!`,
+    });
+  } catch (e) {
+    sendError(res, e);
+  }
+};

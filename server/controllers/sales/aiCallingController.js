@@ -123,6 +123,22 @@ exports.updateAiCallingConfig = async (req, res) => {
     company.aiCalling = updatedAi;
     await company.save();
 
+    const logActivity = require('../../utils/activityLogger');
+    await logActivity(
+      req.user._id,
+      'config_change',
+      'settings',
+      'AiCalling',
+      company._id,
+      {
+        enabled: updatedAi.enabled,
+        provider: updatedAi.provider,
+        autoWhatsAppAfterCall: updatedAi.autoWhatsAppAfterCall,
+        autoRetryEnabled: updatedAi.autoRetryEnabled,
+      },
+      req.ip
+    );
+
     res.json({
       success: true,
       message: 'AI Calling configuration saved successfully',

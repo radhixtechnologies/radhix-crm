@@ -14,6 +14,7 @@ const QuotationDetails = () => {
     const [loading, setLoading] = useState(true);
     const [sharingLink, setSharingLink] = useState(false);
     const [shareFeedback, setShareFeedback] = useState('');
+    const [convertingInvoice, setConvertingInvoice] = useState(false);
     const API_URL = import.meta.env.VITE_API_URL ? import.meta.env.VITE_API_URL.replace('/api', '') : 'http://localhost:5000';
 
     useEffect(() => {
@@ -110,6 +111,28 @@ const QuotationDetails = () => {
         }
     };
 
+    const handleConvertToInvoice = async () => {
+        if (!quotation) return;
+        if (quotation.convertedToInvoice) {
+            navigate(`/finance/invoices/${quotation.convertedToInvoice}`);
+            return;
+        }
+        if (!window.confirm(`Convert Quotation ${quotation.quotationNumber} into a GST Invoice?`)) return;
+        try {
+            setConvertingInvoice(true);
+            const res = await growthService.convertQuotationToInvoice(id);
+            if (res.data?.success && res.data.data?._id) {
+                alert(res.data.message || 'GST Invoice created!');
+                navigate(`/finance/invoices/${res.data.data._id}`);
+            }
+        } catch (error) {
+            console.error('Error converting quotation to invoice:', error);
+            alert(error.response?.data?.message || 'Failed to convert quotation to GST invoice');
+        } finally {
+            setConvertingInvoice(false);
+        }
+    };
+
     const getStatusColor = (status) => {
         switch (status) {
             case 'accepted': return '#10b981';
@@ -196,6 +219,14 @@ const QuotationDetails = () => {
                                 style={{ background: 'linear-gradient(135deg, #059669 0%, #10b981 100%)', border: 'none' }}
                             >
                                 <FiShare2 /> {sharingLink ? 'Sharing...' : 'Share Client Link'}
+                            </button>
+                            <button
+                                className="btn btn-primary"
+                                onClick={handleConvertToInvoice}
+                                disabled={convertingInvoice}
+                                style={{ background: 'linear-gradient(135deg, #4f46e5 0%, #2563eb 100%)', border: 'none' }}
+                            >
+                                <FiDollarSign /> {quotation.convertedToInvoice ? 'View Invoice' : convertingInvoice ? 'Converting...' : 'Convert to Invoice'}
                             </button>
                             {quotation.pdfUrl && (
                                 <a

@@ -3,6 +3,7 @@ const Employee = require('../../models/Employee');
 const Lead = require('../../models/Lead');
 const { resolveCompanyRecord, maskApiKey, isMaskedValue, getEffectiveAiConfig, initiateAiCallForLead } = require('../../services/aiCallingService');
 const { parseExternalLeadPayload, intakeLeadWithRouting } = require('../../utils/leadIntake');
+const logActivity = require('../../utils/activityLogger');
 
 const sendError = (res, error) => res.status(error.statusCode || 500).json({ success: false, message: error.message });
 const getRoleSlug = (user) => (typeof user?.role === 'object' ? user.role?.slug : user?.role);
@@ -55,6 +56,8 @@ exports.getLeadRoutingConfig = async (req, res) => {
         roundRobinEnabled: Boolean(routing.roundRobinEnabled),
         duplicateGuardEnabled: routing.duplicateGuardEnabled !== false,
         autoCallExternalLeads: Boolean(routing.autoCallExternalLeads),
+        slaAutoReassignEnabled: Boolean(routing.slaAutoReassignEnabled),
+        slaHours: Number(routing.slaHours) || 4,
         hasWebhookSecret: Boolean(routing.externalWebhookSecret),
         webhookSecretMasked: routing.externalWebhookSecret ? maskApiKey(routing.externalWebhookSecret) : '',
         webhookUrls: buildExternalWebhookUrls(req, routing.externalWebhookSecret),
@@ -87,6 +90,8 @@ exports.updateLeadRoutingConfig = async (req, res) => {
       duplicateGuardEnabled,
       autoCallExternalLeads,
       externalWebhookSecret,
+      slaAutoReassignEnabled,
+      slaHours,
     } = req.body;
 
     company.leadRouting = {
@@ -100,17 +105,38 @@ exports.updateLeadRoutingConfig = async (req, res) => {
         externalWebhookSecret !== undefined && !isMaskedValue(externalWebhookSecret)
           ? String(externalWebhookSecret).trim()
           : existing.externalWebhookSecret,
+      slaAutoReassignEnabled:
+        slaAutoReassignEnabled !== undefined ? Boolean(slaAutoReassignEnabled) : existing.slaAutoReassignEnabled,
+      slaHours:
+        slaHours !== undefined ? Math.min(72, Math.max(1, Number(slaHours) || 4)) : existing.slaHours || 4,
     };
 
     await company.save();
 
+    await logActivity(
+      req.user._id,
+      'config_change',
+      'settings',
+      'LeadRouting',
+      company._id,
+      {
+        roundRobinEnabled: company.leadRouting.roundRobinEnabled,
+        duplicateGuardEnabled: company.leadRouting.duplicateGuardEnabled,
+        slaAutoReassignEnabled: company.leadRouting.slaAutoReassignEnabled,
+        slaHours: company.leadRouting.slaHours,
+      },
+      req.ip
+    );
+
     res.json({
       success: true,
-      message: 'Lead Routing & Protection settings saved!',
+      message: 'Lead Routing, SLA & Protection settings saved!',
       data: {
         roundRobinEnabled: company.leadRouting.roundRobinEnabled,
         duplicateGuardEnabled: company.leadRouting.duplicateGuardEnabled,
         autoCallExternalLeads: company.leadRouting.autoCallExternalLeads,
+        slaAutoReassignEnabled: company.leadRouting.slaAutoReassignEnabled,
+        slaHours: company.leadRouting.slaHours,
         hasWebhookSecret: Boolean(company.leadRouting.externalWebhookSecret),
         webhookSecretMasked: company.leadRouting.externalWebhookSecret ? maskApiKey(company.leadRouting.externalWebhookSecret) : '',
         webhookUrls: buildExternalWebhookUrls(req, company.leadRouting.externalWebhookSecret),

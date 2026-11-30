@@ -132,6 +132,10 @@ const leadSchema = new mongoose.Schema({
     type: Date,
     default: null,
   },
+  slaEscalatedAt: {
+    type: Date,
+    default: null,
+  },
   notes: [
     {
       content: String,

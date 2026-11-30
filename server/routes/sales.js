@@ -235,8 +235,9 @@ router.route('/quotations/:id')
 
 router.post('/quotations/:id/send', checkModuleAccess('sales'), sendQuotation);
 router.post('/quotations/:id/generate-pdf', checkModuleAccess('sales'), generatePDF);
-const { shareQuotationLink } = require('../controllers/sales/quotationController');
+const { shareQuotationLink, convertQuotationToInvoice } = require('../controllers/sales/quotationController');
 router.post('/quotations/:id/share-link', checkModuleAccess('sales'), shareQuotationLink);
+router.post('/quotations/:id/convert-to-invoice', checkModuleAccess('sales'), convertQuotationToInvoice);
 
 // Follow-up routes - Admin only
 router.route('/followups')

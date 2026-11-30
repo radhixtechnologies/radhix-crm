@@ -67,6 +67,8 @@ const LeadRoutingSettings = () => {
     roundRobinEnabled: false,
     duplicateGuardEnabled: true,
     autoCallExternalLeads: false,
+    slaAutoReassignEnabled: false,
+    slaHours: 4,
     externalWebhookSecret: '',
     hasWebhookSecret: false,
     webhookSecretMasked: '',
@@ -114,6 +116,8 @@ const LeadRoutingSettings = () => {
         roundRobinEnabled: config.roundRobinEnabled,
         duplicateGuardEnabled: config.duplicateGuardEnabled,
         autoCallExternalLeads: config.autoCallExternalLeads,
+        slaAutoReassignEnabled: config.slaAutoReassignEnabled,
+        slaHours: Number(config.slaHours) || 4,
       };
       if (config.externalWebhookSecret && !config.externalWebhookSecret.includes('••••')) {
         payload.externalWebhookSecret = config.externalWebhookSecret.trim();
@@ -313,6 +317,33 @@ const LeadRoutingSettings = () => {
                     onChange={(e) => setConfig((c) => ({ ...c, autoCallExternalLeads: e.target.checked }))}
                   />
                 </label>
+
+                <label className={`routing-switch ${config.slaAutoReassignEnabled ? 'on' : ''}`} style={{ justifyContent: 'space-between' }}>
+                  <span>Hot-Lead SLA Guard (Auto-Reassign if Untouched)</span>
+                  <input
+                    type="checkbox"
+                    disabled={!canEdit}
+                    checked={config.slaAutoReassignEnabled}
+                    onChange={(e) => setConfig((c) => ({ ...c, slaAutoReassignEnabled: e.target.checked }))}
+                  />
+                </label>
+
+                {config.slaAutoReassignEnabled && (
+                  <div className="routing-field">
+                    <label>SLA Timeout Before Auto-Reassign</label>
+                    <select
+                      disabled={!canEdit}
+                      value={config.slaHours}
+                      onChange={(e) => setConfig((c) => ({ ...c, slaHours: Number(e.target.value) }))}
+                    >
+                      <option value={1}>After 1 Hour</option>
+                      <option value={2}>After 2 Hours</option>
+                      <option value={4}>After 4 Hours</option>
+                      <option value={8}>After 8 Hours</option>
+                      <option value={24}>After 24 Hours</option>
+                    </select>
+                  </div>
+                )}
               </div>
 
               <div className="routing-field" style={{ marginBottom: '14px' }}>

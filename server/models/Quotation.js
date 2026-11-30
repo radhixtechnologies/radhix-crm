@@ -41,6 +41,8 @@ const quotationSchema = new mongoose.Schema({
     signedAt: { type: Date, default: null },
     ipAddress: { type: String, default: '' },
   },
+  convertedToInvoice: { type: mongoose.Schema.Types.ObjectId, ref: 'Invoice', default: null },
+  convertedAt: Date,
   isDeleted: { type: Boolean, default: false }
 }, { timestamps: true });
 

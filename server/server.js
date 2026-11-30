@@ -339,6 +339,7 @@ mountRoute('/api/workflows', './routes/workflows');
 mountRoute('/api/branches', './routes/branches');
 mountRoute('/api/webhooks/ai-call', './routes/aiWebhook');
 mountRoute('/api/webhooks/leads', './routes/externalLeadWebhook');
+mountRoute('/api/webhooks/whatsapp', './routes/whatsappWebhook');
 mountRoute('/api/public/quotations', './routes/publicQuotation');
 
 
@@ -424,6 +425,13 @@ const startServer = async () => {
           });
         });
         console.log('✅ AI Call auto-retry scheduler started (runs every 10 minutes)');
+        const leadSlaEscalation = require('./jobs/leadSlaEscalation');
+        cron.schedule('*/15 * * * *', () => {
+          leadSlaEscalation().catch((error) => {
+            console.error('[Lead SLA Cron] Scheduled check failed:', error);
+          });
+        });
+        console.log('✅ Hot-Lead SLA escalation guard started (runs every 15 minutes)');
         cron.schedule('*/5 * * * *', () => {
           sendSiteVisitReminders().catch((error) => {
             console.error('[Real Estate reminders] Scheduled check failed:', error);

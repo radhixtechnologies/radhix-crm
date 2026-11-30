@@ -691,6 +691,24 @@ const processAiCallWebhook = async ({ payload, querySecret = '', headerSecret = 
                 ? 'sent'
                 : 'failed';
             if (waRes?.success) {
+              const WhatsAppMessage = require('../models/WhatsAppMessage');
+              const { normalizePhoneDigits10 } = require('../utils/leadIntake');
+              const digits10 = normalizePhoneDigits10(lead.phone);
+              if (digits10) {
+                await WhatsAppMessage.create({
+                  tenantCompany: callLog.tenantCompany || lead.tenantCompany || null,
+                  lead: lead._id,
+                  phoneDigits: digits10,
+                  displayPhone: lead.phone,
+                  contactName: lead.name || '',
+                  direction: 'outbound',
+                  body: waMessage,
+                  waMessageId: waRes.messageId || '',
+                  status: waRes.simulated ? 'simulated' : 'sent',
+                  assignedEmployee: lead.assignedTo || null,
+                  isReadByTeam: true,
+                }).catch(() => {});
+              }
               await recordLeadRemarkAndFollowUp({
                 lead,
                 user: systemActor,

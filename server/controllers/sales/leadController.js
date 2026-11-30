@@ -8,6 +8,7 @@ const { executeWorkflowEngine } = require('../workflowController');
 const { applyTenantScope, getTenantCompanyId } = require('../../utils/tenantHelper');
 const { getIstDayRange, recordLeadRemarkAndFollowUp } = require('../../utils/followUpSync');
 const { intakeLeadWithRouting } = require('../../utils/leadIntake');
+const logActivity = require('../../utils/activityLogger');
 
 const sendError = (res, error) => res.status(error.statusCode || 500).json({ success: false, message: error.message });
 const roleSlug = (user) => typeof user?.role === 'object' ? user.role?.slug : user?.role;
@@ -325,6 +326,7 @@ exports.deleteLead = async (req, res) => {
       { new: true },
     );
     if (!data) return res.status(404).json({ success: false, message: 'Lead not found' });
+    await logActivity(req.user._id, 'delete', 'sales', 'Lead', data._id, { name: data.name, phone: data.phone }, req.ip);
     res.json({ success: true, data, message: 'Lead deleted' });
   } catch (error) {
     sendError(res, error);
@@ -560,6 +562,27 @@ exports.bulkDeleteLeads = async (req, res) => {
     const result = await Lead.updateMany(
       { _id: { $in: leadIds } },
       { isDeleted: true, updatedAt: new Date() }
+    );
+
+    await logActivity(
+      req.user._id,
+      'delete',
+      'sales',
+      'LeadBulk',
+      null,
+      { count: result.modifiedCount, leadIds },
+      req.ip
+    );
+
+    const logActivity = require('../../utils/activityLogger');
+    await logActivity(
+      req.user._id,
+      'delete',
+      'sales',
+      'LeadBulk',
+      null,
+      { count: result.modifiedCount, leadIds: leadIds.slice(0, 20) },
+      req.ip
     );
 
     res.json({

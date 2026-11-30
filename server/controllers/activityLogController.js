@@ -60,6 +60,14 @@ exports.getActivityLogs = async (req, res) => {
     if (req.query.action) {
       query.action = req.query.action;
     }
+    if (req.query.search) {
+      const rx = { $regex: String(req.query.search).trim().replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), $options: 'i' };
+      query.$or = [{ entity: rx }, { action: rx }, { module: rx }];
+    }
+    if (req.query.search) {
+      const rx = { $regex: String(req.query.search).trim().replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), $options: 'i' };
+      query.$or = [{ entity: rx }, { action: rx }, { module: rx }];
+    }
     if (req.query.startDate && req.query.endDate) {
       query.createdAt = {
         $gte: new Date(req.query.startDate),

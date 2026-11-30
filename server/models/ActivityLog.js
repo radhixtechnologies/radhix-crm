@@ -9,7 +9,7 @@ const activityLogSchema = new mongoose.Schema({
   action: {
     type: String,
     required: true,
-    enum: ['create', 'update', 'delete', 'view', 'login', 'logout', 'convert'],
+    enum: ['create', 'update', 'delete', 'view', 'login', 'logout', 'convert', 'export', 'ai_call', 'config_change'],
   },
   module: {
     type: String,

@@ -101,6 +101,7 @@ const IndustryHub = lazy(() => import('./pages/industry/IndustryHub'));
 const MySubscription = lazy(() => import('./pages/subscription/MySubscription'));
 const BranchHub = lazy(() => import('./pages/branches/BranchHub'));
 const BrandingSettings = lazy(() => import('./pages/settings/BrandingSettings'));
+const AuditLogViewer = lazy(() => import('./pages/settings/AuditLogViewer'));
 const WorkflowAutomation = lazy(() => import('./pages/automation/WorkflowAutomation'));
 const PublicLeadForm = lazy(() => import('./pages/sales/PublicLeadForm'));
 const LeadFormBuilder = lazy(() => import('./pages/sales/LeadFormBuilder'));
@@ -136,6 +137,7 @@ const AddCampaign = lazy(() => import('./pages/marketing/AddCampaign'));
 const CampaignDetails = lazy(() => import('./pages/marketing/CampaignDetails'));
 const MarketingDashboard = lazy(() => import('./pages/marketing/MarketingDashboard'));
 const WhatsAppMarketing = lazy(() => import('./pages/marketing/WhatsAppMarketing'));
+const WhatsAppInbox = lazy(() => import('./pages/marketing/WhatsAppInbox'));
 const EmailList = lazy(() => import('./pages/marketing/EmailList'));
 const SegmentList = lazy(() => import('./pages/marketing/SegmentList'));
 const CreateEmail = lazy(() => import('./pages/marketing/CreateEmail'));
@@ -1231,6 +1233,16 @@ const AppRoutes = () => {
         }
       />
       <Route
+        path="/settings/audit-logs"
+        element={
+          <ProtectedRoute allowedRoles={['super_admin', 'admin', 'sales_manager']}>
+            <Layout>
+              <AuditLogViewer />
+            </Layout>
+          </ProtectedRoute>
+        }
+      />
+      <Route
         path="/automation/workflows"
         element={
           <ProtectedRoute allowedRoles={['super_admin', 'admin']}>
@@ -1496,6 +1508,16 @@ const AppRoutes = () => {
           <ProtectedRoute requiredModule="sales">
             <Layout>
               <LeadRoutingSettings />
+            </Layout>
+          </ProtectedRoute>
+        }
+      />
+      <Route
+        path="/sales/whatsapp-inbox"
+        element={
+          <ProtectedRoute requiredModule="sales">
+            <Layout>
+              <WhatsAppInbox />
             </Layout>
           </ProtectedRoute>
         }
@@ -1977,6 +1999,16 @@ const AppRoutes = () => {
           <ProtectedRoute requiredModule="marketing">
             <Layout>
               <WhatsAppMarketing />
+            </Layout>
+          </ProtectedRoute>
+        }
+      />
+      <Route
+        path="/marketing/whatsapp-inbox"
+        element={
+          <ProtectedRoute requiredModule="marketing">
+            <Layout>
+              <WhatsAppInbox />
             </Layout>
           </ProtectedRoute>
         }

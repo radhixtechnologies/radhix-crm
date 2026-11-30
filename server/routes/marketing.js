@@ -6,6 +6,7 @@ const segmentController = require('../controllers/segmentController');
 const automationController = require('../controllers/automationController');
 const marketingReportsController = require('../controllers/marketingReportsController');
 const whatsappController = require('../controllers/whatsappController');
+const whatsappInboxController = require('../controllers/whatsappInboxController');
 
 // WhatsApp Marketing & Automation Routes
 router.get('/whatsapp/campaigns', protect, whatsappController.getCampaigns);
@@ -14,6 +15,10 @@ router.post('/whatsapp/templates', protect, whatsappController.createTemplate);
 router.post('/whatsapp/send-single', protect, whatsappController.sendSingle);
 router.post('/whatsapp/broadcast', protect, whatsappController.sendBroadcast);
 router.get('/whatsapp/status', protect, whatsappController.getStatus);
+router.get('/whatsapp/inbox/threads', protect, whatsappInboxController.getInboxThreads);
+router.get('/whatsapp/inbox/messages/:phone', protect, whatsappInboxController.getThreadMessages);
+router.post('/whatsapp/inbox/send', protect, whatsappInboxController.sendInboxReply);
+router.post('/whatsapp/inbox/simulate-reply', protect, whatsappInboxController.simulateInboundClientReply);
 
 // Email Routes
 router.get('/emails', protect, emailController.getAllEmails);

@@ -38,6 +38,7 @@ import {
   FiMapPin,
   FiCpu,
   FiRepeat,
+  FiShield,
 } from 'react-icons/fi';
 import { FaWhatsapp } from 'react-icons/fa';
 import './Sidebar.css';
@@ -249,6 +250,7 @@ const Sidebar = () => {
             { path: '/branches', label: 'Branch Hub', icon: FiMapPin },
             { path: '/automation/workflows', label: 'Workflow Automations', icon: FiZap },
             { path: '/settings/branding', label: 'Brand & Theme', icon: FiLayers },
+            { path: '/settings/audit-logs', label: 'Audit Trail', icon: FiShield },
           ] : []),
           ...(isSuperAdmin ? [{ path: '/settings', label: 'System Settings', icon: FiSettings }] : []),
         ],
@@ -286,6 +288,7 @@ const Sidebar = () => {
           { path: '/sales/followups', label: 'Follow-ups', icon: FiClock },
           { path: '/sales/ai-calling', label: 'AI Calling', icon: FiCpu },
           { path: '/sales/routing', label: 'Routing & Portals', icon: FiRepeat },
+          { path: '/sales/whatsapp-inbox', label: 'WhatsApp Inbox', icon: FaWhatsapp },
           { path: '/calendar', label: 'Calendar', icon: FiCalendar },
           { path: '/sales/pipeline', label: 'Pipeline', icon: FiBarChart2 },
           { path: '/sales/deals', label: 'Deals', icon: FiDollarSign },
@@ -345,6 +348,7 @@ const Sidebar = () => {
           { path: '/marketing', label: 'Dashboard', icon: FiLayout },
           { path: '/marketing/campaigns', label: 'Campaigns', icon: FiTarget },
           { path: '/marketing/whatsapp', label: 'WhatsApp', icon: FaWhatsapp },
+          { path: '/marketing/whatsapp-inbox', label: 'Live Inbox', icon: FaWhatsapp },
           { path: '/marketing/emails', label: 'Emails', icon: FiMail },
           { path: '/marketing/segments', label: 'Segments', icon: FiUsers },
         ],
@@ -426,10 +430,11 @@ const Sidebar = () => {
         key: 'settings',
         label: 'Settings',
         icon: FiSettings,
-        access: isSuperAdmin,
-        path: '/settings',
+        access: isAdmin || isSuperAdmin,
+        path: isSuperAdmin ? '/settings' : '/settings/audit-logs',
         subItems: [
-          { path: '/settings', label: 'System Settings', icon: FiSettings },
+          ...(isSuperAdmin ? [{ path: '/settings', label: 'System Settings', icon: FiSettings }] : []),
+          { path: '/settings/audit-logs', label: 'Audit Trail', icon: FiShield },
         ],
       },
     ];

@@ -177,6 +177,8 @@ const companySchema = new mongoose.Schema(
       duplicateGuardEnabled: { type: Boolean, default: true },
       autoCallExternalLeads: { type: Boolean, default: false },
       externalWebhookSecret: { type: String, default: '', trim: true },
+      slaAutoReassignEnabled: { type: Boolean, default: false },
+      slaHours: { type: Number, default: 4, min: 1, max: 72 },
     },
   },
   { timestamps: true }
