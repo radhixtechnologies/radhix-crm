@@ -110,15 +110,7 @@ const TaskDrawer = ({ isOpen, onClose, onTaskCreated }) => {
                 // Strategy: Let's fetch the current employee ID in `TaskDrawer` and send it.
                 // This avoids reliance on backend lookup which might be failing.
 
-                try {
-                    const response = await employeeService.getEmployees(); // This gets all or filtered, might be heavy?
-                    // Better: use the profile endpoint or search by user ID
-                    // Actually, let's just let the backend handle it but maybe `assignedTo` needs to be explicitly "self" or something?
-                    // No, let's try to fetch the employee details locally properly.
-
-                    // Optimization: We can just not delete it, and set it to a special flag or the user's ID if we have it.
-                    // But we don't have employee ID easily here without fetching.
-                } catch (e) { }
+                // Optimization: fetch current employee profile cleanly when needed by backend.
             }
             // End analysis.
 

@@ -102,6 +102,7 @@ const MySubscription = lazy(() => import('./pages/subscription/MySubscription'))
 const BranchHub = lazy(() => import('./pages/branches/BranchHub'));
 const BrandingSettings = lazy(() => import('./pages/settings/BrandingSettings'));
 const AuditLogViewer = lazy(() => import('./pages/settings/AuditLogViewer'));
+const NotificationsPage = lazy(() => import('./pages/settings/NotificationsPage'));
 const WorkflowAutomation = lazy(() => import('./pages/automation/WorkflowAutomation'));
 const PublicLeadForm = lazy(() => import('./pages/sales/PublicLeadForm'));
 const LeadFormBuilder = lazy(() => import('./pages/sales/LeadFormBuilder'));
@@ -1241,6 +1242,44 @@ const AppRoutes = () => {
             </Layout>
           </ProtectedRoute>
         }
+      />
+      <Route
+        path="/activity-logs"
+        element={
+          <ProtectedRoute allowedRoles={['super_admin', 'admin', 'sales_manager']}>
+            <Layout>
+              <AuditLogViewer />
+            </Layout>
+          </ProtectedRoute>
+        }
+      />
+      <Route
+        path="/notifications"
+        element={
+          <ProtectedRoute>
+            <Layout>
+              <NotificationsPage />
+            </Layout>
+          </ProtectedRoute>
+        }
+      />
+      <Route
+        path="/hrm/performance/goals/new"
+        element={
+          <ProtectedRoute>
+            <Layout>
+              <AllGoals />
+            </Layout>
+          </ProtectedRoute>
+        }
+      />
+      <Route
+        path="/finance/quotes"
+        element={<Navigate to="/sales/proposals?tab=quotations" replace />}
+      />
+      <Route
+        path="/finance/quotes/new"
+        element={<Navigate to="/sales/quotations/new" replace />}
       />
       <Route
         path="/automation/workflows"

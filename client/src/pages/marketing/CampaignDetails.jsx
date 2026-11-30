@@ -85,7 +85,7 @@ const CampaignDetails = () => {
                     <button className="btn btn-secondary" onClick={() => navigate(`/marketing/campaigns/edit/${id}`)}>
                         <FiEdit /> Edit
                     </button>
-                    <button className="btn btn-primary" onClick={() => navigate('/marketing/emails/create')}>
+                    <button className="btn btn-primary" onClick={() => navigate('/marketing/emails/new')}>
                         <FiSend /> New Email
                     </button>
                 </div>
@@ -355,7 +355,7 @@ const CampaignDetails = () => {
                             <div style={{ textAlign: 'center', padding: '24px 12px', color: 'var(--text-secondary)' }}>
                                 <p style={{ fontSize: '13px', marginBottom: '8px' }}>No email activities yet.</p>
                                 <button
-                                    onClick={() => navigate('/marketing/emails/create')}
+                                    onClick={() => navigate('/marketing/emails/new')}
                                     style={{
                                         color: 'var(--primary)',
                                         background: 'none',

@@ -65,7 +65,7 @@ const ApplicantsList = () => {
       setApplicants(prev => prev.map(app =>
         app._id === applicantId ? { ...app, status } : app
       ));
-    } catch (error) {
+    } catch {
       alert('Failed to update status');
       fetchApplicants();
     }
@@ -106,11 +106,18 @@ const ApplicantsList = () => {
           >
             🔧 Fix Database
           </button>
-          <button className="btn btn-secondary" onClick={() => {/* Share logic */ }}>
+          <button
+            className="btn btn-secondary"
+            onClick={() => {
+              const jobsUrl = `${window.location.origin}/hrm/recruitment/jobs`;
+              navigator.clipboard?.writeText(jobsUrl).catch(() => {});
+              alert(`Jobs directory link copied: ${jobsUrl}`);
+            }}
+          >
             <FiShare2 /> Share Job
           </button>
-          <button className="btn btn-primary" onClick={() => navigate('/hrm/recruitment/add-applicant')}>
-            <FiUserPlus /> Add Applicant
+          <button className="btn btn-primary" onClick={() => navigate('/hrm/recruitment/jobs')}>
+            <FiUserPlus /> Browse Jobs
           </button>
         </div>
       </div>
@@ -300,7 +307,7 @@ const ApplicantsList = () => {
               <button className="btn btn-secondary" onClick={() => setFilters({ status: '', atsStage: '', applicantType: '', search: '' })}>
                 Clear Filters
               </button>
-              <button className="btn btn-primary" onClick={() => navigate('/hrm/recruitment/add-job')}>
+              <button className="btn btn-primary" onClick={() => navigate('/hrm/recruitment/jobs')}>
                 View Jobs
               </button>
             </div>

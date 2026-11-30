@@ -139,7 +139,6 @@ const exitInterviewSchema = new mongoose.Schema({
 });
 
 // Indexes
-exitInterviewSchema.index({ employee: 1 });
 exitInterviewSchema.index({ interviewDate: -1 });
 exitInterviewSchema.index({ reasonForLeaving: 1 });
 

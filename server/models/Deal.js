@@ -221,8 +221,6 @@ dealSchema.set('toObject', { virtuals: true });
 
 dealSchema.index({ stage: 1 });
 dealSchema.index({ status: 1 });
-dealSchema.index({ isDeleted: 1 });
-dealSchema.index({ expectedCloseDate: 1 });
 dealSchema.index({ assignedTo: 1, status: 1 });
 dealSchema.index({ tenantCompany: 1, stage: 1 });
 dealSchema.index({ updatedAt: -1 });

@@ -101,7 +101,7 @@ const LeadFormBuilder = () => {
     try {
       await leadFormService.deleteForm(id);
       setForms((prev) => prev.filter((f) => f._id !== id));
-    } catch (err) {
+    } catch {
       alert('Failed to delete form');
     }
   };

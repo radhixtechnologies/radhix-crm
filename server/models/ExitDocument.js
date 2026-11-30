@@ -107,7 +107,6 @@ const exitDocumentSchema = new mongoose.Schema({
 // Indexes
 exitDocumentSchema.index({ exitRequest: 1, documentType: 1 });
 exitDocumentSchema.index({ employee: 1, documentType: 1 });
-exitDocumentSchema.index({ verificationCode: 1 });
 exitDocumentSchema.index({ generatedAt: -1 });
 
 // Method to generate verification code

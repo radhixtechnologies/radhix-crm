@@ -12,7 +12,7 @@ import {
   FaSync
 } from 'react-icons/fa';
 import { whatsappService } from '../../services/whatsappService';
-import { WHATSAPP_TEMPLATES, openWhatsApp, fillTemplate } from '../../utils/whatsapp';
+import { WHATSAPP_TEMPLATES, openWhatsApp } from '../../utils/whatsapp';
 import Loader from '../../components/common/Loader';
 import Modal from '../../components/common/Modal';
 import WhatsAppBroadcastModal from '../../components/marketing/WhatsAppBroadcastModal';

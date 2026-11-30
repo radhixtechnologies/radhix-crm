@@ -180,8 +180,6 @@ const fnfSettlementSchema = new mongoose.Schema({
 });
 
 // Indexes
-fnfSettlementSchema.index({ employee: 1 });
-fnfSettlementSchema.index({ status: 1 });
 fnfSettlementSchema.index({ paymentDate: 1 });
 
 // Method to calculate total credits
