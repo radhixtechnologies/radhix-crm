@@ -6,6 +6,7 @@ import '../../data/models/leave_model.dart';
 import '../../providers/auth_provider.dart';
 import '../../providers/leave_provider.dart';
 import '../widgets/empty_state.dart';
+import '../widgets/error_banner.dart';
 import '../widgets/status_badge.dart';
 import 'apply_leave_dialog.dart';
 
@@ -28,7 +29,7 @@ class _LeavesScreenState extends State<LeavesScreen> {
   void _loadData() {
     final user = context.read<AuthProvider>().user;
     context.read<LeaveProvider>().fetchLeaves();
-    context.read<LeaveProvider>().fetchBalance(user?.id);
+    context.read<LeaveProvider>().fetchBalance(user?.employeeId ?? user?.id);
   }
 
   @override
@@ -68,6 +69,14 @@ class _LeavesScreenState extends State<LeavesScreen> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
+              if (leaveProvider.errorMessage != null) ...[
+                ErrorBanner(
+                  endpoint: '/employees/leaves',
+                  message: leaveProvider.errorMessage!,
+                  onRetry: _loadData,
+                ),
+                const SizedBox(height: 12),
+              ],
               // Balance Cards Row
               Row(
                 children: [
@@ -189,7 +198,9 @@ class _LeavesScreenState extends State<LeavesScreen> {
                   ),
                   const SizedBox(width: 10),
                   Text(
-                    '${item.type[0].toUpperCase()}${item.type.substring(1)} Leave',
+                    item.type.trim().isNotEmpty
+                        ? '${item.type.trim()[0].toUpperCase()}${item.type.trim().substring(1)} Leave'
+                        : 'Leave Request',
                     style: const TextStyle(
                       fontSize: 15,
                       fontWeight: FontWeight.bold,

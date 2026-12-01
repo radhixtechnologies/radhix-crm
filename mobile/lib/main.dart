@@ -42,7 +42,7 @@ class RadhixCrmApp extends StatelessWidget {
         theme: AppTheme.lightTheme,
         home: Consumer<AuthProvider>(
           builder: (context, auth, _) {
-            if (auth.status == AuthStatus.initial || auth.status == AuthStatus.authenticating) {
+            if (auth.status == AuthStatus.initial) {
               return const SplashScreen();
             }
             if (auth.isAuthenticated) {

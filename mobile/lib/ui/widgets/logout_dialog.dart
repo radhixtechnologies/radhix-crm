@@ -2,7 +2,13 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import '../../core/constants/app_colors.dart';
 import '../../core/utils/toast_util.dart';
+import '../../providers/attendance_provider.dart';
 import '../../providers/auth_provider.dart';
+import '../../providers/dashboard_provider.dart';
+import '../../providers/finance_provider.dart';
+import '../../providers/leave_provider.dart';
+import '../../providers/sales_provider.dart';
+import '../../providers/task_provider.dart';
 
 class LogoutDialog {
   static Future<void> show(BuildContext context) async {
@@ -59,6 +65,12 @@ class LogoutDialog {
     );
 
     if (confirmed == true) {
+      rootContext.read<DashboardProvider>().reset();
+      rootContext.read<AttendanceProvider>().reset();
+      rootContext.read<LeaveProvider>().reset();
+      rootContext.read<TaskProvider>().reset();
+      rootContext.read<SalesProvider>().reset();
+      rootContext.read<FinanceProvider>().reset();
       navigator.popUntil((route) => route.isFirst);
       ToastUtil.showInfo(null, 'Logged out. Please sign in with your ID.');
       await auth.logout();

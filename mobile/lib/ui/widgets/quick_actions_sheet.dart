@@ -3,6 +3,7 @@ import 'package:provider/provider.dart';
 import '../../core/constants/app_colors.dart';
 import '../../providers/auth_provider.dart';
 import '../employee/apply_leave_dialog.dart';
+import '../finance/invoices_screen.dart';
 import '../finance/salary_slips_screen.dart';
 import '../sales/add_lead_screen.dart';
 import 'logout_dialog.dart';
@@ -61,6 +62,19 @@ class QuickActionsSheet extends StatelessWidget {
           );
         },
       ),
+      if (user?.hasModuleAccess('finance') ?? false)
+        _ActionItem(
+          label: 'Invoices',
+          icon: Icons.account_balance_wallet_rounded,
+          color: const Color(0xFF0EA5E9),
+          onTap: () {
+            Navigator.pop(context);
+            Navigator.push(
+              context,
+              MaterialPageRoute(builder: (_) => const InvoicesScreen()),
+            );
+          },
+        ),
       _ActionItem(
         label: 'Apply Leave',
         icon: Icons.beach_access_rounded,

@@ -17,6 +17,7 @@ class AuthProvider extends ChangeNotifier {
   String? _errorMessage;
   String? _savedEmail;
   bool _rememberMe = false;
+  bool _isLoggingOut = false;
 
   AuthStatus get status => _status;
   UserModel? get user => _user;
@@ -27,12 +28,12 @@ class AuthProvider extends ChangeNotifier {
 
   AuthProvider() {
     _apiClient.onUnauthorized = () {
-      logout();
+      logout(skipRemote: true);
     };
   }
 
   Future<void> checkAuth() async {
-    _status = AuthStatus.authenticating;
+    _status = AuthStatus.initial;
     notifyListeners();
 
     try {
@@ -98,11 +99,18 @@ class AuthProvider extends ChangeNotifier {
     }
   }
 
-  Future<void> logout() async {
-    await _authService.logout();
-    _user = null;
-    _status = AuthStatus.unauthenticated;
-    notifyListeners();
+  Future<void> logout({bool skipRemote = false}) async {
+    if (_isLoggingOut) return;
+    _isLoggingOut = true;
+    try {
+      await _authService.logout(skipRemote: skipRemote);
+      _user = null;
+      _errorMessage = null;
+      _status = AuthStatus.unauthenticated;
+      notifyListeners();
+    } finally {
+      _isLoggingOut = false;
+    }
   }
 
   Future<bool> changePassword(String currentPassword, String newPassword) async {

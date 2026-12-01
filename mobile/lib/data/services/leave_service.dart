@@ -10,8 +10,8 @@ class LeaveService {
       if (response is Map) {
         final list = (response['data'] ?? response['items']) as List? ?? [];
         return list
-            .whereType<Map<String, dynamic>>()
-            .map((j) => LeaveModel.fromJson(j))
+            .whereType<Map>()
+            .map((j) => LeaveModel.fromJson(Map<String, dynamic>.from(j)))
             .toList();
       }
     } catch (_) {}
@@ -25,15 +25,21 @@ class LeaveService {
     required double days,
     required String reason,
     bool halfDay = false,
+    String? employeeId,
   }) async {
-    final response = await _client.post('/employees/leaves', body: {
+    final body = <String, dynamic>{
       'type': type.toLowerCase(),
       'startDate': startDate.toIso8601String(),
       'endDate': endDate.toIso8601String(),
       'days': days,
       'reason': reason.trim(),
       'halfDay': halfDay,
-    });
+    };
+    if (employeeId != null && employeeId.isNotEmpty) {
+      body['employeeId'] = employeeId;
+    }
+
+    final response = await _client.post('/employees/leaves', body: body);
 
     if (response is Map && (response['success'] == true || response['data'] != null)) {
       final lData = response['data'] ?? response;
@@ -47,14 +53,13 @@ class LeaveService {
   }
 
   Future<LeaveBalanceModel> getLeaveBalance(String? employeeId) async {
-    if (employeeId != null && employeeId.isNotEmpty) {
-      try {
-        final response = await _client.get('/employees/leave-balance/$employeeId');
-        if (response is Map) {
-          return LeaveBalanceModel.fromJson(Map<String, dynamic>.from(response));
-        }
-      } catch (_) {}
-    }
+    final targetId = (employeeId != null && employeeId.isNotEmpty) ? employeeId : 'me';
+    try {
+      final response = await _client.get('/employees/leave-balance/$targetId');
+      if (response is Map) {
+        return LeaveBalanceModel.fromJson(Map<String, dynamic>.from(response));
+      }
+    } catch (_) {}
     return LeaveBalanceModel();
   }
 }

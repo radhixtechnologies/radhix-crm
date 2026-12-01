@@ -57,22 +57,81 @@ class LeaveBalanceModel {
 
   LeaveBalanceModel({
     this.casual = 12,
-    this.sick = 8,
+    this.sick = 10,
     this.annual = 15,
     this.used = 0,
-    this.total = 35,
+    this.total = 37,
   });
 
-  double get totalRemaining => (total - used) > 0 ? (total - used) : (casual + sick + annual - used);
+  double get totalRemaining {
+    final rem = total - used;
+    return rem >= 0 ? rem : 0;
+  }
+
+  static double _toDouble(dynamic val, [double fallback = 0.0]) {
+    if (val is num) return val.toDouble();
+    if (val is String) return double.tryParse(val) ?? fallback;
+    return fallback;
+  }
 
   factory LeaveBalanceModel.fromJson(Map<String, dynamic> json) {
-    final data = json['data'] is Map ? json['data'] as Map<String, dynamic> : json;
+    final data = json['data'] is Map ? Map<String, dynamic>.from(json['data']) : json;
+
+    if (data['balances'] is Map) {
+      final balances = Map<String, dynamic>.from(data['balances']);
+      final casualMap = balances['casual'] is Map ? Map<String, dynamic>.from(balances['casual']) : <String, dynamic>{};
+      final sickMap = balances['sick'] is Map ? Map<String, dynamic>.from(balances['sick']) : <String, dynamic>{};
+      final annualMap = balances['annual'] is Map ? Map<String, dynamic>.from(balances['annual']) : <String, dynamic>{};
+
+      final casualTotal = _toDouble(casualMap['total'], 12.0);
+      final casualUsed = _toDouble(casualMap['used'], 0.0);
+      final casualAvail = casualMap.containsKey('available')
+          ? _toDouble(casualMap['available'], casualTotal - casualUsed)
+          : (casualTotal - casualUsed).clamp(0.0, casualTotal);
+
+      final sickTotal = _toDouble(sickMap['total'], 10.0);
+      final sickUsed = _toDouble(sickMap['used'], 0.0);
+      final sickAvail = sickMap.containsKey('available')
+          ? _toDouble(sickMap['available'], sickTotal - sickUsed)
+          : (sickTotal - sickUsed).clamp(0.0, sickTotal);
+
+      final annualTotal = _toDouble(annualMap['total'], 15.0);
+      final annualUsed = _toDouble(annualMap['used'], 0.0);
+      final annualAvail = annualMap.containsKey('available')
+          ? _toDouble(annualMap['available'], annualTotal - annualUsed)
+          : (annualTotal - annualUsed).clamp(0.0, annualTotal);
+
+      return LeaveBalanceModel(
+        casual: casualAvail,
+        sick: sickAvail,
+        annual: annualAvail,
+        used: casualUsed + sickUsed + annualUsed,
+        total: casualTotal + sickTotal + annualTotal,
+      );
+    }
+
+    double usedTotal = 0.0;
+    if (data['used'] is num) {
+      usedTotal = (data['used'] as num).toDouble();
+    } else if (data['used'] is Map) {
+      final usedMap = data['used'] as Map;
+      usedTotal = _toDouble(usedMap['casual']) +
+          _toDouble(usedMap['sick']) +
+          _toDouble(usedMap['annual']) +
+          _toDouble(usedMap['other']);
+    }
+
+    final casualVal = _toDouble(data['casual'], 12.0);
+    final sickVal = _toDouble(data['sick'], 10.0);
+    final annualVal = _toDouble(data['annual'], 15.0);
+    final totalVal = _toDouble(data['total'], casualVal + sickVal + annualVal);
+
     return LeaveBalanceModel(
-      casual: (data['casual'] is num) ? (data['casual'] as num).toDouble() : 12.0,
-      sick: (data['sick'] is num) ? (data['sick'] as num).toDouble() : 8.0,
-      annual: (data['annual'] is num) ? (data['annual'] as num).toDouble() : 15.0,
-      used: (data['used'] is num) ? (data['used'] as num).toDouble() : 0.0,
-      total: (data['total'] is num) ? (data['total'] as num).toDouble() : 35.0,
+      casual: casualVal,
+      sick: sickVal,
+      annual: annualVal,
+      used: usedTotal,
+      total: totalVal,
     );
   }
 }

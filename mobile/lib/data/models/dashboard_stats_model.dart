@@ -137,7 +137,7 @@ class DashboardStatsModel {
   final List<ActivityLogItem> recentLogs;
 
   int get activeDeals => qualifiedLeads;
-  int get activeClients => closedLeads > 0 ? closedLeads : 5;
+  int get activeClients => closedLeads;
 
   DashboardStatsModel({
     this.totalEmployees = 0,

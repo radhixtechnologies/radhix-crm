@@ -2,6 +2,7 @@ const Employee = require('../models/Employee');
 const Leave = require('../models/Leave');
 const LeaveBalance = require('../models/LeaveBalance');
 const leaveBalanceService = require('../services/leaveBalanceService');
+const { ensureEmployeeForUser } = require('../utils/employeeHelper');
 const { asyncHandler } = require('../utils/asyncHandler');
 const AppError = require('../utils/AppError');
 const logActivity = require('../utils/activityLogger');
@@ -33,9 +34,28 @@ exports.getLeaveBalance = asyncHandler(async (req, res) => {
     throw new AppError('Invalid employee ID format. Must be a valid ObjectId string', 400);
   }
 
+  // Support 'me' alias or fallback when caller sends User._id instead of Employee._id
+  if (employeeId === 'me') {
+    const ownEmployee = await ensureEmployeeForUser(req.user);
+    if (!ownEmployee) {
+      throw new AppError('Employee record not found for current user', 404);
+    }
+    employeeId = ownEmployee._id.toString();
+  } else if (req.user?._id && employeeId === req.user._id.toString()) {
+    const directEmployee = await Employee.findById(employeeId).select('_id');
+    if (!directEmployee) {
+      const ownEmployee = await ensureEmployeeForUser(req.user);
+      if (ownEmployee) {
+        employeeId = ownEmployee._id.toString();
+      }
+    }
+  }
+
   // Check authorization: employees can only view their own balance
-  if (req.user.role === 'employee') {
-    const currentEmployee = await Employee.findOne({ user: req.user._id });
+  const roleSlug = typeof req.user.role === 'object' ? req.user.role?.slug : req.user.role;
+  const isEmployeeOnly = roleSlug === 'employee' || (typeof roleSlug === 'string' && roleSlug.endsWith('_employee'));
+  if (isEmployeeOnly) {
+    const currentEmployee = await ensureEmployeeForUser(req.user);
     if (!currentEmployee) {
       throw new AppError('Employee record not found for current user', 404);
     }

@@ -3,6 +3,7 @@ import 'package:provider/provider.dart';
 import '../../core/constants/app_colors.dart';
 import '../../core/utils/formatters.dart';
 import '../../core/utils/toast_util.dart';
+import '../../providers/auth_provider.dart';
 import '../../providers/leave_provider.dart';
 import '../widgets/custom_button.dart';
 
@@ -22,6 +23,7 @@ class _ApplyLeaveDialogState extends State<ApplyLeaveDialog> {
   DateTime _endDate = DateTime.now().add(const Duration(days: 1));
   bool _halfDay = false;
   bool _isSubmitting = false;
+  String? _inlineError;
 
   final List<String> _leaveTypes = ['casual', 'sick', 'annual', 'unpaid'];
 
@@ -63,8 +65,12 @@ class _ApplyLeaveDialogState extends State<ApplyLeaveDialog> {
     if (_isSubmitting) return;
     if (!_formKey.currentState!.validate()) return;
 
-    setState(() => _isSubmitting = true);
+    setState(() {
+      _isSubmitting = true;
+      _inlineError = null;
+    });
     final leaveProvider = context.read<LeaveProvider>();
+    final user = context.read<AuthProvider>().user;
 
     try {
       final success = await leaveProvider.applyLeave(
@@ -74,16 +80,16 @@ class _ApplyLeaveDialogState extends State<ApplyLeaveDialog> {
         days: _calculatedDays,
         reason: _reasonController.text.trim(),
         halfDay: _halfDay,
+        employeeId: user?.employeeId ?? user?.id,
       );
 
       if (success && mounted) {
         Navigator.pop(context);
         ToastUtil.showSuccess(null, 'Leave application submitted successfully!');
       } else if (mounted) {
-        ToastUtil.showError(
-          context,
-          leaveProvider.errorMessage ?? 'Failed to submit leave application. Please check connection.',
-        );
+        setState(() {
+          _inlineError = leaveProvider.errorMessage ?? 'Failed to submit leave application. Please check connection.';
+        });
       }
     } finally {
       if (mounted) {
@@ -257,6 +263,21 @@ class _ApplyLeaveDialogState extends State<ApplyLeaveDialog> {
                     return null;
                   },
                 ),
+                if (_inlineError != null) ...[
+                  const SizedBox(height: 12),
+                  Container(
+                    padding: const EdgeInsets.all(10),
+                    decoration: BoxDecoration(
+                      color: AppColors.dangerBg,
+                      borderRadius: BorderRadius.circular(10),
+                      border: Border.all(color: AppColors.danger.withValues(alpha: 0.3)),
+                    ),
+                    child: Text(
+                      _inlineError!,
+                      style: const TextStyle(color: AppColors.danger, fontSize: 12, fontWeight: FontWeight.w500),
+                    ),
+                  ),
+                ],
                 const SizedBox(height: 24),
 
                 // Submit Button

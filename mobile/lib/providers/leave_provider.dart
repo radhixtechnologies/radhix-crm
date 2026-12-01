@@ -44,6 +44,7 @@ class LeaveProvider extends ChangeNotifier {
     required double days,
     required String reason,
     bool halfDay = false,
+    String? employeeId,
   }) async {
     _isLoading = true;
     _errorMessage = null;
@@ -57,8 +58,12 @@ class LeaveProvider extends ChangeNotifier {
         days: days,
         reason: reason,
         halfDay: halfDay,
+        employeeId: employeeId,
       );
       _leaves.insert(0, newLeave);
+      try {
+        _balance = await _service.getLeaveBalance(employeeId);
+      } catch (_) {}
       return true;
     } catch (e) {
       _errorMessage = e.toString();
@@ -67,5 +72,13 @@ class LeaveProvider extends ChangeNotifier {
       _isLoading = false;
       notifyListeners();
     }
+  }
+
+  void reset() {
+    _leaves = [];
+    _balance = LeaveBalanceModel();
+    _isLoading = false;
+    _errorMessage = null;
+    notifyListeners();
   }
 }

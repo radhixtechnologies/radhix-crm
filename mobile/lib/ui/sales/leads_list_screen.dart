@@ -6,6 +6,7 @@ import '../../core/utils/formatters.dart';
 import '../../data/models/lead_model.dart';
 import '../../providers/sales_provider.dart';
 import '../widgets/empty_state.dart';
+import '../widgets/error_banner.dart';
 import '../widgets/status_badge.dart';
 import 'add_lead_screen.dart';
 import 'lead_detail_screen.dart';
@@ -79,6 +80,7 @@ class _LeadsListScreenState extends State<LeadsListScreen> {
             child: TextField(
               controller: _searchController,
               onChanged: (val) {
+                setState(() {});
                 sales.setSearchQuery(val);
               },
               decoration: InputDecoration(
@@ -89,6 +91,7 @@ class _LeadsListScreenState extends State<LeadsListScreen> {
                         icon: const Icon(Icons.clear_rounded, size: 18),
                         onPressed: () {
                           _searchController.clear();
+                          setState(() {});
                           sales.setSearchQuery('');
                         },
                       )
@@ -97,6 +100,16 @@ class _LeadsListScreenState extends State<LeadsListScreen> {
             ),
           ),
 
+          if (sales.errorMessage != null)
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
+              child: ErrorBanner(
+                endpoint: '/sales/leads',
+                message: sales.errorMessage!,
+                onRetry: () => sales.fetchLeads(),
+              ),
+            ),
+
           // Horizontal Status Filter Chips
           SingleChildScrollView(
             scrollDirection: Axis.horizontal,
@@ -104,7 +117,9 @@ class _LeadsListScreenState extends State<LeadsListScreen> {
             child: Row(
               children: _statuses.map((status) {
                 final isSelected = sales.selectedStatus == status;
-                final label = status[0].toUpperCase() + status.substring(1);
+                final label = status.isNotEmpty
+                    ? status[0].toUpperCase() + status.substring(1)
+                    : status;
 
                 return Padding(
                   padding: const EdgeInsets.only(right: 8),
@@ -227,6 +242,45 @@ class _LeadsListScreenState extends State<LeadsListScreen> {
                             ),
                           ),
                         ],
+                        if (lead.followUpDate != null) ...[
+                          const SizedBox(height: 6),
+                          Container(
+                            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                            decoration: BoxDecoration(
+                              color: (lead.isFollowUpOverdue ? AppColors.danger : AppColors.primary)
+                                  .withValues(alpha: 0.1),
+                              borderRadius: BorderRadius.circular(8),
+                            ),
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Icon(
+                                  Icons.event_available_rounded,
+                                  size: 12,
+                                  color: lead.isFollowUpOverdue ? AppColors.danger : AppColors.primary,
+                                ),
+                                const SizedBox(width: 4),
+                                Text(
+                                  'Follow-up: ${Formatters.formatDate(lead.followUpDate)}${lead.followUpTime.isNotEmpty ? ' • ${lead.followUpTime}' : ''}',
+                                  style: TextStyle(
+                                    fontSize: 11,
+                                    fontWeight: FontWeight.w600,
+                                    color: lead.isFollowUpOverdue ? AppColors.danger : AppColors.primary,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ],
+                        if (lead.lastRemarkContent != null && lead.lastRemarkContent!.isNotEmpty) ...[
+                          const SizedBox(height: 4),
+                          Text(
+                            'Last remark: ${lead.lastRemarkContent}',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(fontSize: 11, color: AppColors.textMuted),
+                          ),
+                        ],
                       ],
                     ),
                   ),
@@ -273,7 +327,25 @@ class _LeadsListScreenState extends State<LeadsListScreen> {
                   ),
                   Row(
                     children: [
-                      if (lead.phone.isNotEmpty)
+                      IconButton.filledTonal(
+                        tooltip: 'Schedule Follow-up',
+                        iconSize: 18,
+                        style: IconButton.styleFrom(
+                          backgroundColor: AppColors.primary.withValues(alpha: 0.12),
+                          foregroundColor: AppColors.primary,
+                        ),
+                        icon: const Icon(Icons.event_repeat_rounded),
+                        onPressed: () {
+                          Navigator.push(
+                            context,
+                            MaterialPageRoute(
+                              builder: (_) => LeadDetailScreen(lead: lead, openFollowUpSheet: true),
+                            ),
+                          );
+                        },
+                      ),
+                      if (lead.phone.isNotEmpty) ...[
+                        const SizedBox(width: 8),
                         IconButton.filledTonal(
                           iconSize: 18,
                           style: IconButton.styleFrom(
@@ -283,6 +355,7 @@ class _LeadsListScreenState extends State<LeadsListScreen> {
                           icon: const Icon(Icons.phone_rounded),
                           onPressed: () => _callPhone(lead.phone),
                         ),
+                      ],
                       if (lead.email.isNotEmpty) ...[
                         const SizedBox(width: 8),
                         IconButton.filledTonal(

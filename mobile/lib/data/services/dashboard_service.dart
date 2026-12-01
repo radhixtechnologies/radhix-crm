@@ -5,7 +5,7 @@ import '../models/lead_model.dart';
 class DashboardService {
   final ApiClient _client = ApiClient();
 
-  Future<DashboardStatsModel> fetchFullDashboard() async {
+  Future<DashboardStatsModel> fetchFullDashboard({bool isAdmin = false}) async {
     Map<String, dynamic>? overview;
     Map<String, dynamic>? hrm;
     Map<String, dynamic>? attendance;
@@ -14,52 +14,54 @@ class DashboardService {
     Map<String, dynamic>? notifications;
     List<dynamic>? activities;
 
-    // Run parallel calls with individual error catching so if one endpoint fails, others still load!
-    await Future.wait([
-      _client.get('/dashboard/superadmin/overview').then((res) {
-        if (res is Map && res['data'] is Map) {
-          overview = Map<String, dynamic>.from(res['data']);
-        }
-      }).catchError((_) {}),
+    if (isAdmin) {
+      // Run parallel admin calls with individual error catching so if one endpoint fails, others still load
+      await Future.wait([
+        _client.get('/dashboard/superadmin/overview').then((res) {
+          if (res is Map && res['data'] is Map) {
+            overview = Map<String, dynamic>.from(res['data']);
+          }
+        }).catchError((_) {}),
 
-      _client.get('/dashboard/superadmin/hrm').then((res) {
-        if (res is Map && res['data'] is Map) {
-          hrm = Map<String, dynamic>.from(res['data']);
-        }
-      }).catchError((_) {}),
+        _client.get('/dashboard/superadmin/hrm').then((res) {
+          if (res is Map && res['data'] is Map) {
+            hrm = Map<String, dynamic>.from(res['data']);
+          }
+        }).catchError((_) {}),
 
-      _client.get('/dashboard/superadmin/attendance').then((res) {
-        if (res is Map && res['data'] is Map) {
-          attendance = Map<String, dynamic>.from(res['data']);
-        }
-      }).catchError((_) {}),
+        _client.get('/dashboard/superadmin/attendance').then((res) {
+          if (res is Map && res['data'] is Map) {
+            attendance = Map<String, dynamic>.from(res['data']);
+          }
+        }).catchError((_) {}),
 
-      _client.get('/dashboard/superadmin/sales').then((res) {
-        if (res is Map && res['data'] is Map) {
-          sales = Map<String, dynamic>.from(res['data']);
-        }
-      }).catchError((_) {}),
+        _client.get('/dashboard/superadmin/sales').then((res) {
+          if (res is Map && res['data'] is Map) {
+            sales = Map<String, dynamic>.from(res['data']);
+          }
+        }).catchError((_) {}),
 
-      _client.get('/dashboard/superadmin/finance').then((res) {
-        if (res is Map && res['data'] is Map) {
-          finance = Map<String, dynamic>.from(res['data']);
-        }
-      }).catchError((_) {}),
+        _client.get('/dashboard/superadmin/finance').then((res) {
+          if (res is Map && res['data'] is Map) {
+            finance = Map<String, dynamic>.from(res['data']);
+          }
+        }).catchError((_) {}),
 
-      _client.get('/dashboard/superadmin/notifications').then((res) {
-        if (res is Map && res['data'] is Map) {
-          notifications = Map<String, dynamic>.from(res['data']);
-        }
-      }).catchError((_) {}),
+        _client.get('/dashboard/superadmin/notifications').then((res) {
+          if (res is Map && res['data'] is Map) {
+            notifications = Map<String, dynamic>.from(res['data']);
+          }
+        }).catchError((_) {}),
 
-      _client.get('/dashboard/superadmin/activity', queryParams: {'limit': 10}).then((res) {
-        if (res is Map && res['data'] is Map) {
-          activities = res['data']['logs'] as List?;
-        }
-      }).catchError((_) {}),
-    ]);
+        _client.get('/dashboard/superadmin/activity', queryParams: {'limit': 10}).then((res) {
+          if (res is Map && res['data'] is Map) {
+            activities = res['data']['logs'] as List?;
+          }
+        }).catchError((_) {}),
+      ]);
+    }
 
-    // Fallback: if all superadmin endpoints failed (e.g. employee role), try employee dashboard
+    // Load employee dashboard for non-admin users or if admin overview failed
     if (overview == null && sales == null && finance == null) {
       try {
         final empRes = await _client.get('/employees/dashboard');
@@ -93,8 +95,8 @@ class DashboardService {
       if (response is Map) {
         final list = (response['data'] ?? response['items']) as List? ?? [];
         return list
-            .whereType<Map<String, dynamic>>()
-            .map((json) => LeadModel.fromJson(json))
+            .whereType<Map>()
+            .map((json) => LeadModel.fromJson(Map<String, dynamic>.from(json)))
             .toList();
       }
     } catch (_) {}

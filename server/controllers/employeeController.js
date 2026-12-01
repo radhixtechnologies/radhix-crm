@@ -1,6 +1,7 @@
 const path = require('path');
 const Employee = require('../models/Employee');
 const employeeService = require('../services/employeeService');
+const { ensureEmployeeForUser } = require('../utils/employeeHelper');
 const { asyncHandler } = require('../utils/asyncHandler');
 const leaveController = require('./leaveController');
 const taskController = require('./taskController');
@@ -11,6 +12,25 @@ const getUser = (req) => req.user;
 exports.getEmployees = asyncHandler(async (req, res) => {
   const result = await employeeService.getEmployees(req.query, req.query, getUser(req));
   res.json(result);
+});
+
+exports.getMyEmployeeProfile = asyncHandler(async (req, res) => {
+  const employee = await ensureEmployeeForUser(req.user);
+  if (!employee) {
+    return res.status(404).json({
+      success: false,
+      message: 'Employee record not found',
+    });
+  }
+  await employee.populate([
+    { path: 'user', select: 'name email avatar role department' },
+    {
+      path: 'manager',
+      select: 'employeeId user department designation',
+      populate: { path: 'user', select: 'name email avatar' },
+    },
+  ]);
+  res.json({ success: true, data: employee });
 });
 
 exports.getEmployee = asyncHandler(async (req, res) => {

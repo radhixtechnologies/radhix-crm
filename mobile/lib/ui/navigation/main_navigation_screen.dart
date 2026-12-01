@@ -17,6 +17,7 @@ class MainNavigationScreen extends StatefulWidget {
 
 class _MainNavigationScreenState extends State<MainNavigationScreen> {
   int _currentIndex = 0;
+  String? _lastUserId;
 
   void _onTabSelected(int index) {
     setState(() {
@@ -27,6 +28,10 @@ class _MainNavigationScreenState extends State<MainNavigationScreen> {
   @override
   Widget build(BuildContext context) {
     final user = context.watch<AuthProvider>().user;
+    if (_lastUserId != null && user?.id != null && user!.id != _lastUserId) {
+      _currentIndex = 0;
+    }
+    _lastUserId = user?.id;
     final isSales = user?.isSalesDepartment ?? false;
 
     // Dynamically build screens and destinations based on department

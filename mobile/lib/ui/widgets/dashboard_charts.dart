@@ -179,18 +179,23 @@ class WeeklyAttendanceBarChart extends StatelessWidget {
 
   const WeeklyAttendanceBarChart({
     super.key,
-    this.dailyHours = const [8.0, 8.5, 7.8, 8.2, 8.0, 4.0, 0.0],
+    this.dailyHours = const [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0],
     this.days = const ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'],
   });
 
   @override
   Widget build(BuildContext context) {
+    final peak = dailyHours.isEmpty
+        ? 0.0
+        : dailyHours.reduce((a, b) => a > b ? a : b);
+    final chartMaxY = peak > 10.0 ? (peak.ceil() + 2).toDouble() : 10.0;
+
     return AspectRatio(
       aspectRatio: 2.0,
       child: BarChart(
         BarChartData(
           alignment: BarChartAlignment.spaceAround,
-          maxY: 10,
+          maxY: chartMaxY,
           borderData: FlBorderData(show: false),
           gridData: FlGridData(
             show: true,

@@ -6,6 +6,7 @@ import '../../core/utils/toast_util.dart';
 import '../../data/models/invoice_model.dart';
 import '../../providers/finance_provider.dart';
 import '../widgets/empty_state.dart';
+import '../widgets/error_banner.dart';
 import '../widgets/status_badge.dart';
 
 class InvoicesScreen extends StatefulWidget {
@@ -127,7 +128,10 @@ class _InvoicesScreenState extends State<InvoicesScreen> {
             padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
             child: TextField(
               controller: _searchController,
-              onChanged: (val) => finance.setSearchQuery(val),
+              onChanged: (val) {
+                setState(() {});
+                finance.setSearchQuery(val);
+              },
               decoration: InputDecoration(
                 hintText: 'Search by invoice # or client...',
                 prefixIcon: const Icon(Icons.search_rounded, size: 20),
@@ -136,6 +140,7 @@ class _InvoicesScreenState extends State<InvoicesScreen> {
                         icon: const Icon(Icons.clear_rounded, size: 18),
                         onPressed: () {
                           _searchController.clear();
+                          setState(() {});
                           finance.setSearchQuery('');
                         },
                       )
@@ -144,6 +149,16 @@ class _InvoicesScreenState extends State<InvoicesScreen> {
             ),
           ),
 
+          if (finance.errorMessage != null)
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
+              child: ErrorBanner(
+                endpoint: '/finance/invoices',
+                message: finance.errorMessage!,
+                onRetry: () => finance.fetchInvoices(),
+              ),
+            ),
+
           // Horizontal Status Filter Chips
           SingleChildScrollView(
             scrollDirection: Axis.horizontal,
@@ -151,7 +166,9 @@ class _InvoicesScreenState extends State<InvoicesScreen> {
             child: Row(
               children: _statuses.map((status) {
                 final isSelected = finance.selectedStatus == status;
-                final label = status[0].toUpperCase() + status.substring(1);
+                final label = status.isNotEmpty
+                    ? status[0].toUpperCase() + status.substring(1)
+                    : status;
 
                 return Padding(
                   padding: const EdgeInsets.only(right: 8),

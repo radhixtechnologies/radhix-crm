@@ -65,8 +65,109 @@ class SalesService {
     return response is Map && response['success'] == true;
   }
 
-  Future<bool> addLeadNote(String id, String content) async {
-    final response = await _client.post('/sales/leads/$id/notes', body: {'content': content});
+  String _formatDateOnly(DateTime d) {
+    final local = d.toLocal();
+    final m = local.month.toString().padLeft(2, '0');
+    final day = local.day.toString().padLeft(2, '0');
+    return '${local.year}-$m-$day';
+  }
+
+  Future<LeadModel?> addLeadNote(
+    String id,
+    String content, {
+    String? remarkType,
+    String? outcome,
+    DateTime? nextFollowUpDate,
+    String? nextFollowUpTime,
+    bool completePreviousPending = false,
+  }) async {
+    final body = <String, dynamic>{
+      'content': content.trim(),
+      if (remarkType != null && remarkType.isNotEmpty) 'remarkType': remarkType,
+      if (outcome != null && outcome.isNotEmpty) 'outcome': outcome,
+      if (nextFollowUpDate != null) 'nextFollowUpDate': _formatDateOnly(nextFollowUpDate),
+      if (nextFollowUpTime != null && nextFollowUpTime.isNotEmpty) 'nextFollowUpTime': nextFollowUpTime,
+      if (completePreviousPending) 'completePreviousPending': true,
+    };
+
+    final response = await _client.post('/sales/leads/$id/notes', body: body);
+    if (response is Map && response['success'] == true) {
+      if (response['data'] is Map) {
+        return LeadModel.fromJson(Map<String, dynamic>.from(response['data']));
+      }
+      return await getLead(id);
+    }
+    throw ApiException(
+      response is Map && response['message'] != null
+          ? response['message'].toString()
+          : 'Failed to save remark',
+    );
+  }
+
+  Future<List<Map<String, dynamic>>> getFollowUps({
+    String? type,
+    String? relatedId,
+    String? bucket,
+    String? status,
+    int limit = 50,
+  }) async {
+    final query = <String, dynamic>{'limit': limit};
+    if (type != null && type.isNotEmpty) query['type'] = type;
+    if (relatedId != null && relatedId.isNotEmpty) query['relatedId'] = relatedId;
+    if (bucket != null && bucket.isNotEmpty) query['bucket'] = bucket;
+    if (status != null && status.isNotEmpty) query['status'] = status;
+
+    final response = await _client.get('/sales/followups', queryParams: query);
+    if (response is Map) {
+      final list = (response['data'] ?? response['items']) as List? ?? [];
+      return list
+          .whereType<Map>()
+          .map((e) => Map<String, dynamic>.from(e))
+          .toList();
+    }
+    return [];
+  }
+
+  Future<Map<String, dynamic>> scheduleFollowUp({
+    required String leadId,
+    required String title,
+    required DateTime scheduledDate,
+    String scheduledTime = '',
+    String typeOfFollowUp = 'call',
+    String description = '',
+  }) async {
+    final response = await _client.post('/sales/followups', body: {
+      'type': 'lead',
+      'relatedId': leadId,
+      'title': title.trim(),
+      'scheduledDate': _formatDateOnly(scheduledDate),
+      if (scheduledTime.isNotEmpty) 'scheduledTime': scheduledTime.trim(),
+      'typeOfFollowUp': typeOfFollowUp,
+      if (description.trim().isNotEmpty) 'description': description.trim(),
+    });
+    if (response is Map && response['success'] == true && response['data'] is Map) {
+      return Map<String, dynamic>.from(response['data']);
+    }
+    throw ApiException(
+      response is Map && response['message'] != null
+          ? response['message'].toString()
+          : 'Failed to schedule follow-up',
+    );
+  }
+
+  Future<bool> completeFollowUp(
+    String followUpId, {
+    String outcome = '',
+    DateTime? nextFollowUp,
+    String nextFollowUpTime = '',
+  }) async {
+    final body = <String, dynamic>{
+      'status': 'completed',
+      if (outcome.trim().isNotEmpty) 'outcome': outcome.trim(),
+      if (nextFollowUp != null) 'nextFollowUp': _formatDateOnly(nextFollowUp),
+      if (nextFollowUpTime.trim().isNotEmpty) 'nextFollowUpTime': nextFollowUpTime.trim(),
+    };
+    final response = await _client.put('/sales/followups/$followUpId', body: body);
     return response is Map && response['success'] == true;
   }
 

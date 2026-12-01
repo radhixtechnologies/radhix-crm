@@ -225,7 +225,10 @@ class ApiClient {
     }
 
     if (response.statusCode == 401) {
-      onUnauthorized?.call();
+      final reqPath = response.request?.url.path ?? '';
+      if (!reqPath.endsWith('/auth/login') && !reqPath.endsWith('/auth/logout')) {
+        onUnauthorized?.call();
+      }
       final msg = jsonBody is Map ? (jsonBody['message'] ?? 'Session expired. Please login again.') : 'Unauthorized';
       throw ApiException(msg.toString(), statusCode: 401, data: jsonBody);
     }

@@ -76,4 +76,12 @@ class AttendanceProvider extends ChangeNotifier {
 
   Future<bool> punchIn() => punchCheckIn();
   Future<bool> punchOut() => punchCheckOut();
+
+  void reset() {
+    _todayStatus = TodayAttendanceStatus();
+    _history = [];
+    _isLoading = false;
+    _errorMessage = null;
+    notifyListeners();
+  }
 }

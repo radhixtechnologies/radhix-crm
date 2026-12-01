@@ -68,11 +68,13 @@ class AuthService {
     throw ApiException('Failed to update profile');
   }
 
-  Future<void> logout() async {
-    try {
-      await _client.post('/auth/logout');
-    } catch (_) {
-      // Continue local logout
+  Future<void> logout({bool skipRemote = false}) async {
+    if (!skipRemote) {
+      try {
+        await _client.post('/auth/logout');
+      } catch (_) {
+        // Continue local logout
+      }
     }
     await _client.setToken(null);
     final prefs = await SharedPreferences.getInstance();

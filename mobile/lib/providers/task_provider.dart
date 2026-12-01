@@ -74,4 +74,11 @@ class TaskProvider extends ChangeNotifier {
       return false;
     }
   }
+
+  void reset() {
+    _tasks = [];
+    _isLoading = false;
+    _errorMessage = null;
+    notifyListeners();
+  }
 }

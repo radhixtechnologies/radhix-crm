@@ -82,22 +82,7 @@ class SalesProvider extends ChangeNotifier {
       if (success) {
         final index = _leads.indexWhere((l) => l.id == leadId);
         if (index != -1) {
-          final old = _leads[index];
-          _leads[index] = LeadModel(
-            id: old.id,
-            name: old.name,
-            email: old.email,
-            phone: old.phone,
-            company: old.company,
-            source: old.source,
-            status: newStatus,
-            leadTemperature: old.leadTemperature,
-            value: old.value,
-            currency: old.currency,
-            assignedToName: old.assignedToName,
-            notes: old.notes,
-            createdAt: old.createdAt,
-          );
+          _leads[index] = _leads[index].copyWith(status: newStatus);
           notifyListeners();
         }
       }
@@ -109,18 +94,126 @@ class SalesProvider extends ChangeNotifier {
     }
   }
 
-  Future<bool> addLeadNote(String leadId, String content) async {
+  Future<LeadModel?> getLeadById(String leadId) async {
     try {
-      final success = await _service.addLeadNote(leadId, content);
-      if (success) {
-        await fetchLeads();
+      final fresh = await _service.getLead(leadId);
+      final idx = _leads.indexWhere((l) => l.id == leadId);
+      if (idx != -1) {
+        _leads[idx] = fresh;
+      } else {
+        _leads.insert(0, fresh);
       }
-      return success;
+      notifyListeners();
+      return fresh;
+    } catch (e) {
+      _errorMessage = e.toString();
+      return null;
+    }
+  }
+
+  Future<LeadModel?> addLeadNote(
+    String leadId,
+    String content, {
+    String? remarkType,
+    String? outcome,
+    DateTime? nextFollowUpDate,
+    String? nextFollowUpTime,
+    bool completePreviousPending = false,
+  }) async {
+    try {
+      final updated = await _service.addLeadNote(
+        leadId,
+        content,
+        remarkType: remarkType,
+        outcome: outcome,
+        nextFollowUpDate: nextFollowUpDate,
+        nextFollowUpTime: nextFollowUpTime,
+        completePreviousPending: completePreviousPending,
+      );
+      if (updated != null) {
+        final idx = _leads.indexWhere((l) => l.id == leadId);
+        if (idx != -1) {
+          _leads[idx] = updated;
+        }
+        notifyListeners();
+      }
+      return updated;
+    } catch (e) {
+      _errorMessage = e.toString();
+      notifyListeners();
+      return null;
+    }
+  }
+
+  Future<List<Map<String, dynamic>>> fetchLeadFollowUps(String leadId) async {
+    try {
+      return await _service.getFollowUps(type: 'lead', relatedId: leadId);
+    } catch (e) {
+      _errorMessage = e.toString();
+      return [];
+    }
+  }
+
+  Future<bool> scheduleLeadFollowUp({
+    required String leadId,
+    required String title,
+    required DateTime scheduledDate,
+    String scheduledTime = '',
+    String typeOfFollowUp = 'call',
+    String description = '',
+  }) async {
+    try {
+      await _service.scheduleFollowUp(
+        leadId: leadId,
+        title: title,
+        scheduledDate: scheduledDate,
+        scheduledTime: scheduledTime,
+        typeOfFollowUp: typeOfFollowUp,
+        description: description,
+      );
+      await getLeadById(leadId);
+      return true;
     } catch (e) {
       _errorMessage = e.toString();
       notifyListeners();
       return false;
     }
+  }
+
+  Future<bool> completeLeadFollowUp(
+    String followUpId,
+    String leadId, {
+    String outcome = '',
+    DateTime? nextFollowUp,
+    String nextFollowUpTime = '',
+  }) async {
+    try {
+      final ok = await _service.completeFollowUp(
+        followUpId,
+        outcome: outcome,
+        nextFollowUp: nextFollowUp,
+        nextFollowUpTime: nextFollowUpTime,
+      );
+      if (ok) {
+        await getLeadById(leadId);
+      }
+      return ok;
+    } catch (e) {
+      _errorMessage = e.toString();
+      notifyListeners();
+      return false;
+    }
+  }
+
+  void reset() {
+    _leads = [];
+    _clients = [];
+    _deals = [];
+    _selectedStatus = 'all';
+    _searchQuery = '';
+    _isLoading = false;
+    _errorMessage = null;
+    notifyListeners();
   }
 
   Future<void> fetchClients() async {

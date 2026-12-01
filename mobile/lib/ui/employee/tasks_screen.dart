@@ -7,6 +7,7 @@ import '../../data/models/task_model.dart';
 import '../../providers/task_provider.dart';
 import '../widgets/custom_button.dart';
 import '../widgets/empty_state.dart';
+import '../widgets/error_banner.dart';
 import '../widgets/status_badge.dart';
 
 class TasksScreen extends StatefulWidget {
@@ -37,8 +38,11 @@ class _TasksScreenState extends State<TasksScreen> {
   }
 
   void _showCreateTaskDialog() {
+    _titleController.clear();
+    _descController.clear();
     String priority = 'medium';
     bool isCreating = false;
+    String? inlineError;
 
     showModalBottomSheet(
       context: context,
@@ -98,18 +102,36 @@ class _TasksScreenState extends State<TasksScreen> {
                   ),
                 ],
               ),
-              const SizedBox(height: 20),
+              const SizedBox(height: 12),
+              if (inlineError != null) ...[
+                Container(
+                  padding: const EdgeInsets.all(10),
+                  decoration: BoxDecoration(
+                    color: AppColors.dangerBg,
+                    borderRadius: BorderRadius.circular(10),
+                  ),
+                  child: Text(
+                    inlineError!,
+                    style: const TextStyle(color: AppColors.danger, fontSize: 12, fontWeight: FontWeight.w500),
+                  ),
+                ),
+                const SizedBox(height: 12),
+              ],
+              const SizedBox(height: 8),
               CustomButton(
                 text: 'Create Task',
                 isLoading: isCreating,
                 onPressed: () async {
                   final title = _titleController.text.trim();
                   if (title.isEmpty) {
-                    ToastUtil.showError(ctx, 'Please enter a task title');
+                    setSheetState(() => inlineError = 'Please enter a task title');
                     return;
                   }
 
-                  setSheetState(() => isCreating = true);
+                  setSheetState(() {
+                    isCreating = true;
+                    inlineError = null;
+                  });
                   final taskProvider = context.read<TaskProvider>();
                   final ok = await taskProvider.createTask({
                     'title': title,
@@ -117,7 +139,6 @@ class _TasksScreenState extends State<TasksScreen> {
                     'priority': priority,
                     'status': 'created',
                   });
-                  setSheetState(() => isCreating = false);
 
                   if (ok && mounted) {
                     _titleController.clear();
@@ -126,11 +147,11 @@ class _TasksScreenState extends State<TasksScreen> {
                       Navigator.pop(ctx);
                     }
                     ToastUtil.showSuccess(null, 'Task created successfully!');
-                  } else if (mounted) {
-                    ToastUtil.showError(
-                      null,
-                      taskProvider.errorMessage ?? 'Failed to create task. Please check server.',
-                    );
+                  } else if (ctx.mounted) {
+                    setSheetState(() {
+                      isCreating = false;
+                      inlineError = taskProvider.errorMessage ?? 'Failed to create task. Please check server.';
+                    });
                   }
                 },
               ),
@@ -162,28 +183,43 @@ class _TasksScreenState extends State<TasksScreen> {
         onPressed: _showCreateTaskDialog,
         child: const Icon(Icons.add_rounded),
       ),
-      body: RefreshIndicator(
-        onRefresh: () => context.read<TaskProvider>().fetchTasks(),
-        color: AppColors.primary,
-        child: taskProvider.isLoading && tasks.isEmpty
-            ? const Center(child: CircularProgressIndicator())
-            : tasks.isEmpty
-                ? EmptyState(
-                    icon: Icons.task_alt_rounded,
-                    title: 'No Tasks Assigned',
-                    message: 'You have no pending tasks. Tap "+" to create one.',
-                    actionText: 'Create Task',
-                    onAction: _showCreateTaskDialog,
-                  )
-                : ListView.separated(
-                    padding: const EdgeInsets.all(16),
-                    itemCount: tasks.length,
-                    separatorBuilder: (context, index) => const SizedBox(height: 12),
-                    itemBuilder: (context, index) {
-                      final task = tasks[index];
-                      return _buildTaskCard(context, task);
-                    },
-                  ),
+      body: Column(
+        children: [
+          if (taskProvider.errorMessage != null)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
+              child: ErrorBanner(
+                endpoint: '/employees/tasks',
+                message: taskProvider.errorMessage!,
+                onRetry: () => context.read<TaskProvider>().fetchTasks(),
+              ),
+            ),
+          Expanded(
+            child: RefreshIndicator(
+              onRefresh: () => context.read<TaskProvider>().fetchTasks(),
+              color: AppColors.primary,
+              child: taskProvider.isLoading && tasks.isEmpty
+                  ? const Center(child: CircularProgressIndicator())
+                  : tasks.isEmpty
+                      ? EmptyState(
+                          icon: Icons.task_alt_rounded,
+                          title: 'No Tasks Assigned',
+                          message: 'You have no pending tasks. Tap "+" to create one.',
+                          actionText: 'Create Task',
+                          onAction: _showCreateTaskDialog,
+                        )
+                      : ListView.separated(
+                          padding: const EdgeInsets.all(16),
+                          itemCount: tasks.length,
+                          separatorBuilder: (context, index) => const SizedBox(height: 12),
+                          itemBuilder: (context, index) {
+                            final task = tasks[index];
+                            return _buildTaskCard(context, task);
+                          },
+                        ),
+            ),
+          ),
+        ],
       ),
     );
   }

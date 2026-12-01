@@ -3,6 +3,7 @@ import 'package:provider/provider.dart';
 import '../../core/constants/app_colors.dart';
 import '../../core/constants/app_constants.dart';
 import '../../providers/auth_provider.dart';
+import '../finance/invoices_screen.dart';
 import '../profile/server_settings_dialog.dart';
 import 'logout_dialog.dart';
 import 'status_badge.dart';
@@ -193,6 +194,21 @@ class AppDrawer extends StatelessWidget {
                     index: 3,
                   ),
                 ],
+                if (user?.hasModuleAccess('finance') ?? false)
+                  ListTile(
+                    leading: const Icon(Icons.account_balance_wallet_outlined, color: AppColors.textSecondary),
+                    title: const Text(
+                      'Invoices & Finance',
+                      style: TextStyle(fontSize: 14, fontWeight: FontWeight.w500),
+                    ),
+                    onTap: () {
+                      Navigator.pop(context);
+                      Navigator.push(
+                        context,
+                        MaterialPageRoute(builder: (_) => const InvoicesScreen()),
+                      );
+                    },
+                  ),
                 const Padding(
                   padding: EdgeInsets.symmetric(horizontal: 16, vertical: 8),
                   child: Divider(),

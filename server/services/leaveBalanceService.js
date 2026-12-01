@@ -32,7 +32,9 @@ class LeaveBalanceService {
     }
 
     // Check access
-    if (user.role === 'employee') {
+    const roleSlug = typeof user.role === 'object' ? user.role?.slug : user.role;
+    const isEmployeeOnly = roleSlug === 'employee' || (typeof roleSlug === 'string' && roleSlug.endsWith('_employee'));
+    if (isEmployeeOnly) {
       const currentEmployee = await employeeRepository.findByUserId(user._id);
       if (!currentEmployee || currentEmployee._id.toString() !== employeeId.toString()) {
         throw new AppError('Not authorized to view this leave balance', 403);

@@ -2,6 +2,7 @@ const express = require('express');
 const router = express.Router();
 const {
   getEmployees,
+  getMyEmployeeProfile,
   getEmployee,
   createEmployee,
   updateEmployee,
@@ -117,9 +118,10 @@ router.post('/reimbursements', checkModuleAccess('employee'), createReimbursemen
 router.put('/reimbursements/:id', checkModuleAccess('employee'), updateReimbursement);
 router.delete('/reimbursements/:id', checkModuleAccess('employee'), deleteReimbursement);
 
-// Employee Dashboard - Must come before /:id
+// Employee Dashboard & Self Profile - Must come before /:id
 const { getEmployeeDashboard } = require('../controllers/employeeDashboardController');
 router.get('/dashboard', checkModuleAccess('employee'), getEmployeeDashboard);
+router.get('/me', checkModuleAccess('employee'), getMyEmployeeProfile);
 
 // Attendance routes - MUST come before any /:id routes
 // Get all employees attendance (accessible to all, filtered by department in service layer)

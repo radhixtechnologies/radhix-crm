@@ -74,4 +74,13 @@ class FinanceProvider extends ChangeNotifier {
       return false;
     }
   }
+
+  void reset() {
+    _invoices = [];
+    _selectedStatus = 'all';
+    _searchQuery = '';
+    _isLoading = false;
+    _errorMessage = null;
+    notifyListeners();
+  }
 }

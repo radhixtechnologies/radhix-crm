@@ -1,4 +1,5 @@
 import 'dart:io';
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:path_provider/path_provider.dart';
 import '../../core/network/api_client.dart';
 import '../models/salary_slip_model.dart';
@@ -17,6 +18,18 @@ class PayrollService {
         );
       }
     } catch (_) {}
+
+    if (user?.employeeId != null && user!.employeeId!.isNotEmpty) {
+      try {
+        final res = await _client.get('/employees/${user.employeeId}');
+        if (res is Map && res['data'] is Map) {
+          return WorkDetailsModel.fromJson(
+            Map<String, dynamic>.from(res['data']),
+            user: user,
+          );
+        }
+      } catch (_) {}
+    }
 
     // Fallback dynamically from the logged-in user profile
     return WorkDetailsModel.fromUser(user);
@@ -111,9 +124,13 @@ class PayrollService {
   }
 
   Future<String> saveSalarySlipToFile(SalarySlipModel slip, WorkDetailsModel work) async {
+    if (kIsWeb) {
+      throw ApiException('File download to device storage is supported in the mobile/desktop app.');
+    }
+
     Directory? targetDir;
 
-    if (Platform.isAndroid) {
+    if (!kIsWeb && Platform.isAndroid) {
       try {
         final publicDownload = Directory('/storage/emulated/0/Download');
         if (await publicDownload.exists()) {

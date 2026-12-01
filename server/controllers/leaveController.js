@@ -1,6 +1,7 @@
 const leaveService = require('../services/leaveService');
 const { asyncHandler } = require('../utils/asyncHandler');
 const Employee = require('../models/Employee');
+const { ensureEmployeeForUser } = require('../utils/employeeHelper');
 
 /**
  * @desc    Create leave request
@@ -12,18 +13,18 @@ exports.createLeave = asyncHandler(async (req, res) => {
   let employeeId = req.body.employeeId || req.user.employeeId;
 
   // Determine role slug
-  const roleSlug = typeof req.user.role === 'object' ? req.user.role.slug : req.user.role;
+  const roleSlug = typeof req.user.role === 'object' ? req.user.role?.slug : req.user.role;
+  const isEmployeeRole = roleSlug === 'employee' || (typeof roleSlug === 'string' && roleSlug.endsWith('_employee'));
 
-  // If user is employee, get their employee record
-  if (roleSlug === 'employee') {
-    const employee = await Employee.findOne({ user: req.user._id });
+  // Always resolve own employee record for employee roles, or when employeeId was omitted (e.g. mobile client)
+  if (isEmployeeRole || !employeeId) {
+    const employee = await ensureEmployeeForUser(req.user);
     if (!employee) {
       return res.status(404).json({
         success: false,
         message: 'Employee record not found',
       });
     }
-    // Convert to string to ensure consistent format
     employeeId = employee._id.toString();
   }
 

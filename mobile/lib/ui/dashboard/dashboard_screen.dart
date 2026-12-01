@@ -88,9 +88,12 @@ class _DashboardScreenState extends State<DashboardScreen> {
       context.read<AttendanceProvider>().fetchTodayStatus(),
       context.read<AttendanceProvider>().fetchHistory(),
       context.read<TaskProvider>().fetchTasks(),
-      context.read<LeaveProvider>().fetchBalance(user?.id),
+      context.read<LeaveProvider>().fetchBalance(user?.employeeId ?? user?.id),
       context.read<LeaveProvider>().fetchLeaves(),
-      context.read<DashboardProvider>().fetchDashboardData(),
+      context.read<DashboardProvider>().fetchDashboardData(
+        isAdmin: user?.isAdmin ?? false,
+        fetchSales: user?.isSalesDepartment ?? false,
+      ),
       _loadPayrollData(),
     ]);
   }
@@ -151,6 +154,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
                 _buildDynamicKPIs(
                   context,
                   today: today,
+                  attendanceHistory: attendance.history,
                   pendingTasks: pendingTasks,
                   totalTasks: totalTasks,
                   leaveProvider: leaveProvider,
@@ -190,8 +194,9 @@ class _DashboardScreenState extends State<DashboardScreen> {
     int pendingTasks,
   ) {
     final userName = user?.name ?? 'Employee';
-    final userDept = user?.department ?? 'IT';
-    final isCheckedIn = today.isCheckedIn;
+    final userDept = (user?.department ?? '').toString().trim().isNotEmpty ? user!.department : 'General';
+    final isOnDuty = today.isOnDuty;
+    final isCheckedOut = today.isCheckedOut;
 
     return Container(
       padding: const EdgeInsets.all(16),
@@ -246,7 +251,9 @@ class _DashboardScreenState extends State<DashboardScreen> {
                         width: 12,
                         height: 12,
                         decoration: BoxDecoration(
-                          color: isCheckedIn ? AppColors.success : const Color(0xFF94A3B8),
+                          color: isCheckedOut
+                              ? AppColors.primary
+                              : (isOnDuty ? AppColors.success : const Color(0xFF94A3B8)),
                           shape: BoxShape.circle,
                           border: Border.all(color: Colors.white, width: 2),
                         ),
@@ -360,10 +367,14 @@ class _DashboardScreenState extends State<DashboardScreen> {
             children: [
               _buildMetaChip(
                 icon: Icons.access_time_rounded,
-                label: isCheckedIn
-                    ? 'Logged: ${today.activeHoursWorked.toStringAsFixed(1)}h'
-                    : 'Check-in Pending',
-                color: isCheckedIn ? AppColors.success : const Color(0xFFF59E0B),
+                label: isCheckedOut
+                    ? 'Shift Done: ${today.activeHoursWorked.toStringAsFixed(1)}h'
+                    : (isOnDuty
+                        ? 'Logged: ${today.activeHoursWorked.toStringAsFixed(1)}h'
+                        : 'Check-in Pending'),
+                color: isCheckedOut
+                    ? AppColors.primary
+                    : (isOnDuty ? AppColors.success : const Color(0xFFF59E0B)),
               ),
               const SizedBox(width: 8),
               _buildMetaChip(
@@ -476,6 +487,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
   Widget _buildDynamicKPIs(
     BuildContext context, {
     required TodayAttendanceStatus today,
+    required List<AttendanceModel> attendanceHistory,
     required int pendingTasks,
     required int totalTasks,
     required LeaveProvider leaveProvider,
@@ -492,6 +504,18 @@ class _DashboardScreenState extends State<DashboardScreen> {
     final sickLeave = leaveProvider.balance.sick.toInt();
     final totalRemaining = leaveProvider.balance.totalRemaining.toInt();
 
+    final now = DateTime.now();
+    final thisMonthRecords = attendanceHistory.where((a) {
+      final d = a.date.toLocal();
+      return d.year == now.year && d.month == now.month;
+    }).toList();
+    final double monthlyHoursLogged = thisMonthRecords.fold<double>(
+      0.0,
+      (sum, item) => sum + item.hoursWorked,
+    );
+    final int activeDaysCount = thisMonthRecords.where((r) => r.checkIn != null).length;
+    final double avgHoursPerDay = activeDaysCount > 0 ? monthlyHoursLogged / activeDaysCount : 0.0;
+
     List<Widget> cards = [];
 
     if (_activeTab == 'summary') {
@@ -501,14 +525,14 @@ class _DashboardScreenState extends State<DashboardScreen> {
           value: '${today.activeHoursWorked.toStringAsFixed(1)}h',
           icon: Icons.access_time_rounded,
           iconColor: const Color(0xFFF59E0B),
-          subtitle: today.isCheckedIn ? 'Active' : 'Pending',
+          subtitle: today.isCheckedOut ? 'Shift Done' : (today.isOnDuty ? 'Active' : 'Pending'),
         ),
         StatCard(
           title: 'Monthly Hours',
-          value: '${today.monthlyHours ?? 160}h',
+          value: '${monthlyHoursLogged.toStringAsFixed(1)}h',
           icon: Icons.trending_up_rounded,
           iconColor: const Color(0xFF3B82F6),
-          subtitle: 'Target: 160h',
+          subtitle: '$activeDaysCount Days Active',
         ),
         StatCard(
           title: 'Pending Tasks',
@@ -531,31 +555,37 @@ class _DashboardScreenState extends State<DashboardScreen> {
       cards = [
         StatCard(
           title: 'Total Hours',
-          value: '${today.monthlyHours ?? 160}h',
+          value: '${monthlyHoursLogged.toStringAsFixed(1)}h',
           icon: Icons.access_time_rounded,
           iconColor: const Color(0xFF3B82F6),
           subtitle: 'This Month',
         ),
-        const StatCard(
+        StatCard(
           title: 'Active Days',
-          value: '22',
+          value: activeDaysCount.toString(),
           icon: Icons.calendar_today_rounded,
-          iconColor: Color(0xFF10B981),
-          subtitle: 'Working Days',
+          iconColor: const Color(0xFF10B981),
+          subtitle: 'This Month',
         ),
-        const StatCard(
+        StatCard(
           title: 'Avg Hours/Day',
-          value: '8.2h',
+          value: '${avgHoursPerDay.toStringAsFixed(1)}h',
           icon: Icons.speed_rounded,
-          iconColor: Color(0xFF6366F1),
-          subtitle: 'Productivity',
+          iconColor: const Color(0xFF6366F1),
+          subtitle: 'Daily Avg',
         ),
         StatCard(
           title: 'Today Status',
-          value: today.isCheckedIn ? 'PRESENT' : today.status.toUpperCase(),
+          value: today.isCheckedOut
+              ? 'DONE'
+              : (today.isOnDuty ? 'PRESENT' : today.status.toUpperCase()),
           icon: Icons.fingerprint_rounded,
-          iconColor: today.isCheckedIn ? const Color(0xFF10B981) : const Color(0xFFF59E0B),
-          subtitle: today.isCheckedIn ? 'Present' : 'Not Checked In',
+          iconColor: today.isCheckedOut
+              ? AppColors.primary
+              : (today.isOnDuty ? const Color(0xFF10B981) : const Color(0xFFF59E0B)),
+          subtitle: today.isCheckedOut
+              ? 'Shift Completed'
+              : (today.isOnDuty ? 'On Duty' : 'Not Checked In'),
         ),
       ];
     } else if (_activeTab == 'tasks') {
@@ -596,21 +626,21 @@ class _DashboardScreenState extends State<DashboardScreen> {
           value: annualLeave.toString(),
           icon: Icons.beach_access_rounded,
           iconColor: const Color(0xFF3B82F6),
-          subtitle: 'Days',
+          subtitle: 'Days Left',
         ),
         StatCard(
           title: 'Casual Leave',
           value: casualLeave.toString(),
           icon: Icons.event_note_rounded,
           iconColor: const Color(0xFF10B981),
-          subtitle: 'Days',
+          subtitle: 'Days Left',
         ),
         StatCard(
           title: 'Sick Leave',
           value: sickLeave.toString(),
           icon: Icons.medical_services_outlined,
           iconColor: const Color(0xFFF59E0B),
-          subtitle: 'Days',
+          subtitle: 'Days Left',
         ),
         StatCard(
           title: 'Total Remaining',
@@ -621,34 +651,36 @@ class _DashboardScreenState extends State<DashboardScreen> {
         ),
       ];
     } else if (_activeTab == 'payroll') {
-      cards = const [
+      final work = _workDetails ?? WorkDetailsModel.fromUser(context.read<AuthProvider>().user);
+      final slip = _latestSlip ?? PayrollService().createLatestSlip(work);
+      cards = [
         StatCard(
           title: 'Last Net Pay',
-          value: '₹45,000',
+          value: Formatters.formatCurrency(slip.netSalary),
           icon: Icons.payments_rounded,
-          iconColor: Color(0xFF10B981),
-          subtitle: 'Credited',
+          iconColor: const Color(0xFF10B981),
+          subtitle: slip.status,
         ),
         StatCard(
-          title: 'Last Paid',
-          value: 'Sep 2026',
+          title: 'Pay Period',
+          value: '${slip.monthName} ${slip.year}',
           icon: Icons.calendar_month_rounded,
-          iconColor: Color(0xFF3B82F6),
+          iconColor: const Color(0xFF3B82F6),
           subtitle: 'Monthly',
         ),
         StatCard(
-          title: 'Tax Deducted',
-          value: '₹5,000',
+          title: 'Deductions',
+          value: Formatters.formatCurrency(slip.deductions),
           icon: Icons.receipt_long_rounded,
-          iconColor: Color(0xFFF59E0B),
-          subtitle: 'TDS/PF',
+          iconColor: const Color(0xFFF59E0B),
+          subtitle: 'PF / ESI / TDS',
         ),
         StatCard(
-          title: 'Next Payout',
-          value: 'Upcoming',
-          icon: Icons.update_rounded,
-          iconColor: Color(0xFF8B5CF6),
-          subtitle: '31 Oct',
+          title: 'Gross Pay',
+          value: Formatters.formatCurrency(slip.grossSalary),
+          icon: Icons.account_balance_wallet_rounded,
+          iconColor: const Color(0xFF8B5CF6),
+          subtitle: 'Monthly CTC',
         ),
       ];
     } else if (_activeTab == 'sales') {
@@ -696,6 +728,36 @@ class _DashboardScreenState extends State<DashboardScreen> {
     );
   }
 
+  List<double> _computeWeeklyHours(
+    List<AttendanceModel> history,
+    TodayAttendanceStatus today,
+  ) {
+    final now = DateTime.now();
+    final startOfWeek = DateTime(now.year, now.month, now.day)
+        .subtract(Duration(days: now.weekday - 1));
+    final List<double> hours = List<double>.filled(7, 0.0);
+
+    for (final record in history) {
+      final d = record.date.toLocal();
+      final recordDay = DateTime(d.year, d.month, d.day);
+      final diff = recordDay.difference(startOfWeek).inDays;
+      if (diff >= 0 && diff < 7) {
+        final h = record.hoursWorked > 0
+            ? record.hoursWorked
+            : (record.checkIn != null && record.checkOut != null
+                ? record.checkOut!.difference(record.checkIn!).inMinutes / 60.0
+                : 0.0);
+        hours[diff] = double.parse(h.clamp(0.0, 24.0).toStringAsFixed(1));
+      }
+    }
+
+    final todayIdx = now.weekday - 1;
+    if (todayIdx >= 0 && todayIdx < 7 && today.activeHoursWorked > hours[todayIdx]) {
+      hours[todayIdx] = double.parse(today.activeHoursWorked.clamp(0.0, 24.0).toStringAsFixed(1));
+    }
+    return hours;
+  }
+
   // --- Summary Tab Content ---
   Widget _buildSummaryTab(
     BuildContext context,
@@ -704,7 +766,8 @@ class _DashboardScreenState extends State<DashboardScreen> {
     bool isTablet,
   ) {
     final today = attendance.todayStatus;
-    final isCheckedIn = today.isCheckedIn;
+    final isOnDuty = today.isOnDuty;
+    final isCheckedOut = today.isCheckedOut;
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -713,7 +776,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
         Container(
           padding: const EdgeInsets.all(18),
           decoration: BoxDecoration(
-            gradient: isCheckedIn
+            gradient: (isOnDuty || isCheckedOut)
                 ? const LinearGradient(
                     colors: [Color(0xFF0F172A), Color(0xFF1E293B)],
                     begin: Alignment.topLeft,
@@ -727,7 +790,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
             borderRadius: BorderRadius.circular(20),
             boxShadow: [
               BoxShadow(
-                color: (isCheckedIn ? Colors.black : const Color(0xFF4F46E5)).withValues(alpha: 0.2),
+                color: ((isOnDuty || isCheckedOut) ? Colors.black : const Color(0xFF4F46E5)).withValues(alpha: 0.2),
                 blurRadius: 12,
                 offset: const Offset(0, 4),
               ),
@@ -749,7 +812,9 @@ class _DashboardScreenState extends State<DashboardScreen> {
                             shape: BoxShape.circle,
                           ),
                           child: Icon(
-                            isCheckedIn ? Icons.verified_rounded : Icons.fingerprint_rounded,
+                            isCheckedOut
+                                ? Icons.check_circle_rounded
+                                : (isOnDuty ? Icons.verified_rounded : Icons.fingerprint_rounded),
                             color: Colors.white,
                             size: 20,
                           ),
@@ -770,9 +835,11 @@ class _DashboardScreenState extends State<DashboardScreen> {
                                 overflow: TextOverflow.ellipsis,
                               ),
                               Text(
-                                isCheckedIn
-                                    ? 'Status: Present'
-                                    : 'Status: Check-in Pending',
+                                isCheckedOut
+                                    ? 'Status: Shift Completed'
+                                    : (isOnDuty
+                                        ? 'Status: Present'
+                                        : 'Status: Check-in Pending'),
                                 style: const TextStyle(
                                   color: Colors.white,
                                   fontSize: 14,
@@ -791,15 +858,19 @@ class _DashboardScreenState extends State<DashboardScreen> {
                   Container(
                     padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
                     decoration: BoxDecoration(
-                      color: isCheckedIn
-                          ? AppColors.success.withValues(alpha: 0.25)
-                          : const Color(0xFFF59E0B).withValues(alpha: 0.25),
+                      color: isCheckedOut
+                          ? AppColors.primary.withValues(alpha: 0.3)
+                          : (isOnDuty
+                              ? AppColors.success.withValues(alpha: 0.25)
+                              : const Color(0xFFF59E0B).withValues(alpha: 0.25)),
                       borderRadius: BorderRadius.circular(20),
                     ),
                     child: Text(
-                      isCheckedIn ? 'ON DUTY' : 'OFF DUTY',
+                      isCheckedOut ? 'DONE' : (isOnDuty ? 'ON DUTY' : 'OFF DUTY'),
                       style: TextStyle(
-                        color: isCheckedIn ? const Color(0xFF4ADE80) : const Color(0xFFFDE047),
+                        color: isCheckedOut
+                            ? const Color(0xFF93C5FD)
+                            : (isOnDuty ? const Color(0xFF4ADE80) : const Color(0xFFFDE047)),
                         fontSize: 11,
                         fontWeight: FontWeight.bold,
                       ),
@@ -863,50 +934,72 @@ class _DashboardScreenState extends State<DashboardScreen> {
                   const SizedBox(width: 8),
                   ElevatedButton.icon(
                     style: ElevatedButton.styleFrom(
-                      backgroundColor: isCheckedIn ? const Color(0xFFEF4444) : const Color(0xFF10B981),
+                      backgroundColor: isCheckedOut
+                          ? Colors.white.withValues(alpha: 0.16)
+                          : (isOnDuty ? const Color(0xFFEF4444) : const Color(0xFF10B981)),
+                      disabledBackgroundColor: Colors.white.withValues(alpha: 0.16),
+                      disabledForegroundColor: Colors.white70,
                       foregroundColor: Colors.white,
                       padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
                       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
                       elevation: 0,
                     ),
                     icon: Icon(
-                      isCheckedIn ? Icons.logout_rounded : Icons.login_rounded,
+                      isCheckedOut
+                          ? Icons.check_circle_rounded
+                          : (isOnDuty ? Icons.logout_rounded : Icons.login_rounded),
                       size: 18,
                     ),
                     label: Text(
-                      isCheckedIn ? 'Punch Out' : 'Punch In',
+                      isCheckedOut ? 'Shift Done' : (isOnDuty ? 'Punch Out' : 'Punch In'),
                       style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13),
                     ),
-                    onPressed: () async {
-                      if (isCheckedIn) {
-                        final confirm = await showDialog<bool>(
-                          context: context,
-                          builder: (ctx) => AlertDialog(
-                            title: const Text('Confirm Punch Out'),
-                            content: const Text('Are you sure you want to end your shift today?'),
-                            actions: [
-                              TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
-                              ElevatedButton(
-                                style: ElevatedButton.styleFrom(backgroundColor: AppColors.danger),
-                                onPressed: () => Navigator.pop(ctx, true),
-                                child: const Text('Punch Out', style: TextStyle(color: Colors.white)),
-                              ),
-                            ],
-                          ),
-                        );
-                        if (confirm == true) {
-                          final success = await attendance.punchOut();
-                          if (success && context.mounted) {
-                            ToastUtil.showSuccess(context, 'Punched out successfully!');
-                          }
-                        }
-                      } else {
-                        final success = await attendance.punchIn();
-                        if (success && context.mounted) {
-                          ToastUtil.showSuccess(context, 'Punched in successfully!');
-                        }
-                      }
-                    },
+                    onPressed: (isCheckedOut || attendance.isLoading)
+                        ? null
+                        : () async {
+                            if (isOnDuty) {
+                              final confirm = await showDialog<bool>(
+                                context: context,
+                                builder: (ctx) => AlertDialog(
+                                  title: const Text('Confirm Punch Out'),
+                                  content: const Text('Are you sure you want to end your shift today?'),
+                                  actions: [
+                                    TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
+                                    ElevatedButton(
+                                      style: ElevatedButton.styleFrom(backgroundColor: AppColors.danger),
+                                      onPressed: () => Navigator.pop(ctx, true),
+                                      child: const Text('Punch Out', style: TextStyle(color: Colors.white)),
+                                    ),
+                                  ],
+                                ),
+                              );
+                              if (confirm == true) {
+                                final success = await attendance.punchOut();
+                                if (context.mounted) {
+                                  if (success) {
+                                    ToastUtil.showSuccess(context, 'Punched out successfully!');
+                                  } else {
+                                    ToastUtil.showError(
+                                      context,
+                                      attendance.errorMessage ?? 'Punch out failed.',
+                                    );
+                                  }
+                                }
+                              }
+                            } else {
+                              final success = await attendance.punchIn();
+                              if (context.mounted) {
+                                if (success) {
+                                  ToastUtil.showSuccess(context, 'Punched in successfully!');
+                                } else {
+                                  ToastUtil.showError(
+                                    context,
+                                    attendance.errorMessage ?? 'Punch in failed.',
+                                  );
+                                }
+                              }
+                            }
+                          },
                   ),
                 ],
               ),
@@ -969,7 +1062,9 @@ class _DashboardScreenState extends State<DashboardScreen> {
         _buildSectionCard(
           title: 'Weekly Attendance Trend',
           subtitle: 'Hours logged per day this week',
-          child: const WeeklyAttendanceBarChart(),
+          child: WeeklyAttendanceBarChart(
+            dailyHours: _computeWeeklyHours(attendance.history, today),
+          ),
         ),
         const SizedBox(height: 16),
 
@@ -1009,7 +1104,8 @@ class _DashboardScreenState extends State<DashboardScreen> {
   // --- Attendance Tab Content ---
   Widget _buildAttendanceTab(BuildContext context, AttendanceProvider attendance, bool isTablet) {
     final today = attendance.todayStatus;
-    final isCheckedIn = today.isCheckedIn;
+    final isOnDuty = today.isOnDuty;
+    final isCheckedOut = today.isCheckedOut;
     final history = attendance.history;
 
     return Column(
@@ -1034,29 +1130,55 @@ class _DashboardScreenState extends State<DashboardScreen> {
                 width: double.infinity,
                 child: ElevatedButton.icon(
                   style: ElevatedButton.styleFrom(
-                    backgroundColor: isCheckedIn ? AppColors.danger : AppColors.success,
+                    backgroundColor: isCheckedOut
+                        ? AppColors.textMuted
+                        : (isOnDuty ? AppColors.danger : AppColors.success),
+                    disabledBackgroundColor: AppColors.borderLight,
+                    disabledForegroundColor: AppColors.textSecondary,
                     foregroundColor: Colors.white,
                     padding: const EdgeInsets.symmetric(vertical: 12),
                     shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
                   ),
-                  icon: Icon(isCheckedIn ? Icons.logout_rounded : Icons.login_rounded),
+                  icon: Icon(
+                    isCheckedOut
+                        ? Icons.check_circle_rounded
+                        : (isOnDuty ? Icons.logout_rounded : Icons.login_rounded),
+                  ),
                   label: Text(
-                    isCheckedIn ? 'Punch Out Now' : 'Punch In Now',
+                    isCheckedOut
+                        ? 'Shift Completed Today'
+                        : (isOnDuty ? 'Punch Out Now' : 'Punch In Now'),
                     style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14),
                   ),
-                  onPressed: () async {
-                    if (isCheckedIn) {
-                      final success = await attendance.punchOut();
-                      if (success && context.mounted) {
-                        ToastUtil.showSuccess(context, 'Checked out successfully');
-                      }
-                    } else {
-                      final success = await attendance.punchIn();
-                      if (success && context.mounted) {
-                        ToastUtil.showSuccess(context, 'Checked in successfully');
-                      }
-                    }
-                  },
+                  onPressed: (isCheckedOut || attendance.isLoading)
+                      ? null
+                      : () async {
+                          if (isOnDuty) {
+                            final success = await attendance.punchOut();
+                            if (context.mounted) {
+                              if (success) {
+                                ToastUtil.showSuccess(context, 'Checked out successfully');
+                              } else {
+                                ToastUtil.showError(
+                                  context,
+                                  attendance.errorMessage ?? 'Check-out failed',
+                                );
+                              }
+                            }
+                          } else {
+                            final success = await attendance.punchIn();
+                            if (context.mounted) {
+                              if (success) {
+                                ToastUtil.showSuccess(context, 'Checked in successfully');
+                              } else {
+                                ToastUtil.showError(
+                                  context,
+                                  attendance.errorMessage ?? 'Check-in failed',
+                                );
+                              }
+                            }
+                          }
+                        },
                 ),
               ),
             ],
@@ -1433,7 +1555,37 @@ class _DashboardScreenState extends State<DashboardScreen> {
                         ),
                       ),
                       title: Text(lead.name, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14)),
-                      subtitle: Text(lead.company, style: const TextStyle(fontSize: 12, color: AppColors.textSecondary)),
+                      subtitle: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            lead.company.isNotEmpty ? lead.company : lead.phone,
+                            style: const TextStyle(fontSize: 12, color: AppColors.textSecondary),
+                          ),
+                          if (lead.followUpDate != null)
+                            Padding(
+                              padding: const EdgeInsets.only(top: 3),
+                              child: Row(
+                                children: [
+                                  Icon(
+                                    Icons.event_available_rounded,
+                                    size: 12,
+                                    color: lead.isFollowUpOverdue ? AppColors.danger : AppColors.primary,
+                                  ),
+                                  const SizedBox(width: 4),
+                                  Text(
+                                    'Follow-up: ${Formatters.formatDate(lead.followUpDate)}${lead.followUpTime.isNotEmpty ? ' • ${lead.followUpTime}' : ''}',
+                                    style: TextStyle(
+                                      fontSize: 11,
+                                      fontWeight: FontWeight.w600,
+                                      color: lead.isFollowUpOverdue ? AppColors.danger : AppColors.primary,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                        ],
+                      ),
                       trailing: StatusBadge(status: lead.status),
                       onTap: () {
                         Navigator.push(

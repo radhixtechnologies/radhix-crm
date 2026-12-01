@@ -47,6 +47,8 @@ class TodayAttendanceStatus {
   final String status;
   final int? monthlyHours;
 
+  bool get isOnDuty => isCheckedIn && !isCheckedOut;
+
   DateTime? get checkIn => checkInTime;
   DateTime? get checkOut => checkOutTime;
 

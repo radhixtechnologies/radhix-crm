@@ -43,16 +43,31 @@ class DashboardProvider extends ChangeNotifier {
     notifyListeners();
   }
 
-  Future<void> fetchDashboardData() async {
+  void reset() {
+    _stats = DashboardStatsModel();
+    _recentLeads = [];
+    _isLoading = false;
+    _errorMessage = null;
+    _errorEndpoint = null;
+    _isAdminView = true;
+    _activeTab = 'summary';
+    notifyListeners();
+  }
+
+  Future<void> fetchDashboardData({bool? isAdmin, bool fetchSales = true}) async {
     _isLoading = true;
     _errorMessage = null;
     _errorEndpoint = null;
     notifyListeners();
 
     try {
+      final adminMode = isAdmin ?? _isAdminView;
+      final dashboardFuture = _service.fetchFullDashboard(isAdmin: adminMode);
+      final leadsFuture = fetchSales ? _service.getRecentLeads() : Future.value(<LeadModel>[]);
+
       final results = await Future.wait([
-        _service.fetchFullDashboard(),
-        _service.getRecentLeads(),
+        dashboardFuture,
+        leadsFuture,
       ]);
 
       _stats = results[0] as DashboardStatsModel;
