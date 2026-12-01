@@ -56,6 +56,7 @@ exports.getUsers = asyncHandler(async (req, res) => {
 
   const users = await User.find(query)
     .select('-password')
+    .populate('company', 'name industry')
     .sort({ createdAt: -1 });
 
   res.status(200).json({

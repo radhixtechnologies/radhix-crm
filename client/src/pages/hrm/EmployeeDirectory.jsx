@@ -19,13 +19,15 @@ import {
   FiFilter,
   FiX,
   FiDownload,
-  FiTrash2
+  FiTrash2,
+  FiKey
 } from 'react-icons/fi';
 import { useRef } from 'react';
 import { employeeService } from '../../services/employeeService';
 import { useAuth } from '../../context/AuthContext';
 import BulkActionBar from '../../components/common/BulkActionBar';
 import { SelectAllCheckbox, RowCheckbox } from '../../components/common/SelectionCheckbox';
+import ResetUserPasswordModal from '../../components/common/ResetUserPasswordModal';
 import useBulkSelect from '../../hooks/useBulkSelect';
 import { runBulkSettled } from '../../utils/bulkActions';
 import Loader from '../../components/common/Loader';
@@ -34,7 +36,9 @@ import '../../styles/employee/employees.css';
 
 const EmployeeDirectory = () => {
   const navigate = useNavigate();
-  const { isAdmin, isSuperAdmin, hasFullModuleAccess } = useAuth();
+  const { isAdmin, isSuperAdmin, hasFullModuleAccess, roleSlug } = useAuth();
+  const canResetPasswords = isSuperAdmin || roleSlug === 'admin';
+  const [passwordTargetUser, setPasswordTargetUser] = useState(null);
   const [employees, setEmployees] = useState([]);
   const [initialLoading, setInitialLoading] = useState(true);
   const [loading, setLoading] = useState(false);
@@ -936,6 +940,21 @@ const EmployeeDirectory = () => {
                         </button>
                         {(isAdmin || isSuperAdmin) && (
                           <>
+                            {canResetPasswords && employee.user?._id && (isSuperAdmin || !['super_admin', 'admin'].includes(typeof employee.user?.role === 'object' ? employee.user?.role?.slug : employee.user?.role)) && (
+                              <button
+                                className="btn btn-sm btn-secondary"
+                                onClick={() => setPasswordTargetUser({
+                                  _id: employee.user._id,
+                                  name: employee.user.name,
+                                  email: employee.user.email,
+                                  role: employee.user.role,
+                                })}
+                                title="Generate / Reset New Password"
+                                style={{ color: '#1d4ed8', borderColor: '#bfdbfe', background: '#eff6ff' }}
+                              >
+                                <FiKey />
+                              </button>
+                            )}
                             <button
                               className="btn btn-sm btn-secondary"
                               onClick={() => navigate(`/employees/edit/${employee._id}`)}
@@ -1047,16 +1066,36 @@ const EmployeeDirectory = () => {
                     View <FiChevronRight />
                   </button>
                   {(isAdmin || isSuperAdmin) && (
-                    <button
-                      className="btn btn-sm btn-secondary"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        navigate(`/employees/edit/${employee._id}`);
-                      }}
-                      title="Edit Profile"
-                    >
-                      <FiEdit />
-                    </button>
+                    <>
+                      {canResetPasswords && employee.user?._id && (isSuperAdmin || !['super_admin', 'admin'].includes(typeof employee.user?.role === 'object' ? employee.user?.role?.slug : employee.user?.role)) && (
+                        <button
+                          className="btn btn-sm btn-secondary"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            setPasswordTargetUser({
+                              _id: employee.user._id,
+                              name: employee.user.name,
+                              email: employee.user.email,
+                              role: employee.user.role,
+                            });
+                          }}
+                          title="Generate / Reset New Password"
+                          style={{ color: '#1d4ed8', borderColor: '#bfdbfe', background: '#eff6ff' }}
+                        >
+                          <FiKey />
+                        </button>
+                      )}
+                      <button
+                        className="btn btn-sm btn-secondary"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          navigate(`/employees/edit/${employee._id}`);
+                        }}
+                        title="Edit Profile"
+                      >
+                        <FiEdit />
+                      </button>
+                    </>
                   )}
                 </div>
               </div>
@@ -1090,6 +1129,11 @@ const EmployeeDirectory = () => {
           </div>
         )
       }
+      <ResetUserPasswordModal
+        isOpen={Boolean(passwordTargetUser)}
+        onClose={() => setPasswordTargetUser(null)}
+        targetUser={passwordTargetUser}
+      />
     </div >
   );
 };

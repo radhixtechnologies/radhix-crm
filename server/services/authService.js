@@ -6,6 +6,7 @@ const AppError = require('../utils/AppError');
 const crypto = require('crypto');
 const { sendPasswordResetEmail } = require('../utils/emailService');
 const syncEmployeeUserRole = require('../utils/syncEmployeeUserRole');
+const { getTenantCompanyId } = require('../utils/tenantHelper');
 
 /**
  * Authentication Service
@@ -601,6 +602,39 @@ class AuthService {
     return permissions;
   }
 
+  async _resolvePasswordResetTarget(userId, currentUser, actionLabel = 'reset passwords') {
+    const callerRole = typeof currentUser?.role === 'object' ? currentUser.role?.slug : currentUser?.role;
+    if (!['super_admin', 'admin'].includes(callerRole)) {
+      throw new AppError(`Not authorized to ${actionLabel}`, 403);
+    }
+
+    const user = await User.findById(userId);
+    if (!user) {
+      throw new AppError('User not found', 404);
+    }
+
+    if (!user.company) {
+      const Company = require('../models/Company');
+      const owned = await Company.findOne({ owner: user._id });
+      if (owned) {
+        user.company = owned._id;
+        await User.findByIdAndUpdate(user._id, { company: owned._id });
+      }
+    }
+
+    if (callerRole === 'admin') {
+      if (user.role === 'super_admin' || (user.role === 'admin' && String(user._id) !== String(currentUser._id))) {
+        throw new AppError('Admins can only reset passwords for employees in their organization', 403);
+      }
+      const callerCompanyId = await getTenantCompanyId(currentUser);
+      if (callerCompanyId && String(user.company || '') !== String(callerCompanyId)) {
+        throw new AppError('Not authorized to reset passwords outside your organization', 403);
+      }
+    }
+
+    return user;
+  }
+
   /**
    * Admin reset user password (without email)
    * @param {String} userId - User ID to reset
@@ -609,53 +643,16 @@ class AuthService {
    * @returns {Promise<Object>}
    */
   async adminResetPassword(userId, newPassword = null, currentUser) {
-    // Check permissions
-    if (!['super_admin', 'admin'].includes(currentUser.role)) {
-      throw new AppError('Not authorized to reset passwords', 403);
-    }
-
-    // Admin can only reset employees, super admin can reset anyone
-    if (currentUser.role === 'admin') {
-      const targetUser = await User.findById(userId);
-      if (!targetUser) {
-        throw new AppError('User not found', 404);
-    }
-    if (!user.company) {
-      const Company = require('../models/Company');
-      const owned = await Company.findOne({ owner: userId });
-      if (owned) {
-        user.company = owned;
-        await User.findByIdAndUpdate(userId, { company: owned._id });
-    }
-    
-      }
-      if (targetUser.role === 'super_admin') {
-        throw new AppError('Admins cannot reset super admin passwords', 403);
-      }
-    }
-
-    const user = await User.findById(userId);
-    if (!user) {
-      throw new AppError('User not found', 404);
-    }
-    
-    if (!user.company) {
-      const Company = require('../models/Company');
-      const owned = await Company.findOne({ owner: userId });
-      if (owned) {
-        user.company = owned;
-        await User.findByIdAndUpdate(userId, { company: owned._id });
-      }
-    }
+    const user = await this._resolvePasswordResetTarget(userId, currentUser, 'reset passwords');
 
     // Generate temporary password if not provided
     let tempPassword = null;
     if (!newPassword) {
-      tempPassword = crypto.randomBytes(8).toString('hex'); // 16-character password
+      tempPassword = crypto.randomBytes(6).toString('hex'); // 12-character temporary password
       newPassword = tempPassword;
     }
 
-    if (newPassword.length < 6) {
+    if (String(newPassword).length < 6) {
       throw new AppError('Password must be at least 6 characters long', 400);
     }
 
@@ -676,6 +673,12 @@ class AuthService {
       success: true,
       message: 'Password reset successfully',
       ...(tempPassword && { temporaryPassword: tempPassword }),
+      credentials: {
+        userId: user._id,
+        name: user.name,
+        email: user.email,
+        password: newPassword,
+      },
     };
   }
 
@@ -686,32 +689,10 @@ class AuthService {
    * @returns {Promise<Object>}
    */
   async generateTemporaryPassword(userId, currentUser) {
-    // Check permissions
-    if (!['super_admin', 'admin'].includes(currentUser.role)) {
-      throw new AppError('Not authorized to generate temporary passwords', 403);
-    }
+    const user = await this._resolvePasswordResetTarget(userId, currentUser, 'generate temporary passwords');
 
-    const user = await User.findById(userId);
-    if (!user) {
-      throw new AppError('User not found', 404);
-    }
-    
-    if (!user.company) {
-      const Company = require('../models/Company');
-      const owned = await Company.findOne({ owner: userId });
-      if (owned) {
-        user.company = owned;
-        await User.findByIdAndUpdate(userId, { company: owned._id });
-      }
-    }
-
-    // Admin can only reset employees, super admin can reset anyone
-    if (currentUser.role === 'admin' && user.role === 'super_admin') {
-      throw new AppError('Admins cannot reset super admin passwords', 403);
-    }
-
-    // Generate secure temporary password (12 characters)
-    const tempPassword = crypto.randomBytes(6).toString('hex'); // 12-character password
+    // Generate readable, strong temporary password (12 characters)
+    const tempPassword = crypto.randomBytes(6).toString('hex');
 
     // Update password
     user.password = tempPassword;
@@ -730,6 +711,12 @@ class AuthService {
       success: true,
       temporaryPassword: tempPassword,
       message: 'Temporary password generated successfully',
+      credentials: {
+        userId: user._id,
+        name: user.name,
+        email: user.email,
+        password: tempPassword,
+      },
     };
   }
 }

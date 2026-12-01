@@ -5,6 +5,7 @@ import { useAuth } from '../../context/AuthContext';
 import { FiPlus, FiEdit, FiTrash2, FiSearch, FiUsers, FiCheckCircle, FiXCircle, FiBriefcase } from 'react-icons/fi';
 import Loader from '../../components/common/Loader';
 import EmployeeTable from '../../components/Employees/EmployeeTable';
+import ResetUserPasswordModal from '../../components/common/ResetUserPasswordModal';
 import '../../styles/employees.css';
 import '../../styles/tables.css';
 import '../../styles/sales/leads.css';
@@ -32,7 +33,8 @@ const EmployeeList = () => {
   const [search, setSearch] = useState('');
   const [selectedEmployees, setSelectedEmployees] = useState([]);
   const [bulkProcessing, setBulkProcessing] = useState(false);
-  const { isAdmin, isSuperAdmin } = useAuth();
+  const [passwordTargetUser, setPasswordTargetUser] = useState(null);
+  const { isAdmin, isSuperAdmin, roleSlug } = useAuth();
   const navigate = useNavigate();
 
   const fetchEmployees = useCallback(async (searchValue = search, isInitialLoad = false) => {
@@ -532,11 +534,28 @@ const EmployeeList = () => {
             onSelectEmployees={setSelectedEmployees}
             onView={(id) => navigate(`/employees/${id}`)}
             onEdit={(emp) => navigate(`/employees/${emp._id}/edit`)}
+            onResetPassword={(emp) => {
+              const target = emp.user;
+              if (!target?._id) return;
+              setPasswordTargetUser({
+                _id: target._id,
+                name: target.name,
+                email: target.email,
+                role: target.role,
+              });
+            }}
             onDelete={handleDelete}
             canEdit={isAdmin || isSuperAdmin}
+            canResetPassword={isSuperAdmin || roleSlug === 'admin'}
           />
         </div>
       </div>
+
+      <ResetUserPasswordModal
+        isOpen={Boolean(passwordTargetUser)}
+        onClose={() => setPasswordTargetUser(null)}
+        targetUser={passwordTargetUser}
+      />
     </div>
   );
 };

@@ -1,8 +1,8 @@
-import { FiEdit, FiTrash2, FiUser, FiCheck, FiX } from 'react-icons/fi';
+import { FiEdit, FiTrash2, FiUser, FiKey } from 'react-icons/fi';
 import { ADMIN_MODULES } from '../../constants/adminModules';
 import '../../styles/employee/employees.css';
 
-const AdminTable = ({ admins, isSuperAdmin, onToggleModule, onEdit, onDelete }) => {
+const AdminTable = ({ admins, isSuperAdmin, onToggleModule, onEdit, onResetPassword, onDelete }) => {
 
     // Helper to generate initials
     const getInitials = (name) => {
@@ -63,6 +63,14 @@ const AdminTable = ({ admins, isSuperAdmin, onToggleModule, onEdit, onDelete }) 
                                 {isSuperAdmin && (
                                     <td>
                                         <div style={{ display: 'flex', gap: '8px' }}>
+                                            <button
+                                                className="btn btn-sm btn-secondary"
+                                                onClick={() => onResetPassword && onResetPassword(admin)}
+                                                title="Generate / Reset New Password"
+                                                style={{ color: '#1d4ed8', borderColor: '#bfdbfe', background: '#eff6ff' }}
+                                            >
+                                                <FiKey />
+                                            </button>
                                             <button
                                                 className="btn btn-sm btn-secondary"
                                                 onClick={() => onEdit(admin)}

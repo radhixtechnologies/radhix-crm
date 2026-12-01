@@ -1,10 +1,11 @@
 import { useState, useEffect } from 'react';
 import { userService } from '../../services/userService';
 import { useAuth } from '../../context/AuthContext';
-import { FiPlus, FiSearch, FiUsers, FiCheckCircle, FiDollarSign, FiBriefcase } from 'react-icons/fi';
+import { FiPlus, FiSearch, FiUsers, FiCheckCircle, FiDollarSign, FiBriefcase, FiKey, FiRefreshCw } from 'react-icons/fi';
 import Modal from '../../components/common/Modal';
 import Loader from '../../components/common/Loader';
 import AdminTable from '../../components/Settings/AdminTable';
+import ResetUserPasswordModal, { createStrongPassword } from '../../components/common/ResetUserPasswordModal';
 import { ADMIN_MODULES } from '../../constants/adminModules';
 import '../../styles/employee/employees.css'; // Uses employee styles for consistency
 import '../../styles/forms.css';
@@ -15,12 +16,16 @@ const getModuleAccess = (modulesAccess = {}) => Object.fromEntries(
 
 const Settings = () => {
     const { isSuperAdmin } = useAuth();
+    const [activeTab, setActiveTab] = useState('admins'); // 'admins' | 'all-users'
     const [admins, setAdmins] = useState([]);
+    const [allUsers, setAllUsers] = useState([]);
     const [loading, setLoading] = useState(true);
+    const [usersLoading, setUsersLoading] = useState(false);
     const [loadError, setLoadError] = useState('');
     const [showCreateModal, setShowCreateModal] = useState(false);
     const [showEditModal, setShowEditModal] = useState(false);
     const [editingAdmin, setEditingAdmin] = useState(null);
+    const [passwordTargetUser, setPasswordTargetUser] = useState(null);
 
     // Search State
     const [searchQuery, setSearchQuery] = useState('');
@@ -49,8 +54,11 @@ const Settings = () => {
 
     useEffect(() => {
         fetchAdmins();
+        if (isSuperAdmin) {
+            fetchAllUsers();
+        }
         // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [debouncedSearch]);
+    }, [debouncedSearch, isSuperAdmin]);
 
     const fetchAdmins = async () => {
         try {
@@ -70,6 +78,24 @@ const Settings = () => {
             setLoadError(error.response?.data?.message || 'Unable to load admin settings.');
         } finally {
             setLoading(false);
+        }
+    };
+
+    const fetchAllUsers = async () => {
+        try {
+            setUsersLoading(true);
+            const params = {};
+            if (debouncedSearch) {
+                params.search = debouncedSearch;
+            }
+            const response = await userService.getUsers(params);
+            if (response.data?.success) {
+                setAllUsers(Array.isArray(response.data.data) ? response.data.data : []);
+            }
+        } catch (error) {
+            console.error('Error fetching all users:', error);
+        } finally {
+            setUsersLoading(false);
         }
     };
 
@@ -373,28 +399,108 @@ const Settings = () => {
             </div>
 
             {/* Horizontal Toolbar */}
-            <div className="employee-toolbar-horizontal">
+            <div className="employee-toolbar-horizontal" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '12px' }}>
                 <div className="toolbar-search">
                     <FiSearch className="search-icon" />
                     <input
                         type="text"
-                        placeholder="Search admins by name or email..."
+                        placeholder={activeTab === 'admins' ? 'Search admins by name or email...' : 'Search any user by name or email...'}
                         value={searchQuery}
                         onChange={(e) => setSearchQuery(e.target.value)}
                     />
                 </div>
+                {isSuperAdmin && (
+                    <div style={{ display: 'flex', gap: '8px', background: '#f1f5f9', padding: '4px', borderRadius: '8px' }}>
+                        <button
+                            type="button"
+                            className={`btn btn-sm ${activeTab === 'admins' ? 'btn-primary' : 'btn-secondary'}`}
+                            style={activeTab !== 'admins' ? { background: 'transparent', border: 'none', color: '#475569' } : undefined}
+                            onClick={() => setActiveTab('admins')}
+                        >
+                            Admins ({admins.length})
+                        </button>
+                        <button
+                            type="button"
+                            className={`btn btn-sm ${activeTab === 'all-users' ? 'btn-primary' : 'btn-secondary'}`}
+                            style={activeTab !== 'all-users' ? { background: 'transparent', border: 'none', color: '#475569' } : undefined}
+                            onClick={() => setActiveTab('all-users')}
+                        >
+                            <FiKey size={13} /> All Users &amp; Passwords ({allUsers.length})
+                        </button>
+                    </div>
+                )}
             </div>
 
             {/* Content */}
             <div className="employee-content-wrapper">
-                {loading ? <div style={{ padding: '20px', textAlign: 'center' }}><Loader /></div> : (
-                    <AdminTable
-                        admins={admins}
-                        isSuperAdmin={isSuperAdmin}
-                        onToggleModule={handleModuleToggle}
-                        onEdit={handleEditAdmin}
-                        onDelete={handleDeleteAdmin}
-                    />
+                {activeTab === 'admins' ? (
+                    loading ? <div style={{ padding: '20px', textAlign: 'center' }}><Loader /></div> : (
+                        <AdminTable
+                            admins={admins}
+                            isSuperAdmin={isSuperAdmin}
+                            onToggleModule={handleModuleToggle}
+                            onEdit={handleEditAdmin}
+                            onResetPassword={(adminUser) => setPasswordTargetUser(adminUser)}
+                            onDelete={handleDeleteAdmin}
+                        />
+                    )
+                ) : (
+                    usersLoading ? <div style={{ padding: '20px', textAlign: 'center' }}><Loader /></div> : (
+                        <div className="table-container-responsive">
+                            <table className="table">
+                                <thead>
+                                    <tr>
+                                        <th>Name</th>
+                                        <th>Email</th>
+                                        <th>Role</th>
+                                        <th>Department</th>
+                                        <th>Organization</th>
+                                        <th>Status</th>
+                                        <th style={{ textAlign: 'right' }}>Password Action</th>
+                                    </tr>
+                                </thead>
+                                <tbody>
+                                    {allUsers.length > 0 ? allUsers.map((person) => {
+                                        const personRole = typeof person.role === 'object' ? (person.role?.name || person.role?.slug) : person.role;
+                                        return (
+                                            <tr key={person._id}>
+                                                <td style={{ fontWeight: 600 }}>{person.name}</td>
+                                                <td style={{ color: 'var(--text-muted)' }}>{person.email}</td>
+                                                <td>
+                                                    <span className="badge badge-info" style={{ textTransform: 'capitalize' }}>
+                                                        {String(personRole || 'employee').replace(/_/g, ' ')}
+                                                    </span>
+                                                </td>
+                                                <td>{person.department || '-'}</td>
+                                                <td>{person.company?.name || '-'}</td>
+                                                <td>
+                                                    <span className={`badge badge-${person.isActive !== false ? 'success' : 'secondary'}`}>
+                                                        {person.isActive !== false ? 'Active' : 'Inactive'}
+                                                    </span>
+                                                </td>
+                                                <td style={{ textAlign: 'right' }}>
+                                                    <button
+                                                        type="button"
+                                                        className="btn btn-sm btn-secondary"
+                                                        onClick={() => setPasswordTargetUser(person)}
+                                                        style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', color: '#1d4ed8', borderColor: '#bfdbfe', background: '#eff6ff' }}
+                                                    >
+                                                        <FiKey size={13} /> Generate New Password
+                                                    </button>
+                                                </td>
+                                            </tr>
+                                        );
+                                    }) : (
+                                        <tr>
+                                            <td colSpan={7} style={{ textAlign: 'center', padding: '40px', color: 'var(--text-muted)' }}>
+                                                No users found matching your search
+                                            </td>
+                                        </tr>
+                                    )}
+                                </tbody>
+                            </table>
+                        </div>
+                    )
                 )}
             </div>
 
@@ -427,9 +533,19 @@ const Settings = () => {
                         </div>
 
                         <div className="form-group">
-                            <label className="form-label">Password *</label>
+                            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '6px' }}>
+                                <label className="form-label" style={{ margin: 0 }}>Password *</label>
+                                <button
+                                    type="button"
+                                    className="btn btn-sm btn-secondary"
+                                    onClick={() => setCreateForm({ ...createForm, password: createStrongPassword(12) })}
+                                    style={{ display: 'inline-flex', alignItems: 'center', gap: '5px', fontSize: '12px' }}
+                                >
+                                    <FiRefreshCw size={12} /> Auto-Generate
+                                </button>
+                            </div>
                             <input
-                                type="password"
+                                type="text"
                                 className="form-input"
                                 value={createForm.password}
                                 onChange={(e) => setCreateForm({ ...createForm, password: e.target.value })}
@@ -511,9 +627,19 @@ const Settings = () => {
                         </div>
 
                         <div className="form-group">
-                            <label className="form-label">Password (Leave empty to keep current)</label>
+                            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '6px' }}>
+                                <label className="form-label" style={{ margin: 0 }}>Password (Leave empty to keep current)</label>
+                                <button
+                                    type="button"
+                                    className="btn btn-sm btn-secondary"
+                                    onClick={() => setEditForm({ ...editForm, password: createStrongPassword(12) })}
+                                    style={{ display: 'inline-flex', alignItems: 'center', gap: '5px', fontSize: '12px' }}
+                                >
+                                    <FiRefreshCw size={12} /> Auto-Generate
+                                </button>
+                            </div>
                             <input
-                                type="password"
+                                type="text"
                                 className="form-input"
                                 value={editForm.password}
                                 onChange={(e) => setEditForm({ ...editForm, password: e.target.value })}
@@ -555,6 +681,12 @@ const Settings = () => {
                     </form>
                 </Modal>
             )}
+
+            <ResetUserPasswordModal
+                isOpen={Boolean(passwordTargetUser)}
+                onClose={() => setPasswordTargetUser(null)}
+                targetUser={passwordTargetUser}
+            />
         </div>
     );
 };

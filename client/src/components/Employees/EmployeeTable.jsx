@@ -1,12 +1,14 @@
-import { FiEdit, FiTrash2 } from 'react-icons/fi';
+import { FiEdit, FiKey, FiTrash2 } from 'react-icons/fi';
 import '../../styles/tables.css';
 
 const EmployeeTable = ({
   employees,
   onView,
   onEdit,
+  onResetPassword,
   onDelete,
   canEdit,
+  canResetPassword = false,
   selectedEmployees = [],
   onSelectEmployees
 }) => {
@@ -92,6 +94,16 @@ const EmployeeTable = ({
                     >
                       View
                     </button>
+                    {canResetPassword && emp.user?._id && onResetPassword && (
+                      <button
+                        className="btn btn-sm btn-secondary"
+                        onClick={() => onResetPassword(emp)}
+                        title="Generate / Reset Password"
+                        style={{ color: '#1d4ed8', borderColor: '#bfdbfe', background: '#eff6ff' }}
+                      >
+                        <FiKey />
+                      </button>
+                    )}
                     {canEdit && (
                       <>
                         <button

@@ -6,19 +6,21 @@ import { useAuth } from '../../context/AuthContext';
 import Loader from '../../components/common/Loader';
 import Modal from '../../components/common/Modal';
 import EmployeeForm from '../../components/Employees/EmployeeForm';
+import ResetUserPasswordModal from '../../components/common/ResetUserPasswordModal';
 import { formatDate, formatCurrency } from '../../utils/format';
 import {
   FiUser, FiBriefcase, FiMapPin, FiMail, FiPhone, FiCalendar,
   FiFileText, FiClock, FiCheckCircle, FiDollarSign, FiPackage,
-  FiEdit, FiTrash2, FiDownload, FiLayers
+  FiEdit, FiTrash2, FiDownload, FiLayers, FiKey
 } from 'react-icons/fi';
 import '../../styles/employee/employee-profile.css';
 
 const EmployeeProfile = () => {
   const { id } = useParams();
   const navigate = useNavigate();
-  const { user, isAdmin, isSuperAdmin, loading: authLoading } = useAuth();
+  const { user, isAdmin, isSuperAdmin, roleSlug, loading: authLoading } = useAuth();
   const profileId = (!id || id === 'undefined') ? 'me' : id;
+  const [showResetPwdModal, setShowResetPwdModal] = useState(false);
 
   const [employee, setEmployee] = useState(null);
   const [loading, setLoading] = useState(true);
@@ -205,6 +207,10 @@ const EmployeeProfile = () => {
   );
 
   const canEdit = isAdmin || isSuperAdmin || user?._id === employee.user?._id;
+  const targetUserRole = typeof employee.user?.role === 'object' ? employee.user?.role?.slug : employee.user?.role;
+  const canGeneratePassword =
+    Boolean(employee.user?._id) &&
+    (isSuperAdmin || (roleSlug === 'admin' && targetUserRole !== 'super_admin' && targetUserRole !== 'admin'));
 
   return (
     <div className="employee-profile-page">
@@ -232,7 +238,16 @@ const EmployeeProfile = () => {
           </div>
         </div>
 
-        <div style={{ display: 'flex', gap: '12px' }}>
+        <div style={{ display: 'flex', gap: '12px', flexWrap: 'wrap' }}>
+          {canGeneratePassword && (
+            <button
+              className="btn-outline-sm"
+              onClick={() => setShowResetPwdModal(true)}
+              style={{ color: '#1d4ed8', borderColor: '#bfdbfe', background: '#eff6ff' }}
+            >
+              <FiKey /> Generate Password
+            </button>
+          )}
           {canEdit && <button className="btn-outline-sm" onClick={() => setModals({ ...modals, edit: true })}><FiEdit /> Edit</button>}
           <button className="btn-primary-sm" onClick={() => navigate(`/employees/reports?employeeId=${employee?._id || id}`)}>View Reports</button>
         </div>
@@ -537,6 +552,17 @@ const EmployeeProfile = () => {
           loading={loading}
         />
       </Modal>
+
+      <ResetUserPasswordModal
+        isOpen={showResetPwdModal}
+        onClose={() => setShowResetPwdModal(false)}
+        targetUser={employee.user?._id ? {
+          _id: employee.user._id,
+          name: employee.user.name,
+          email: employee.user.email,
+          role: employee.user.role,
+        } : null}
+      />
 
     </div>
   );
