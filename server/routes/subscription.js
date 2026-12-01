@@ -7,9 +7,9 @@ const subscriptionController = require('../controllers/subscriptionController');
 router.get('/plans', subscriptionController.getPlans);
 
 // Tenant routes (Company Admin)
-router.get('/my-subscription', protect, subscriptionController.getMySubscription);
-router.put('/company-settings', protect, subscriptionController.updateCompanySettings);
-router.post('/change-plan', protect, subscriptionController.changePlan);
+router.get('/my-subscription', protect, authorize('super_admin', 'admin'), subscriptionController.getMySubscription);
+router.put('/company-settings', protect, authorize('super_admin', 'admin'), subscriptionController.updateCompanySettings);
+router.post('/change-plan', protect, authorize('super_admin', 'admin'), subscriptionController.changePlan);
 
 // SuperAdmin SaaS Management
 router.get('/tenants', protect, authorize('super_admin'), subscriptionController.getAllTenants);

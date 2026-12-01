@@ -1,10 +1,10 @@
 const express = require('express');
 const router = express.Router();
 const pipelineStageController = require('../controllers/pipelineStageController');
-const { protect } = require('../middlewares/auth');
+const { protect, checkModuleAccess } = require('../middlewares/auth');
 
-// All routes require authentication
-router.use(protect);
+// All routes require authentication and sales module access
+router.use(protect, checkModuleAccess('sales'));
 
 // Pipeline stage routes
 router.get('/', pipelineStageController.getStages);

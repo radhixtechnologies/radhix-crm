@@ -12,10 +12,13 @@ const JobApplication = require('../models/JobApplication');
 const OnboardingTask = require('../models/OnboardingTask');
 const ActivityLog = require('../models/ActivityLog');
 const Notification = require('../models/Notification');
+const { applyTenantScope, getTenantCompanyId, getTenantUserAndEmployeeIds } = require('../utils/tenantHelper');
+
+const isSuperAdminUser = (user) => (typeof user?.role === 'object' ? user.role?.slug : user?.role) === 'super_admin';
 
 // @desc    Get super admin dashboard overview
 // @route   GET /api/dashboard/superadmin/overview
-// @access  Private (Super Admin)
+// @access  Private (Super Admin / Company Admin)
 exports.getSuperAdminOverview = async (req, res) => {
   try {
     const now = new Date();
@@ -30,6 +33,17 @@ exports.getSuperAdminOverview = async (req, res) => {
       });
     }
 
+    const [empBase, activeEmpBase, newHiresBase, resignedBase] = await Promise.all([
+      applyTenantScope({ deletedAt: null }, req.user, 'employee'),
+      applyTenantScope({ status: 'active', deletedAt: null }, req.user, 'employee'),
+      applyTenantScope({ joiningDate: { $gte: startOfMonth }, deletedAt: null }, req.user, 'employee'),
+      applyTenantScope({
+        status: { $in: ['resigned', 'terminated'] },
+        leavingDate: { $gte: new Date(now.getFullYear(), now.getMonth() - 6, 1) },
+        deletedAt: null,
+      }, req.user, 'employee'),
+    ]);
+
     // Run all queries in parallel
     const [
       totalEmployees,
@@ -39,25 +53,27 @@ exports.getSuperAdminOverview = async (req, res) => {
       resignedLast6Months,
       trendCounts,
     ] = await Promise.all([
-      Employee.countDocuments(),
-      Employee.countDocuments({ status: 'active' }),
-      Employee.countDocuments({ joiningDate: { $gte: startOfMonth } }),
+      Employee.countDocuments(empBase),
+      Employee.countDocuments(activeEmpBase),
+      Employee.countDocuments(newHiresBase),
       Employee.aggregate([
-        { $match: { status: 'active' } },
+        { $match: activeEmpBase },
         { $group: { _id: '$department', count: { $sum: 1 } } },
         { $sort: { count: -1 } },
       ]),
-      Employee.countDocuments({
-        status: { $in: ['resigned', 'terminated'] },
-        leavingDate: { $gte: new Date(now.getFullYear(), now.getMonth() - 6, 1) },
-      }),
+      Employee.countDocuments(resignedBase),
       Promise.all(
         monthRanges.map((r) =>
           Employee.countDocuments({
-            joiningDate: { $lte: r.monthEnd },
-            $or: [
-              { leavingDate: { $exists: false } },
-              { leavingDate: { $gt: r.monthEnd } },
+            $and: [
+              empBase,
+              {
+                joiningDate: { $lte: r.monthEnd },
+                $or: [
+                  { leavingDate: { $exists: false } },
+                  { leavingDate: { $gt: r.monthEnd } },
+                ],
+              },
             ],
           })
         )
@@ -95,7 +111,7 @@ exports.getSuperAdminOverview = async (req, res) => {
 
 // @desc    Get HRM insights
 // @route   GET /api/dashboard/superadmin/hrm
-// @access  Private (Super Admin)
+// @access  Private (Super Admin / Admin / HRM Admin)
 exports.getHRMInsights = async (req, res) => {
   try {
     const sevenDaysFromNow = new Date();
@@ -113,6 +129,21 @@ exports.getHRMInsights = async (req, res) => {
       monthRanges.push({ monthStart, monthEnd });
     }
 
+    let jobScope = {};
+    let onboardingScope = {};
+    if (!isSuperAdminUser(req.user)) {
+      const companyId = await getTenantCompanyId(req.user);
+      if (companyId) {
+        const { userIds, employeeIds } = await getTenantUserAndEmployeeIds(companyId);
+        jobScope = { postedBy: { $in: userIds } };
+        onboardingScope = { employee: { $in: employeeIds } };
+      } else {
+        jobScope = { postedBy: req.user._id };
+        onboardingScope = { assignedTo: req.user._id };
+      }
+    }
+
+    const pendingLeaveScope = await applyTenantScope({ status: 'pending' }, req.user, 'leave');
     const [
       totalJobPosts,
       openJobPosts,
@@ -122,24 +153,34 @@ exports.getHRMInsights = async (req, res) => {
       pendingLeaves,
       leaveCounts,
     ] = await Promise.all([
-      JobPosting.countDocuments(),
-      JobPosting.countDocuments({ status: 'open' }),
-      JobApplication.countDocuments(),
+      JobPosting.countDocuments(jobScope),
+      JobPosting.countDocuments({ ...jobScope, status: 'open' }),
+      JobApplication.countDocuments(
+        jobScope.postedBy
+          ? { jobPosting: { $in: await JobPosting.find(jobScope).distinct('_id') } }
+          : {}
+      ),
       JobApplication.countDocuments({
+        ...(jobScope.postedBy ? { jobPosting: { $in: await JobPosting.find(jobScope).distinct('_id') } } : {}),
         'interviews.date': {
           $gte: new Date(),
           $lte: sevenDaysFromNow,
         },
       }),
-      OnboardingTask.countDocuments({ status: 'pending' }),
-      Leave.countDocuments({ status: 'pending' }),
+      OnboardingTask.countDocuments({ ...onboardingScope, status: 'pending' }),
+      Leave.countDocuments(pendingLeaveScope),
       Promise.all(
-        monthRanges.map((r) =>
-          Leave.countDocuments({
-            startDate: { $gte: r.monthStart, $lt: r.monthEnd },
-            status: 'approved',
-          })
-        )
+        monthRanges.map(async (r) => {
+          const scopedApproved = await applyTenantScope(
+            {
+              startDate: { $gte: r.monthStart, $lt: r.monthEnd },
+              status: 'approved',
+            },
+            req.user,
+            'leave'
+          );
+          return Leave.countDocuments(scopedApproved);
+        })
       ),
     ]);
 
@@ -181,10 +222,13 @@ exports.getAttendanceOverview = async (req, res) => {
     const sevenDaysAgo = new Date(today);
     sevenDaysAgo.setDate(sevenDaysAgo.getDate() - 6);
 
-    // Fetch past 7 days attendance in a single lean query instead of 7 queries!
-    const allAttendance = await Attendance.find({
-      date: { $gte: sevenDaysAgo, $lte: todayEnd },
-    }).select('date status checkIn checkOut').lean();
+    // Fetch past 7 days attendance scoped by tenant in a single lean query
+    const attQuery = await applyTenantScope(
+      { date: { $gte: sevenDaysAgo, $lte: todayEnd } },
+      req.user,
+      'attendance'
+    );
+    const allAttendance = await Attendance.find(attQuery).select('date status checkIn checkOut').lean();
 
     const todayAttendance = allAttendance.filter((a) => {
       const d = new Date(a.date);
@@ -600,14 +644,25 @@ exports.getActivityLog = async (req, res) => {
     const limit = parseInt(req.query.limit) || 50;
     const skip = (page - 1) * limit;
 
+    let logQuery = {};
+    if (!isSuperAdminUser(req.user)) {
+      const companyId = await getTenantCompanyId(req.user);
+      if (companyId) {
+        const { userIds } = await getTenantUserAndEmployeeIds(companyId);
+        logQuery = { user: { $in: userIds } };
+      } else {
+        logQuery = { user: req.user._id };
+      }
+    }
+
     const [logs, total] = await Promise.all([
-      ActivityLog.find()
+      ActivityLog.find(logQuery)
         .sort({ createdAt: -1 })
         .skip(skip)
         .limit(limit)
         .populate('user', 'name email role')
         .lean(),
-      ActivityLog.estimatedDocumentCount ? ActivityLog.estimatedDocumentCount() : ActivityLog.countDocuments(),
+      ActivityLog.countDocuments(logQuery),
     ]);
 
     res.status(200).json({

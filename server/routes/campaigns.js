@@ -11,10 +11,10 @@ const {
     getCampaignAnalytics,
     duplicateCampaign,
 } = require('../controllers/campaignController');
-const { protect, authorize } = require('../middlewares/auth');
+const { protect, authorize, checkModuleAccess } = require('../middlewares/auth');
 
-// Protect all routes
-router.use(protect);
+// Protect all routes and enforce marketing module access
+router.use(protect, checkModuleAccess('marketing'));
 
 // Campaign routes
 router.route('/')

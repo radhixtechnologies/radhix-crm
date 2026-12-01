@@ -11,10 +11,10 @@ const {
     addNote,
     getContactTimeline,
 } = require('../controllers/contactController');
-const { protect, authorize } = require('../middlewares/auth');
+const { protect, authorize, checkModuleAccess } = require('../middlewares/auth');
 
-// Protect all routes
-router.use(protect);
+// Protect all routes and enforce sales module access
+router.use(protect, checkModuleAccess('sales'));
 
 // Contact CRUD routes
 router.route('/')

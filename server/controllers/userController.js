@@ -2,6 +2,7 @@ const User = require('../models/User');
 const logActivity = require('../utils/activityLogger');
 const { asyncHandler } = require('../utils/asyncHandler');
 const AppError = require('../utils/AppError');
+const { getTenantCompanyId } = require('../utils/tenantHelper');
 const ADMIN_MODULE_KEYS = ['employee', 'finance', 'sales', 'hrm', 'marketing', 'inventory', 'support', 'reports_analytics'];
 
 const normalizeModuleAccess = (modulesAccess = {}) => Object.fromEntries(
@@ -36,15 +37,20 @@ exports.getUsers = asyncHandler(async (req, res) => {
 
   const userRole = getRoleSlug(req.user);
 
-  // Super admin can see all, admin can see employees and other admins (if permitted)
+  // Super admin can see all, admin can see only users in their own company
   if (userRole === 'admin') {
-    const allowedRoles = ['admin', 'employee'];
+    const companyId = await getTenantCompanyId(req.user);
+    if (companyId) {
+      query.company = companyId;
+    }
+
+    const allowedRoles = ['admin', 'employee', 'sales_employee', 'hrm_employee', 'finance_employee', 'operations_employee', 'management_employee'];
 
     // If query.role is already set, ensure it's within allowed roles
     if (query.role) {
       if (!allowedRoles.includes(query.role)) query.role = '__not_allowed__';
     } else {
-      query.role = { $in: allowedRoles };
+      query.role = { $ne: 'super_admin' };
     }
   }
 
@@ -169,6 +175,17 @@ exports.updateUser = asyncHandler(async (req, res) => {
     throw new AppError('User not found', 404);
   }
 
+  const callerRole = getRoleSlug(req.user);
+  if (callerRole !== 'super_admin') {
+    if (user.role === 'super_admin' || req.body.role === 'super_admin') {
+      throw new AppError('Not authorized to modify super admin privileges', 403);
+    }
+    const callerCompanyId = await getTenantCompanyId(req.user);
+    if (callerCompanyId && String(user.company || '') !== String(callerCompanyId)) {
+      throw new AppError('Not authorized to modify users from another organization', 403);
+    }
+  }
+
   // Check if email is being changed and if it already exists
   if (req.body.email && req.body.email !== user.email) {
     const emailExists = await User.findOne({ email: req.body.email });
@@ -187,7 +204,7 @@ exports.updateUser = asyncHandler(async (req, res) => {
   if (req.body.password !== undefined && req.body.password !== '') {
     user.password = req.body.password; // Will be hashed by pre-save hook
   }
-  if (req.body.modulesAccess !== undefined) {
+  if (req.body.modulesAccess !== undefined && callerRole === 'super_admin') {
     user.modulesAccess = req.body.modulesAccess;
   }
   if (req.body.isActive !== undefined) {
@@ -224,6 +241,14 @@ exports.deleteUser = asyncHandler(async (req, res) => {
   // Prevent deleting super_admin
   if (user.role === 'super_admin') {
     throw new AppError('Cannot delete super admin', 403);
+  }
+
+  const callerRole = getRoleSlug(req.user);
+  if (callerRole !== 'super_admin') {
+    const callerCompanyId = await getTenantCompanyId(req.user);
+    if (callerCompanyId && String(user.company || '') !== String(callerCompanyId)) {
+      throw new AppError('Not authorized to delete users from another organization', 403);
+    }
   }
 
   // Also delete associated Employee record if it exists

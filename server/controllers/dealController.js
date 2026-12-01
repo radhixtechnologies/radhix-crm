@@ -1,5 +1,6 @@
 const Deal = require('../models/Deal');
 const DealActivity = require('../models/DealActivity');
+const { applyTenantScope, getTenantCompanyId } = require('../utils/tenantHelper');
 
 // Get all deals with filters
 exports.getDeals = async (req, res) => {
@@ -7,7 +8,7 @@ exports.getDeals = async (req, res) => {
         const { stage, status, assignedTo, source, search, minValue, maxValue, page = 1, limit = 100 } = req.query;
 
         // Build filter query
-        const filter = { isDeleted: false };
+        let filter = { isDeleted: false };
 
         if (stage) filter.stage = stage;
         if (status) filter.status = status;
@@ -35,6 +36,8 @@ exports.getDeals = async (req, res) => {
             roleSlug === 'operations_employee' || roleSlug === 'management_employee') {
             filter.assignedTo = req.user._id;
         }
+
+        filter = await applyTenantScope(filter, req.user, 'deal');
 
         const deals = await Deal.find(filter)
             .populate('client', 'name email')
@@ -93,8 +96,10 @@ exports.getDealById = async (req, res) => {
 // Create new deal
 exports.createDeal = async (req, res) => {
     try {
+        const companyId = await getTenantCompanyId(req.user);
         const dealData = {
             ...req.body,
+            ...(companyId ? { tenantCompany: companyId } : {}),
             createdBy: req.user._id,
             assignedTo: req.body.assignedTo || req.user._id
         };

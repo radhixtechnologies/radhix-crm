@@ -1,9 +1,9 @@
 const express = require('express');
 const router = express.Router();
 const workflowController = require('../controllers/workflowController');
-const { protect } = require('../middlewares/auth');
+const { protect, authorize } = require('../middlewares/auth');
 
-router.use(protect);
+router.use(protect, authorize('super_admin', 'admin', 'sales_manager'));
 
 router.get('/', workflowController.getWorkflows);
 router.post('/', workflowController.createWorkflow);

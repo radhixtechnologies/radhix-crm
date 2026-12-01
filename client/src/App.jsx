@@ -309,7 +309,7 @@ const AppRoutes = () => {
       <Route
         path="/reports"
         element={
-          <ProtectedRoute>
+          <ProtectedRoute allowedModules={['reports_analytics', 'sales', 'marketing', 'hrm']}>
             <Layout>
               <ReportsDashboard />
             </Layout>
@@ -329,7 +329,7 @@ const AppRoutes = () => {
       <Route
         path="/employees"
         element={
-          <ProtectedRoute requiredModule="employee">
+          <ProtectedRoute requiredModule="hrm">
             <Layout>
               <EmployeeDirectory />
             </Layout>
@@ -340,7 +340,7 @@ const AppRoutes = () => {
       <Route
         path="/employees/add"
         element={
-          <ProtectedRoute requiredModule="employee">
+          <ProtectedRoute allowedRoles={['super_admin', 'admin', 'hrm_admin']}>
             <Layout>
               <AddEmployee />
             </Layout>
@@ -350,7 +350,7 @@ const AppRoutes = () => {
       <Route
         path="/employees/edit/:id"
         element={
-          <ProtectedRoute requiredModule="employee">
+          <ProtectedRoute allowedRoles={['super_admin', 'admin', 'hrm_admin']}>
             <Layout>
               <EditEmployee />
             </Layout>
@@ -360,7 +360,7 @@ const AppRoutes = () => {
       <Route
         path="/employees/attendance"
         element={
-          <ProtectedRoute requiredModule="employee">
+          <ProtectedRoute requiredModule="hrm">
             <Layout>
               <Attendance />
             </Layout>
@@ -390,7 +390,7 @@ const AppRoutes = () => {
       <Route
         path="/employees/leaves"
         element={
-          <ProtectedRoute requiredModule="employee">
+          <ProtectedRoute requiredModule="hrm">
             <Layout>
               <Leaves />
             </Layout>
@@ -412,7 +412,7 @@ const AppRoutes = () => {
         element={
           <ProtectedRoute requiredModule="employee">
             <Layout>
-              <Timesheets />
+              <Timesheets hrmMode={false} />
             </Layout>
           </ProtectedRoute>
         }
@@ -430,7 +430,7 @@ const AppRoutes = () => {
       <Route
         path="/approvals"
         element={
-          <ProtectedRoute requiredModule="employee">
+          <ProtectedRoute allowedRoles={['super_admin', 'admin', 'hrm_admin', 'hrm_manager', 'sales_manager', 'finance_manager', 'operations_manager']}>
             <Layout>
               <ApprovalsHub />
             </Layout>
@@ -470,7 +470,7 @@ const AppRoutes = () => {
       <Route
         path="/employees/payroll"
         element={
-          <ProtectedRoute requiredModule="employee">
+          <ProtectedRoute requiredModule="finance">
             <Layout>
               <Payroll />
             </Layout>
@@ -500,7 +500,7 @@ const AppRoutes = () => {
       <Route
         path="/employees/reports"
         element={
-          <ProtectedRoute requiredModule="employee">
+          <ProtectedRoute allowedRoles={['super_admin', 'admin', 'hrm_admin']}>
             <Layout>
               <EmployeeReports />
             </Layout>
@@ -510,7 +510,7 @@ const AppRoutes = () => {
       <Route
         path="/employees/statistics"
         element={
-          <ProtectedRoute requiredModule="employee">
+          <ProtectedRoute allowedRoles={['super_admin', 'admin', 'hrm_admin']}>
             <Layout>
               <EmployeeStatistics />
             </Layout>
@@ -520,7 +520,7 @@ const AppRoutes = () => {
       <Route
         path="/employees/import-export"
         element={
-          <ProtectedRoute requiredModule="employee">
+          <ProtectedRoute allowedRoles={['super_admin', 'admin', 'hrm_admin']}>
             <Layout>
               <EmployeeImportExport />
             </Layout>
@@ -553,78 +553,6 @@ const AppRoutes = () => {
           <ProtectedRoute requiredModule="employee">
             <Layout>
               <ActivityLogs />
-            </Layout>
-          </ProtectedRoute>
-        }
-      />
-
-      {/* My Workspace Routes - Must come before /employees/:id */}
-      <Route
-        path="/employees/my-attendance"
-        element={
-          <ProtectedRoute>
-            <Layout>
-              <MyAttendance />
-            </Layout>
-          </ProtectedRoute>
-        }
-      />
-      <Route
-        path="/employees/my-leaves"
-        element={
-          <ProtectedRoute>
-            <Layout>
-              <MyLeaves />
-            </Layout>
-          </ProtectedRoute>
-        }
-      />
-      <Route
-        path="/employees/tasks"
-        element={
-          <ProtectedRoute>
-            <Layout>
-              <Tasks />
-            </Layout>
-          </ProtectedRoute>
-        }
-      />
-      <Route
-        path="/employees/timesheets"
-        element={
-          <ProtectedRoute>
-            <Layout>
-              <Timesheets hrmMode={false} />
-            </Layout>
-          </ProtectedRoute>
-        }
-      />
-      <Route
-        path="/employees/performance"
-        element={
-          <ProtectedRoute>
-            <Layout>
-              <Performance />
-            </Layout>
-          </ProtectedRoute>
-        }
-      />
-      <Route
-        path="/employees/salary-slips"
-        element={
-          <ProtectedRoute>
-            <Layout>
-              <MySalarySlips />
-            </Layout>
-          </ProtectedRoute>
-        }
-      />
-      <Route
-        path="/employees/reimbursements"
-        element={
-          <ProtectedRoute>
-            <Layout>
-              <Reimbursements />
             </Layout>
           </ProtectedRoute>
         }
@@ -1216,7 +1144,7 @@ const AppRoutes = () => {
       <Route
         path="/industry-hub"
         element={
-          <ProtectedRoute>
+          <ProtectedRoute requiredModule="sales" allowedRoles={['super_admin', 'admin']}>
             <Layout>
               <IndustryHub />
             </Layout>
@@ -1236,7 +1164,7 @@ const AppRoutes = () => {
       <Route
         path="/subscription"
         element={
-          <ProtectedRoute>
+          <ProtectedRoute allowedRoles={['super_admin', 'admin']}>
             <Layout>
               <MySubscription />
             </Layout>
@@ -1286,7 +1214,7 @@ const AppRoutes = () => {
       <Route
         path="/hrm/performance/goals/new"
         element={
-          <ProtectedRoute>
+          <ProtectedRoute requiredModule="hrm">
             <Layout>
               <AllGoals />
             </Layout>
@@ -1922,7 +1850,7 @@ const AppRoutes = () => {
       <Route
         path="/admin/leave-allocation"
         element={
-          <ProtectedRoute requiredModule="employee">
+          <ProtectedRoute allowedRoles={['super_admin', 'admin', 'hrm_admin']}>
             <Layout>
               <LeaveAllocation />
             </Layout>
@@ -1932,7 +1860,7 @@ const AppRoutes = () => {
       <Route
         path="/admin/leave-balance-overview"
         element={
-          <ProtectedRoute requiredModule="employee">
+          <ProtectedRoute allowedRoles={['super_admin', 'admin', 'hrm_admin']}>
             <Layout>
               <LeaveBalanceOverview />
             </Layout>
@@ -1942,7 +1870,7 @@ const AppRoutes = () => {
       <Route
         path="/admin/leave-reports"
         element={
-          <ProtectedRoute requiredModule="employee">
+          <ProtectedRoute allowedRoles={['super_admin', 'admin', 'hrm_admin']}>
             <Layout>
               <LeaveReports />
             </Layout>
@@ -1952,7 +1880,7 @@ const AppRoutes = () => {
       <Route
         path="/admin/all-goals"
         element={
-          <ProtectedRoute requiredModule="employee">
+          <ProtectedRoute allowedRoles={['super_admin', 'admin', 'hrm_admin']}>
             <Layout>
               <AllGoals />
             </Layout>
@@ -1962,7 +1890,7 @@ const AppRoutes = () => {
       <Route
         path="/admin/all-reviews"
         element={
-          <ProtectedRoute requiredModule="employee">
+          <ProtectedRoute allowedRoles={['super_admin', 'admin', 'hrm_admin']}>
             <Layout>
               <AllReviews />
             </Layout>
@@ -1972,7 +1900,7 @@ const AppRoutes = () => {
       <Route
         path="/admin/appraisal-cycles"
         element={
-          <ProtectedRoute requiredModule="employee">
+          <ProtectedRoute allowedRoles={['super_admin', 'admin', 'hrm_admin']}>
             <Layout>
               <AppraisalCycles />
             </Layout>
@@ -1993,7 +1921,7 @@ const AppRoutes = () => {
       <Route
         path="/contacts"
         element={
-          <ProtectedRoute>
+          <ProtectedRoute requiredModule="sales">
             <Layout>
               <ContactList />
             </Layout>
@@ -2003,7 +1931,7 @@ const AppRoutes = () => {
       <Route
         path="/contacts/new"
         element={
-          <ProtectedRoute>
+          <ProtectedRoute requiredModule="sales">
             <Layout>
               <AddContact />
             </Layout>
@@ -2013,7 +1941,7 @@ const AppRoutes = () => {
       <Route
         path="/contacts/edit/:id"
         element={
-          <ProtectedRoute>
+          <ProtectedRoute requiredModule="sales">
             <Layout>
               <AddContact />
             </Layout>
@@ -2023,7 +1951,7 @@ const AppRoutes = () => {
       <Route
         path="/contacts/:id"
         element={
-          <ProtectedRoute>
+          <ProtectedRoute requiredModule="sales">
             <Layout>
               <ContactDetails />
             </Layout>

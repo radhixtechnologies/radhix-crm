@@ -13,17 +13,15 @@ const { protect, authorize } = require('../middlewares/auth');
 
 // All routes require authentication
 router.use(protect);
-// Allow super_admin and admin roles (which includes all manager roles via the authorize mapping)
-router.use(authorize('super_admin', 'admin'));
 
-// Dashboard routes
-router.get('/superadmin/overview', getSuperAdminOverview);
-router.get('/superadmin/hrm', getHRMInsights);
-router.get('/superadmin/attendance', getAttendanceOverview);
-router.get('/superadmin/sales', getSalesSummary);
-router.get('/superadmin/finance', getFinanceSummary);
-router.get('/superadmin/notifications', getNotifications);
-router.get('/superadmin/activity', getActivityLog);
+// System & Admin Overview routes
+router.get('/superadmin/overview', authorize('super_admin', 'admin'), getSuperAdminOverview);
+router.get('/superadmin/hrm', authorize('super_admin', 'admin', 'hrm_admin'), getHRMInsights);
+router.get('/superadmin/attendance', authorize('super_admin', 'admin', 'hrm_admin'), getAttendanceOverview);
+router.get('/superadmin/sales', authorize('super_admin', 'admin', 'sales_manager', 'sales_admin'), getSalesSummary);
+router.get('/superadmin/finance', authorize('super_admin', 'admin', 'finance_manager'), getFinanceSummary);
+router.get('/superadmin/notifications', authorize('super_admin', 'admin'), getNotifications);
+router.get('/superadmin/activity', authorize('super_admin', 'admin'), getActivityLog);
 
 module.exports = router;
 

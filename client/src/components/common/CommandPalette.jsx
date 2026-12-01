@@ -27,9 +27,13 @@ import {
 } from 'react-icons/fi';
 import { searchService } from '../../services/searchService';
 import { triggerConfetti } from '../../utils/confetti';
+import { useAuth } from '../../context/AuthContext';
+import { useIndustrySuite } from '../../context/IndustrySuiteContext';
 import './CommandPalette.css';
 
 const CommandPalette = () => {
+  const { hasModuleAccess, isAdmin, isSuperAdmin, roleSlug } = useAuth();
+  const { availableSuites } = useIndustrySuite();
   const [isOpen, setIsOpen] = useState(false);
   const [query, setQuery] = useState('');
   const [selectedFilter, setSelectedFilter] = useState('all'); // 'all' | 'actions' | 'suites' | 'pages' | 'records'
@@ -41,49 +45,65 @@ const CommandPalette = () => {
   const bodyRef = useRef(null);
   const itemRefs = useRef([]);
 
-  // Industry Suites
+  const canAccessSales = isSuperAdmin || hasModuleAccess('sales');
+  const canAccessHrm = isSuperAdmin || hasModuleAccess('hrm');
+  const canAccessFinance = isSuperAdmin || hasModuleAccess('finance');
+  const isManagerOrAdmin = isAdmin || isSuperAdmin;
+  const allowedSuiteIds = new Set((availableSuites || []).map((s) => s.id));
+
+  // Industry Suites (gated to Sales vertical users & allowed tenant suites)
   const industrySuites = [
     {
       id: 'suite-institute',
+      suiteId: 'institute',
       title: '🎓 Institute & Education Admissions Suite',
       subtitle: 'Student leads, course inquiries, batches & admissions pipeline',
       icon: FiBookOpen,
       category: 'Industry Suites',
+      allowed: canAccessSales && (isSuperAdmin || allowedSuiteIds.has('institute')),
       perform: () => navigate('/institute/admissions'),
     },
     {
       id: 'suite-realestate',
+      suiteId: 'real-estate',
       title: '🏢 Real Estate & Property Management Suite',
       subtitle: 'Site visits, property listings, buyer leads & broker networks',
       icon: FiHome,
       category: 'Industry Suites',
+      allowed: canAccessSales && (isSuperAdmin || allowedSuiteIds.has('real-estate')),
       perform: () => navigate('/real-estate/properties'),
     },
     {
       id: 'suite-healthcare',
+      suiteId: 'healthcare',
       title: '🏥 Healthcare, Clinic & Hospital CRM',
       subtitle: 'Patient registration, doctor consultations, appointments & OPD',
       icon: FiHeart,
       category: 'Industry Suites',
+      allowed: canAccessSales && (isSuperAdmin || allowedSuiteIds.has('healthcare')),
       perform: () => navigate('/healthcare/patients'),
     },
     {
       id: 'suite-it-agency',
+      suiteId: 'projects',
       title: '💻 IT Services & Software Agency CRM',
       subtitle: 'Client retainers, agile sprints, project tasks & milestone tracking',
       icon: FiBriefcase,
       category: 'Industry Suites',
+      allowed: true,
       perform: () => navigate('/projects'),
     },
     {
       id: 'suite-sales',
+      suiteId: 'sales',
       title: '📊 Enterprise Sales & Revenue Suite',
       subtitle: 'Gamified deals, 3D visual funnel, proposals, e-signatures & podium',
       icon: FiTrendingUp,
       category: 'Industry Suites',
+      allowed: canAccessSales,
       perform: () => navigate('/sales'),
     },
-  ];
+  ].filter((item) => item.allowed);
 
   // Quick Action items
   const quickActions = [
@@ -94,6 +114,7 @@ const CommandPalette = () => {
       icon: FiAward,
       category: 'Quick Actions',
       badge: 'Delight',
+      allowed: true,
       perform: () => {
         triggerConfetti();
       },
@@ -105,6 +126,7 @@ const CommandPalette = () => {
       icon: FiZap,
       category: 'Quick Actions',
       badge: 'Analytics',
+      allowed: canAccessSales,
       perform: () => navigate('/sales'),
     },
     {
@@ -114,6 +136,7 @@ const CommandPalette = () => {
       icon: FiAward,
       category: 'Quick Actions',
       badge: 'Gamify',
+      allowed: canAccessSales,
       perform: () => navigate('/sales'),
     },
     {
@@ -122,6 +145,7 @@ const CommandPalette = () => {
       subtitle: 'Log daily accomplishments, in-progress tasks and blockers',
       icon: FiActivity,
       category: 'Quick Actions',
+      allowed: true,
       perform: () => navigate('/employees/daily-updates'),
     },
     {
@@ -130,6 +154,7 @@ const CommandPalette = () => {
       subtitle: 'Capture prospect details, source and estimated deal value',
       icon: FiPlusCircle,
       category: 'Quick Actions',
+      allowed: canAccessSales,
       perform: () => navigate('/sales/leads/new'),
     },
     {
@@ -138,6 +163,7 @@ const CommandPalette = () => {
       subtitle: 'Add deal to Kanban board with expected revenue & closing date',
       icon: FiTrendingUp,
       category: 'Quick Actions',
+      allowed: canAccessSales,
       perform: () => navigate('/sales/deals'),
     },
     {
@@ -146,6 +172,7 @@ const CommandPalette = () => {
       subtitle: 'Create digital quote with discount tables and e-signature terms',
       icon: FiFileText,
       category: 'Quick Actions',
+      allowed: canAccessSales,
       perform: () => navigate('/sales/proposals/new'),
     },
     {
@@ -154,6 +181,7 @@ const CommandPalette = () => {
       subtitle: 'Start a new project with team, client, and milestones',
       icon: FiBriefcase,
       category: 'Quick Actions',
+      allowed: true,
       perform: () => navigate('/projects'),
     },
     {
@@ -162,6 +190,7 @@ const CommandPalette = () => {
       subtitle: 'Central inbox for leaves, expense claims and work standups',
       icon: FiCheckCircle,
       category: 'Quick Actions',
+      allowed: isManagerOrAdmin,
       perform: () => navigate('/approvals'),
     },
     {
@@ -170,6 +199,7 @@ const CommandPalette = () => {
       subtitle: 'Post an official notice or company-wide broadcast',
       icon: FiBell,
       category: 'Quick Actions',
+      allowed: isSuperAdmin || roleSlug === 'admin' || canAccessHrm,
       perform: () => navigate('/company/announcements'),
     },
     {
@@ -179,6 +209,7 @@ const CommandPalette = () => {
       icon: document.documentElement.getAttribute('data-theme') === 'dark' ? FiSun : FiMoon,
       category: 'Quick Actions',
       badge: 'Theme',
+      allowed: true,
       perform: () => {
         const current = document.documentElement.getAttribute('data-theme') || 'light';
         const next = current === 'dark' ? 'light' : 'dark';
@@ -186,24 +217,24 @@ const CommandPalette = () => {
         localStorage.setItem('theme', next);
       },
     },
-  ];
+  ].filter((item) => item.allowed);
 
   // Core navigation pages
   const defaultPages = [
-    { id: 'page-dashboard', title: 'Dashboard Overview', subtitle: 'Executive dashboard, revenue trends & active KPIs', icon: FiLayers, path: '/dashboard', category: 'Pages' },
-    { id: 'page-daily-updates', title: 'Daily Work Updates', subtitle: 'Team daily accomplishments and sprint check-ins', icon: FiActivity, path: '/employees/daily-updates', category: 'Pages' },
-    { id: 'page-projects', title: 'Projects & Tasks Board', subtitle: 'Manage projects, milestones, sprints & assignments', icon: FiBriefcase, path: '/projects', category: 'Pages' },
-    { id: 'page-sales', title: 'Sales Pipeline & Funnel', subtitle: 'Deals Kanban, leads tracking, proposals & contracts', icon: FiTrendingUp, path: '/sales', category: 'Pages' },
-    { id: 'page-finance', title: 'Finance & Invoices Hub', subtitle: 'Invoices, expenses, payroll & client statements', icon: FiFileText, path: '/finance', category: 'Pages' },
-    { id: 'page-hrm', title: 'HRM & Employee Directory', subtitle: 'Team profiles, departments, hierarchy & contact info', icon: FiUsers, path: '/hrm/directory', category: 'Pages' },
-    { id: 'page-approvals', title: 'Approvals Hub', subtitle: 'Central approval inbox for managers and admins', icon: FiCheckCircle, path: '/approvals', category: 'Pages' },
-    { id: 'page-admissions', title: 'Institute Admissions', subtitle: 'Student counseling, enrollments & batches', icon: FiBookOpen, path: '/institute/admissions', category: 'Pages' },
-    { id: 'page-tasks', title: 'My Assigned Tasks', subtitle: 'Personal work items, deadlines and checklist', icon: FiCheckSquare, path: '/employees/tasks', category: 'Pages' },
-    { id: 'page-attendance', title: 'My Attendance & Logs', subtitle: 'Clock-in, biometric logs & monthly attendance report', icon: FiCalendar, path: '/employees/my-attendance', category: 'Pages' },
-    { id: 'page-leaves', title: 'My Leaves & Holidays', subtitle: 'Apply for leave, view approvals and holiday calendar', icon: FiCalendar, path: '/employees/my-leaves', category: 'Pages' },
-    { id: 'page-announcements', title: 'Company Notice Board', subtitle: 'Townhall broadcasts and executive bulletins', icon: FiBell, path: '/company/announcements', category: 'Pages' },
-    { id: 'page-settings', title: 'System & Org Settings', subtitle: 'Company profile, branding, roles and permissions', icon: FiSettings, path: '/settings', category: 'Pages' },
-  ];
+    { id: 'page-dashboard', title: 'Dashboard Overview', subtitle: 'Your personal or role workspace overview', icon: FiLayers, path: '/dashboard', category: 'Pages', allowed: true },
+    { id: 'page-daily-updates', title: 'Daily Work Updates', subtitle: 'Team daily accomplishments and sprint check-ins', icon: FiActivity, path: '/employees/daily-updates', category: 'Pages', allowed: true },
+    { id: 'page-projects', title: 'Projects & Tasks Board', subtitle: 'Manage projects, milestones, sprints & assignments', icon: FiBriefcase, path: '/projects', category: 'Pages', allowed: true },
+    { id: 'page-sales', title: 'Sales Pipeline & Funnel', subtitle: 'Deals Kanban, leads tracking, proposals & contracts', icon: FiTrendingUp, path: '/sales', category: 'Pages', allowed: canAccessSales },
+    { id: 'page-finance', title: 'Finance & Invoices Hub', subtitle: 'Invoices, expenses, payroll & client statements', icon: FiFileText, path: '/finance', category: 'Pages', allowed: canAccessFinance },
+    { id: 'page-hrm', title: 'HRM & Employee Directory', subtitle: 'Team profiles, departments, hierarchy & contact info', icon: FiUsers, path: '/hrm/directory', category: 'Pages', allowed: canAccessHrm },
+    { id: 'page-approvals', title: 'Approvals Hub', subtitle: 'Central approval inbox for managers and admins', icon: FiCheckCircle, path: '/approvals', category: 'Pages', allowed: isManagerOrAdmin },
+    { id: 'page-admissions', title: 'Institute Admissions', subtitle: 'Student counseling, enrollments & batches', icon: FiBookOpen, path: '/institute/admissions', category: 'Pages', allowed: canAccessSales && (isSuperAdmin || allowedSuiteIds.has('institute')) },
+    { id: 'page-tasks', title: 'My Assigned Tasks', subtitle: 'Personal work items, deadlines and checklist', icon: FiCheckSquare, path: '/employees/tasks', category: 'Pages', allowed: true },
+    { id: 'page-attendance', title: 'My Attendance & Logs', subtitle: 'Clock-in, biometric logs & monthly attendance report', icon: FiCalendar, path: '/employees/my-attendance', category: 'Pages', allowed: true },
+    { id: 'page-leaves', title: 'My Leaves & Holidays', subtitle: 'Apply for leave, view approvals and holiday calendar', icon: FiCalendar, path: '/employees/my-leaves', category: 'Pages', allowed: true },
+    { id: 'page-announcements', title: 'Company Notice Board', subtitle: 'Townhall broadcasts and executive bulletins', icon: FiBell, path: '/company/announcements', category: 'Pages', allowed: true },
+    { id: 'page-settings', title: 'System & Org Settings', subtitle: 'Company profile, branding, roles and permissions', icon: FiSettings, path: '/settings', category: 'Pages', allowed: isSuperAdmin },
+  ].filter((item) => item.allowed);
 
   // Toggle open/close listeners
   useEffect(() => {
@@ -297,10 +328,10 @@ const CommandPalette = () => {
         item.path.toLowerCase().includes(qLower))
   );
 
-  // Parse backend search results
+  // Parse backend search results (only show entities user is allowed to access)
   const entityItems = [];
   if (searchResults && (selectedFilter === 'all' || selectedFilter === 'records')) {
-    if (searchResults.leads?.length) {
+    if (canAccessSales && searchResults.leads?.length) {
       searchResults.leads.slice(0, 4).forEach((lead) => {
         entityItems.push({
           id: `lead-${lead._id}`,
@@ -313,7 +344,7 @@ const CommandPalette = () => {
         });
       });
     }
-    if (searchResults.deals?.length) {
+    if (canAccessSales && searchResults.deals?.length) {
       searchResults.deals.slice(0, 4).forEach((deal) => {
         entityItems.push({
           id: `deal-${deal._id}`,
@@ -326,12 +357,12 @@ const CommandPalette = () => {
         });
       });
     }
-    if (searchResults.employees?.length) {
+    if ((canAccessHrm || isManagerOrAdmin) && searchResults.employees?.length) {
       searchResults.employees.slice(0, 4).forEach((emp) => {
         entityItems.push({
           id: `emp-${emp._id}`,
-          title: emp.name,
-          subtitle: `Team • ${emp.designation || 'Staff'} • ${emp.email || ''}`,
+          title: emp.name || emp.user?.name || emp.employeeId,
+          subtitle: `Team • ${emp.designation || 'Staff'} • ${emp.email || emp.user?.email || ''}`,
           icon: FiUsers,
           category: 'Employees',
           badge: 'Team',
@@ -339,7 +370,7 @@ const CommandPalette = () => {
         });
       });
     }
-    if (searchResults.invoices?.length) {
+    if (canAccessFinance && searchResults.invoices?.length) {
       searchResults.invoices.slice(0, 4).forEach((inv) => {
         entityItems.push({
           id: `inv-${inv._id}`,

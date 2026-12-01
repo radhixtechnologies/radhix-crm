@@ -1,8 +1,6 @@
 import { useEffect, useState, lazy, Suspense } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { Navigate } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
-import { analyticsService } from '../services/analyticsService';
-import { employeeService } from '../services/employeeService';
 import { useIndustrySuite } from '../context/IndustrySuiteContext';
 
 const SuperAdminDashboard = lazy(() => import('./Dashboard/SuperAdminDashboard'));
@@ -42,90 +40,13 @@ import { formatCurrency, formatNumber, formatDate } from '../utils/format';
 import '../styles/dashboard.css';
 
 const Dashboard = () => {
-  const { user, isAdmin, isSuperAdmin, isEmployee, hasModuleAccess } = useAuth();
+  const { user, isAdmin, isSuperAdmin, isEmployee, hasModuleAccess, roleSlug } = useAuth();
   const { activeSuiteId } = useIndustrySuite();
-  const navigate = useNavigate();
-  const [analytics, setAnalytics] = useState(null);
-  const [employeeData, setEmployeeData] = useState(null);
-  const [loading, setLoading] = useState(true);
+  const [loading, setLoading] = useState(false);
 
   useEffect(() => {
-    if (isSuperAdmin || isAdmin) {
-      // Both Super Admin and Module Admins use the multi-module premium dashboard
-      setLoading(false);
-      return;
-    } else if (isEmployee) {
-      fetchEmployeeDashboard();
-    } else {
-      setLoading(false);
-    }
-  }, [isAdmin, isSuperAdmin, isEmployee, hasModuleAccess]);
-
-  const fetchAnalytics = async () => {
-    try {
-      setLoading(true);
-      const response = await analyticsService.getDashboardAnalytics();
-      if (response.data?.success) {
-        setAnalytics(response.data.data);
-      } else {
-        // Set default empty structure if API fails
-        setAnalytics({
-          employees: { total: 0, onLeave: 0 },
-          finance: { revenue: 0, profit: 0, pendingInvoices: 0, overdueInvoices: 0 },
-          sales: { totalLeads: 0, wonLeads: 0 },
-          recent: { leads: [], invoices: [] },
-        });
-      }
-    } catch (error) {
-      console.error('Error fetching analytics:', error);
-      // Set default empty structure on error
-      setAnalytics({
-        employees: { total: 0, onLeave: 0 },
-        finance: { revenue: 0, profit: 0, pendingInvoices: 0, overdueInvoices: 0 },
-        sales: { totalLeads: 0, wonLeads: 0 },
-        recent: { leads: [], invoices: [] },
-      });
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  const fetchEmployeeDashboard = async () => {
-    try {
-      setLoading(true);
-      const response = await employeeService.getEmployeeDashboard();
-      if (response.data?.success) {
-        setEmployeeData(response.data.data);
-      } else {
-        // Set empty data structure if API fails
-        setEmployeeData({
-          employeeId: null,
-          attendance: null,
-          tasks: { pending: 0, list: [] },
-          leaveBalance: null,
-          recentLeaves: [],
-          salarySlip: null,
-          performance: null,
-          recentTimesheets: [],
-        });
-      }
-    } catch (error) {
-      console.error('Error fetching employee dashboard:', error);
-      // Set default empty data structure on error
-      setEmployeeData({
-        employeeId: null,
-        attendance: null,
-        tasks: { pending: 0, list: [] },
-        leaveBalance: null,
-        recentLeaves: [],
-        salarySlip: null,
-        performance: null,
-        recentTimesheets: [],
-      });
-    } finally {
-      setLoading(false);
-    }
-  };
+    setLoading(false);
+  }, [isAdmin, isSuperAdmin, isEmployee, roleSlug]);
 
   if (loading) {
     return <Loader />;
@@ -136,9 +57,20 @@ const Dashboard = () => {
     return <Suspense fallback={<Loader />}><SuperAdminDashboard /></Suspense>;
   }
 
-  // Tenant Industry Dashboard routing
+  const hasSalesAccess = hasModuleAccess('sales');
+  const hasHrmAccess = hasModuleAccess('hrm');
+  const hasFinanceAccess = hasModuleAccess('finance');
+  const hasMarketingAccess = hasModuleAccess('marketing');
+  const isNonSalesDepartmentRole =
+    roleSlug.startsWith('hrm_') ||
+    roleSlug.startsWith('finance_') ||
+    roleSlug.startsWith('operations_') ||
+    roleSlug.startsWith('management_');
+
+  // Tenant Industry Dashboard routing ONLY for users with Sales vertical access
+  // Regular employees (e.g. Developers), HR, Finance, and Operations users never get routed to Sales verticals
   const companyIndustry = user?.company?.industry?.toLowerCase()?.trim() || (activeSuiteId !== 'all' ? activeSuiteId : '');
-  if (companyIndustry && companyIndustry !== 'all') {
+  if (hasSalesAccess && !isNonSalesDepartmentRole && companyIndustry && companyIndustry !== 'all') {
     switch (companyIndustry) {
       case 'real-estate':
         return <Suspense fallback={<Loader />}><RealEstateDashboard /></Suspense>;
@@ -161,25 +93,39 @@ const Dashboard = () => {
       case 'retail':
         return <Suspense fallback={<Loader />}><RetailDashboard /></Suspense>;
       case 'institute':
-        navigate('/institute/admissions', { replace: true });
-        return null;
+        return <Navigate to="/institute/admissions" replace />;
       default:
         break;
     }
   }
 
-  // Module Admin / Manager Dashboards
+  // Module / Department Admin Dashboards
   if (isAdmin) {
-    return <Suspense fallback={<Loader />}><AdminEmployeeDashboard /></Suspense>;
-  }
-
-  // Employee Dashboard - Personal workspace
-  if (isEmployee) {
+    if (roleSlug === 'hrm_admin' || (hasHrmAccess && !hasSalesAccess && !hasFinanceAccess)) {
+      return <Suspense fallback={<Loader />}><AdminHRMDashboard /></Suspense>;
+    }
+    if (roleSlug === 'finance_manager' || (hasFinanceAccess && !hasSalesAccess && !hasHrmAccess)) {
+      return <Suspense fallback={<Loader />}><FinanceDashboard /></Suspense>;
+    }
+    if (roleSlug.startsWith('sales') && hasSalesAccess) {
+      return <Suspense fallback={<Loader />}><SalesDashboard /></Suspense>;
+    }
+    if (hasMarketingAccess && !hasSalesAccess) {
+      return <Suspense fallback={<Loader />}><MarketingDashboard /></Suspense>;
+    }
+    if (roleSlug === 'admin') {
+      return <Suspense fallback={<Loader />}><AdminEmployeeDashboard /></Suspense>;
+    }
     return <Suspense fallback={<Loader />}><EmployeeDashboard /></Suspense>;
   }
 
-  // Fallback for any role that has dashboard access but doesn't fit the above categories
-  if (hasModuleAccess('dashboard')) {
+  // Sales staff without a specialized vertical see Sales Dashboard
+  if (hasSalesAccess && roleSlug.startsWith('sales')) {
+    return <Suspense fallback={<Loader />}><SalesDashboard /></Suspense>;
+  }
+
+  // Standard Employees (e.g. Developers, IT, Operations/Support staff) - Personal Workspace Dashboard
+  if (isEmployee || hasModuleAccess('dashboard') || hasModuleAccess('employee')) {
     return <Suspense fallback={<Loader />}><EmployeeDashboard /></Suspense>;
   }
 

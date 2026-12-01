@@ -12,6 +12,23 @@ export const useAuth = () => {
   return context;
 };
 
+const SESSION_STORAGE_KEYS = [
+  'token',
+  'sessionId',
+  'user',
+  'radhix_active_industry_suite',
+  'radhix_impersonation_backup',
+  'radhix_crm_branding',
+];
+
+const clearSessionArtifacts = () => {
+  try {
+    SESSION_STORAGE_KEYS.forEach((key) => localStorage.removeItem(key));
+  } catch {
+    // ignore storage errors
+  }
+};
+
 export const AuthProvider = ({ children }) => {
   const [user, setUser] = useState(() => {
     try {
@@ -47,9 +64,8 @@ export const AuthProvider = ({ children }) => {
             localStorage.setItem('user', JSON.stringify(response.data));
           }
         } catch {
-          // Token invalid → clear storage
-          localStorage.removeItem('token');
-          localStorage.removeItem('user');
+          // Token invalid -> clear session storage artifacts
+          clearSessionArtifacts();
           setUser(null);
         }
       }
@@ -66,6 +82,9 @@ export const AuthProvider = ({ children }) => {
       console.log("Login response in context:", response);
 
       if (response.success) {
+        // Clear any leftover suite/branding/impersonation cache from previous login
+        clearSessionArtifacts();
+
         // Save user & token
         localStorage.setItem("token", response.token);
         localStorage.setItem("sessionId", response.sessionId);
@@ -97,13 +116,12 @@ export const AuthProvider = ({ children }) => {
     const token = localStorage.getItem("token");
     const sessionId = localStorage.getItem("sessionId");
 
-    await authService.logout(token, sessionId);
-
-    localStorage.removeItem("token");
-    localStorage.removeItem("sessionId");
-    localStorage.removeItem("user");
-
-    setUser(null);
+    try {
+      await authService.logout(token, sessionId);
+    } finally {
+      clearSessionArtifacts();
+      setUser(null);
+    }
   };
 
   const logoutAll = async () => {
@@ -162,14 +180,15 @@ export const AuthProvider = ({ children }) => {
       ? user.role.modules
       : [];
 
+    const explicitModules = Object.entries(user.modulesAccess || {})
+      .filter(([, isGranted]) => isGranted === true)
+      .map(([module]) => module);
+
     if (getUserRoleSlug() === 'admin') {
-      const grantedModules = Object.entries(user.modulesAccess || {})
-        .filter(([, isGranted]) => isGranted === true)
-        .map(([module]) => module);
-      return [...new Set(['employee', 'dashboard', ...grantedModules])];
+      return [...new Set(['employee', 'dashboard', ...explicitModules])];
     }
 
-    const modules = [...roleModules];
+    const modules = [...new Set([...roleModules, ...explicitModules])];
 
     // All users have access to employee module (My Profile / My Workspace)
     if (!modules.includes('employee')) {

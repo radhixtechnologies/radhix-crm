@@ -57,28 +57,52 @@ exports.authorize = (...allowedRoles) => (req, res, next) => {
 };
 
 exports.requireRole = exports.authorize;
+const hasModulePermission = async (user, moduleName) => {
+  const role = getRole(user);
+
+  if (role === 'super_admin') return true;
+
+  const isEmployeeRole = role === 'employee' || /_employee$/.test(role || '');
+  const isAdminRole = role === 'admin' || /_admin$/.test(role || '') || /_manager$/.test(role || '');
+
+  if (moduleName === 'employee' && (isEmployeeRole || isAdminRole)) {
+    return true;
+  }
+
+  if (user?.modulesAccess?.[moduleName] === true) return true;
+
+  const roleRecord = typeof user?.role === 'object' && Array.isArray(user.role.modules)
+    ? user.role
+    : await Role.findOne({ slug: role }).select('modules').lean();
+
+  return Boolean(roleRecord?.modules?.includes(moduleName));
+};
+
+exports.hasModulePermission = hasModulePermission;
+
 exports.checkModuleAccess = (moduleName) => async (req, res, next) => {
   try {
-    const role = getRole(req.user);
-
-    if (role === 'super_admin') return next();
-
-    const isEmployeeRole = role === 'employee' || /_employee$/.test(role || '');
-    const isAdminRole = role === 'admin' || /_admin$/.test(role || '') || /_manager$/.test(role || '');
-
-    if (moduleName === 'employee' && (isEmployeeRole || isAdminRole)) {
-      return next();
-    }
-
-    if (req.user?.modulesAccess?.[moduleName] === true) return next();
-
-    const roleRecord = typeof req.user.role === 'object' && Array.isArray(req.user.role.modules)
-      ? req.user.role
-      : await Role.findOne({ slug: role }).select('modules').lean();
-
-    if (roleRecord?.modules?.includes(moduleName)) return next();
+    if (await hasModulePermission(req.user, moduleName)) return next();
 
     return res.status(403).json({ success: false, message: `Access denied for ${moduleName} module` });
+  } catch (error) {
+    return next(error);
+  }
+};
+
+exports.checkAnyModuleAccess = (...moduleNames) => async (req, res, next) => {
+  try {
+    const allowedModules = moduleNames.flat();
+    for (const moduleName of allowedModules) {
+      if (await hasModulePermission(req.user, moduleName)) {
+        return next();
+      }
+    }
+
+    return res.status(403).json({
+      success: false,
+      message: `Access denied for ${allowedModules.join('/')} module`,
+    });
   } catch (error) {
     return next(error);
   }

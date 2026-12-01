@@ -44,7 +44,7 @@ import { FaWhatsapp } from 'react-icons/fa';
 import './Sidebar.css';
 
 const Sidebar = () => {
-  const { user, hasModuleAccess, isAdmin, isSuperAdmin } = useAuth();
+  const { user, hasModuleAccess, isAdmin, isSuperAdmin, roleSlug } = useAuth();
   const { currentSuite, isAllSuites, availableSuites } = useIndustrySuite();
   const { branding } = useBranding();
   const { isOpen, toggleSidebar, activeModule, setActiveModule, closeSidebar, openSidebar } = useSidebar();
@@ -179,7 +179,7 @@ const Sidebar = () => {
           marketing: '/marketing',
           operations: '/support',
           reports_analytics: '/reports',
-          'my-workspace': '/employees',
+          'my-workspace': '/employees/me',
           dashboard: '/dashboard',
           branding: '/settings/branding',
           automation: '/automation/workflows',
@@ -202,12 +202,22 @@ const Sidebar = () => {
   };
 
   // Define Groups / Modules for Primary Rail
-  // Dynamically configured according to the active SaaS industry suite
+  // Dynamically configured according to the active SaaS industry suite & user permissions
   const primaryModules = useMemo(() => {
-    // Determine the active industry module(s)
+    const isCompanyAdmin = isSuperAdmin || roleSlug === 'admin';
+    const isManagerOrAdmin = isAdmin || isSuperAdmin;
+    const canManageSalesAutomation = isCompanyAdmin || roleSlug === 'sales_manager';
+    const canViewReports =
+      isSuperAdmin ||
+      hasModuleAccess('reports_analytics') ||
+      hasModuleAccess('sales') ||
+      hasModuleAccess('marketing') ||
+      hasModuleAccess('hrm');
+
+    // Determine the active industry module(s) only for users with Sales vertical access
     let industryRailModules = [];
 
-    if (!isAllSuites && currentSuite) {
+    if (!isAllSuites && currentSuite && (isSuperAdmin || hasModuleAccess('sales'))) {
       // User or tenant selected a specific vertical (e.g. Real Estate, Clinic, Coaching)
       industryRailModules = [
         {
@@ -218,7 +228,7 @@ const Sidebar = () => {
           subItems: currentSuite.subItems,
         },
       ];
-    } else if (isAllSuites) {
+    } else if (isAllSuites && isSuperAdmin) {
       // In all-suites mode, check if user is currently browsing an industry
       const browsingSuite = INDUSTRY_SUITES.find((s) => s.id === activeModule);
       if (browsingSuite) {
@@ -227,7 +237,7 @@ const Sidebar = () => {
             key: browsingSuite.id,
             label: browsingSuite.shortName,
             icon: browsingSuite.icon,
-            access: hasModuleAccess('sales'),
+            access: true,
             subItems: browsingSuite.subItems,
           },
         ];
@@ -243,14 +253,16 @@ const Sidebar = () => {
         access: true,
         subItems: [
           { path: '/dashboard', label: 'Overview', icon: FiLayout },
-          { path: '/industry-hub', label: 'Suites Hub', icon: FiLayers },
-          { path: '/reports', label: 'Reports & Analytics', icon: FiBarChart2 },
-          ...(isAdmin || isSuperAdmin ? [
+          ...(isSuperAdmin ? [{ path: '/industry-hub', label: 'Suites Hub', icon: FiLayers }] : []),
+          ...(canViewReports ? [{ path: '/reports', label: 'Reports & Analytics', icon: FiBarChart2 }] : []),
+          ...(isCompanyAdmin ? [
             { path: '/subscription', label: 'Plans & Quotas', icon: FiCreditCard },
             { path: '/branches', label: 'Branch Hub', icon: FiMapPin },
             { path: '/automation/workflows', label: 'Workflow Automations', icon: FiZap },
-            { path: '/industry/automation', label: 'Booking & Retention', icon: FiCalendar },
             { path: '/settings/branding', label: 'Brand & Theme', icon: FiLayers },
+          ] : []),
+          ...(canManageSalesAutomation ? [
+            { path: '/industry/automation', label: 'Booking & Retention', icon: FiCalendar },
             { path: '/settings/audit-logs', label: 'Audit Trail', icon: FiShield },
           ] : []),
           ...(isSuperAdmin ? [{ path: '/settings', label: 'System Settings', icon: FiSettings }] : []),
@@ -268,7 +280,7 @@ const Sidebar = () => {
           { path: '/employees/tasks', label: 'My Tasks', icon: FiCheckCircle },
           { path: '/projects', label: 'Projects', icon: FiBriefcase },
           { path: '/employees/daily-updates', label: 'Daily Work Update', icon: FiActivity },
-          { path: '/approvals', label: 'Approvals Hub', icon: FiCheckCircle },
+          ...(isManagerOrAdmin ? [{ path: '/approvals', label: 'Approvals Hub', icon: FiCheckCircle }] : []),
           { path: '/company/announcements', label: 'Notice Board', icon: FiBell },
           { path: '/employees/timesheets', label: 'My Timesheets', icon: FiFileText },
           { path: '/employees/performance', label: 'My Performance', icon: FiTrendingUp },
@@ -377,7 +389,7 @@ const Sidebar = () => {
         key: 'industry_hub',
         label: isAllSuites ? 'Suites Hub' : 'Switch Suite',
         icon: FiLayers,
-        access: isSuperAdmin || (Boolean(availableSuites) && availableSuites.length > 1),
+        access: isSuperAdmin || (hasModuleAccess('sales') && Boolean(availableSuites) && availableSuites.length > 1),
         subItems: [
           ...(isSuperAdmin ? [{ path: '/industry-hub', label: 'All 11 Suites Hub', icon: FiLayers }] : []),
           ...(availableSuites || []).map((s) => ({
@@ -391,7 +403,7 @@ const Sidebar = () => {
         key: 'subscription',
         label: 'Plans & Quotas',
         icon: FiCreditCard,
-        access: isAdmin || isSuperAdmin,
+        access: isCompanyAdmin,
         path: '/subscription',
         subItems: [
           { path: '/subscription', label: 'Subscription Plan', icon: FiCreditCard },
@@ -401,7 +413,7 @@ const Sidebar = () => {
         key: 'branches',
         label: 'Branch Hub',
         icon: FiMapPin,
-        access: isAdmin || isSuperAdmin,
+        access: isCompanyAdmin,
         path: '/branches',
         subItems: [
           { path: '/branches', label: 'Branch Directory', icon: FiMapPin },
@@ -411,7 +423,7 @@ const Sidebar = () => {
         key: 'branding',
         label: 'Brand & Theme',
         icon: FiLayers,
-        access: isAdmin || isSuperAdmin,
+        access: isCompanyAdmin,
         path: '/settings/branding',
         subItems: [
           { path: '/settings/branding', label: 'White-Label Branding', icon: FiLayers },
@@ -421,7 +433,7 @@ const Sidebar = () => {
         key: 'automation',
         label: 'Automations',
         icon: FiZap,
-        access: isAdmin || isSuperAdmin,
+        access: isCompanyAdmin,
         path: '/automation/workflows',
         subItems: [
           { path: '/automation/workflows', label: 'Workflow Rules', icon: FiZap },
@@ -431,7 +443,7 @@ const Sidebar = () => {
         key: 'settings',
         label: 'Settings',
         icon: FiSettings,
-        access: isAdmin || isSuperAdmin,
+        access: canManageSalesAutomation,
         path: isSuperAdmin ? '/settings' : '/settings/audit-logs',
         subItems: [
           ...(isSuperAdmin ? [{ path: '/settings', label: 'System Settings', icon: FiSettings }] : []),
@@ -439,7 +451,7 @@ const Sidebar = () => {
         ],
       },
     ];
-  }, [isAllSuites, currentSuite, availableSuites, activeModule, hasModuleAccess, isAdmin, isSuperAdmin, user]);
+  }, [isAllSuites, currentSuite, availableSuites, activeModule, hasModuleAccess, isAdmin, isSuperAdmin, roleSlug, user]);
 
   // Toggle function for mobile menus
   const toggleMobileMenu = (key) => {

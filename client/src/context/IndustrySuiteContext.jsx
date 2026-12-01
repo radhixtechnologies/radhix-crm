@@ -19,13 +19,22 @@ export const useIndustrySuite = () => {
 export const IndustrySuiteProvider = ({ children }) => {
   const location = useLocation();
   const navigate = useNavigate();
-  const { user } = useAuth();
+  const { user, hasModuleAccess } = useAuth();
 
   const isSuperAdmin = user?.role?.slug === 'super_admin' || user?.role === 'super_admin';
+  const canAccessIndustrySuites = Boolean(user) && (isSuperAdmin || hasModuleAccess('sales'));
 
-  // Determine allowed suites based on user company / subscription
+  // Determine allowed suites based on user role, sales module access & tenant company
   const { availableSuites, defaultSuiteId, isSingleSuiteTenant } = useMemo(() => {
-    if (!user || isSuperAdmin) {
+    if (!user || !canAccessIndustrySuites) {
+      return {
+        availableSuites: [],
+        defaultSuiteId: 'all',
+        isSingleSuiteTenant: false,
+      };
+    }
+
+    if (isSuperAdmin) {
       return {
         availableSuites: INDUSTRY_SUITES,
         defaultSuiteId: 'all',
@@ -40,24 +49,21 @@ export const IndustrySuiteProvider = ({ children }) => {
       : [];
 
     let suites = [];
-    if (companyIndustry) {
+    if (companyIndustry && companyIndustry !== 'all') {
       suites = INDUSTRY_SUITES.filter((s) => s.id === companyIndustry);
     }
     if (suites.length === 0 && allowedSuitesList.length > 0) {
       suites = INDUSTRY_SUITES.filter((s) => allowedSuitesList.includes(s.id));
     }
-    if (suites.length === 0) {
-      suites = [INDUSTRY_SUITES.find((s) => s.id === 'real-estate') || INDUSTRY_SUITES[0]];
-    }
 
-    const primaryId = suites[0]?.id || companyIndustry || 'real-estate';
+    const primaryId = suites[0]?.id || 'all';
 
     return {
       availableSuites: suites,
       defaultSuiteId: primaryId,
-      isSingleSuiteTenant: true,
+      isSingleSuiteTenant: suites.length <= 1,
     };
-  }, [user, isSuperAdmin]);
+  }, [user, isSuperAdmin, canAccessIndustrySuites]);
 
   const [activeSuiteId, setActiveSuiteId] = useState(() => {
     try {
@@ -67,22 +73,33 @@ export const IndustrySuiteProvider = ({ children }) => {
     }
   });
 
-  // Enforce suite restriction for tenant
+  // Enforce suite restriction for tenant / non-sales users
   useEffect(() => {
-    if (!isSuperAdmin && defaultSuiteId && defaultSuiteId !== 'all') {
-      if (activeSuiteId !== defaultSuiteId) {
-        setActiveSuiteId(defaultSuiteId);
-        try {
-          localStorage.setItem(STORAGE_KEY, defaultSuiteId);
-        } catch (err) {
-          console.error(err);
-        }
+    if (!canAccessIndustrySuites) {
+      if (activeSuiteId !== 'all') {
+        setActiveSuiteId('all');
+      }
+      try {
+        localStorage.removeItem(STORAGE_KEY);
+      } catch (err) {
+        console.error(err);
+      }
+      return;
+    }
+
+    if (!isSuperAdmin && defaultSuiteId && activeSuiteId !== defaultSuiteId) {
+      setActiveSuiteId(defaultSuiteId);
+      try {
+        localStorage.setItem(STORAGE_KEY, defaultSuiteId);
+      } catch (err) {
+        console.error(err);
       }
     }
-  }, [isSuperAdmin, defaultSuiteId, activeSuiteId]);
+  }, [canAccessIndustrySuites, isSuperAdmin, defaultSuiteId, activeSuiteId]);
 
   // Sync active suite with current route if user directly visits an industry path
   useEffect(() => {
+    if (!canAccessIndustrySuites) return;
     const pathname = location.pathname;
     const matchedSuite = availableSuites.find((suite) => {
       if (pathname.startsWith(`/${suite.id}`)) return true;
@@ -99,10 +116,11 @@ export const IndustrySuiteProvider = ({ children }) => {
         console.error('Failed to persist active suite:', err);
       }
     }
-  }, [location.pathname, activeSuiteId, availableSuites]);
+  }, [canAccessIndustrySuites, location.pathname, activeSuiteId, availableSuites]);
 
   const setSuite = useCallback(
     (suiteId, shouldNavigate = false) => {
+      if (!canAccessIndustrySuites) return;
       // Validate permission: if tenant, only allowed suites
       if (!isSuperAdmin && suiteId !== defaultSuiteId && !availableSuites.some((s) => s.id === suiteId)) {
         return;
@@ -126,10 +144,12 @@ export const IndustrySuiteProvider = ({ children }) => {
         }
       }
     },
-    [navigate, isSuperAdmin, defaultSuiteId, availableSuites]
+    [canAccessIndustrySuites, navigate, isSuperAdmin, defaultSuiteId, availableSuites]
   );
 
-  const currentSuite = getIndustrySuiteById(activeSuiteId) || availableSuites[0] || null;
+  const currentSuite = canAccessIndustrySuites
+    ? getIndustrySuiteById(activeSuiteId) || availableSuites[0] || null
+    : null;
 
   const value = {
     activeSuiteId,

@@ -116,6 +116,11 @@ exports.toggleWorkflow = async (req, res) => {
       return res.status(404).json({ success: false, message: 'Workflow not found' });
     }
 
+    const roleSlug = typeof req.user.role === 'object' ? req.user.role?.slug : req.user.role;
+    if (roleSlug !== 'super_admin' && workflow.company && String(workflow.company) !== String(req.user.company?._id || req.user.company || '')) {
+      return res.status(403).json({ success: false, message: 'Not authorized to modify this workflow' });
+    }
+
     workflow.isActive = !workflow.isActive;
     await workflow.save();
 
@@ -129,10 +134,17 @@ exports.toggleWorkflow = async (req, res) => {
 // DELETE /api/workflows/:id
 exports.deleteWorkflow = async (req, res) => {
   try {
-    const workflow = await WorkflowRule.findByIdAndDelete(req.params.id);
+    const workflow = await WorkflowRule.findById(req.params.id);
     if (!workflow) {
       return res.status(404).json({ success: false, message: 'Workflow not found' });
     }
+
+    const roleSlug = typeof req.user.role === 'object' ? req.user.role?.slug : req.user.role;
+    if (roleSlug !== 'super_admin' && workflow.company && String(workflow.company) !== String(req.user.company?._id || req.user.company || '')) {
+      return res.status(403).json({ success: false, message: 'Not authorized to delete this workflow' });
+    }
+
+    await workflow.deleteOne();
     res.json({ success: true, message: 'Workflow rule removed successfully' });
   } catch (error) {
     console.error('Error deleting workflow:', error);

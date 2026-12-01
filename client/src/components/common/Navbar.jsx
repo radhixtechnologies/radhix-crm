@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom';
 import { useNavigate } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext';
 import { useSidebar } from '../../context/SidebarContext';
+import { useIndustrySuite } from '../../context/IndustrySuiteContext';
 import { FiSearch, FiBell, FiUser, FiLogOut, FiMenu, FiX, FiLock, FiMessageCircle, FiGlobe, FiCreditCard, FiLayers } from 'react-icons/fi';
 import { getInitials } from '../../utils/format';
 import ThemeToggle from './ThemeToggle';
@@ -14,8 +15,11 @@ import '../../styles/dashboard.css';
 import './Header.css';
 
 const Navbar = () => {
-  const { user, logout } = useAuth();
+  const { user, logout, isSuperAdmin, hasModuleAccess, roleSlug } = useAuth();
   const { isOpen, toggleSidebar } = useSidebar();
+  const { currentSuite } = useIndustrySuite();
+  const canShowSuiteSwitcher = isSuperAdmin || (hasModuleAccess('sales') && Boolean(currentSuite));
+  const canManageCompanyAdmin = isSuperAdmin || roleSlug === 'admin';
   const navigate = useNavigate();
   const [userMenuOpen, setUserMenuOpen] = useState(false);
   const [notificationOpen, setNotificationOpen] = useState(false);
@@ -136,8 +140,12 @@ const Navbar = () => {
             style={{ height: 38, width: 'auto', display: 'block' }}
           />
         </div>
-        <div className="navbar-divider"></div>
-        <IndustrySuiteSwitcher />
+        {canShowSuiteSwitcher && (
+          <>
+            <div className="navbar-divider"></div>
+            <IndustrySuiteSwitcher />
+          </>
+        )}
         {impersonationData && (
           <div className="impersonation-badge-pill" title="You are currently viewing this CRM as this tenant">
             <span className="live-impersonate-dot" />
@@ -226,14 +234,18 @@ const Navbar = () => {
                   </div>
                 </div>
               </div>
-              <div className="user-dropdown-item" onClick={() => { navigate('/subscription'); setUserMenuOpen(false); }}>
-                <FiCreditCard />
-                Subscription &amp; Plans
-              </div>
-              <div className="user-dropdown-item" onClick={() => { navigate('/settings/branding'); setUserMenuOpen(false); }}>
-                <FiLayers />
-                White-Label &amp; Brand
-              </div>
+              {canManageCompanyAdmin && (
+                <>
+                  <div className="user-dropdown-item" onClick={() => { navigate('/subscription'); setUserMenuOpen(false); }}>
+                    <FiCreditCard />
+                    Subscription &amp; Plans
+                  </div>
+                  <div className="user-dropdown-item" onClick={() => { navigate('/settings/branding'); setUserMenuOpen(false); }}>
+                    <FiLayers />
+                    White-Label &amp; Brand
+                  </div>
+                </>
+              )}
               <div className="user-dropdown-item" onClick={() => navigate('/change-password')}>
                 <FiLock />
                 Change Password

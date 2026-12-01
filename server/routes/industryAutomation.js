@@ -1,5 +1,5 @@
 const express = require('express');
-const { protect } = require('../middlewares/auth');
+const { protect, checkModuleAccess } = require('../middlewares/auth');
 const {
   getIndustryPresets,
   getPublicBookingConfig,
@@ -17,9 +17,9 @@ router.get('/public/book/:vertical', getPublicBookingConfig);
 router.post('/public/book', createPublicBooking);
 
 // Protected CRM Industry Automation Routes
-router.get('/presets', protect, getIndustryPresets);
-router.get('/dashboard', protect, getIndustryAutomationDashboard);
-router.patch('/bookings/:id/status', protect, updateBookingStatus);
-router.post('/retention/run', protect, triggerRetentionRemindersNow);
+router.get('/presets', protect, checkModuleAccess('sales'), getIndustryPresets);
+router.get('/dashboard', protect, checkModuleAccess('sales'), getIndustryAutomationDashboard);
+router.patch('/bookings/:id/status', protect, checkModuleAccess('sales'), updateBookingStatus);
+router.post('/retention/run', protect, checkModuleAccess('sales'), triggerRetentionRemindersNow);
 
 module.exports = router;
