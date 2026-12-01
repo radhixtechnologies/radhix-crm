@@ -480,7 +480,7 @@ const RealEstateDashboard = () => {
                         <td><select className={`re-status-select re-status-select--${buyer.status}`} value={buyer.status} onChange={(event) => updateBuyerStatus(buyer, event.target.value)} aria-label={`Update ${buyer.name} lead status`}>
                           {Object.entries(statusLabels).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
                         </select></td>
-                        <td><Link className="re-row-action" to={`/sales/leads/${buyer._id}`}>Open lead <FiArrowUpRight /></Link></td>
+                        <td><Link className="re-row-action" to={`/sales/leads/${buyer._id}`}>Follow-up &amp; Lead <FiArrowUpRight /></Link></td>
                       </tr>
                     ))}</tbody>
                   </table>

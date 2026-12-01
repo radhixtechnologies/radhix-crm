@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { FiMail, FiPhone, FiBriefcase, FiUser } from 'react-icons/fi';
+import { FiMail, FiPhone, FiBriefcase, FiUser, FiClock } from 'react-icons/fi';
 import { formatCurrency, formatDate } from '../../utils/format';
 import './LeadKanban.css';
 
@@ -135,6 +135,15 @@ const LeadKanban = ({ leads, onUpdate, loading }) => {
                                                 <div className="info-row">
                                                     <FiUser />
                                                     <span>{lead.assignedTo.user?.name || lead.assignedTo.employeeId || 'Assigned'}</span>
+                                                </div>
+                                            )}
+                                            {lead.followUpDate && (
+                                                <div className="info-row" style={{ color: '#2563eb', fontWeight: 600 }}>
+                                                    <FiClock />
+                                                    <span>
+                                                        Next Follow-up: {formatDate(lead.followUpDate)}
+                                                        {lead.followUpTime ? ` (${lead.followUpTime})` : ''}
+                                                    </span>
                                                 </div>
                                             )}
                                         </div>

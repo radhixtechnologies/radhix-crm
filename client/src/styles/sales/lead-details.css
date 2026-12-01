@@ -305,9 +305,9 @@
 }
 
 .btn-secondary {
-  background: var(--background);
-  color: var(--text-primary);
-  border-color: var(--border);
+  background: var(--surface-hover, #f1f5f9);
+  color: var(--text-primary, #0f172a);
+  border-color: var(--border, #cbd5e1);
 }
 
 .btn-secondary:hover {

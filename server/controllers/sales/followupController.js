@@ -10,6 +10,7 @@ const {
   findEmployeeRecord,
   recordLeadRemarkAndFollowUp,
 } = require('../../utils/followUpSync');
+const { applyTenantScope } = require('../../utils/tenantHelper');
 
 const sendError = (res, error) => res.status(error.statusCode || 500).json({ success: false, message: error.message });
 const getRoleSlug = (user) => (typeof user?.role === 'object' ? user.role?.slug : user?.role);
@@ -126,6 +127,82 @@ const syncLeadNextFollowUpDate = async (leadId) => {
   });
 };
 
+const syncMissingLeadFollowUps = async (user, relatedId = null) => {
+  try {
+    if (typeof Lead.find !== 'function' || typeof FollowUp.create !== 'function') return;
+    let leadFilter = {
+      isDeleted: { $ne: true },
+      status: { $nin: ['converted', 'lost'] },
+      followUpDate: { $ne: null },
+    };
+    if (relatedId) leadFilter._id = relatedId;
+    if (user && !canManageSalesTeam(user)) {
+      leadFilter.assignedTo = { $in: await getOwnEmployeeScope(user) };
+    }
+    if (user && typeof applyTenantScope === 'function') {
+      leadFilter = await applyTenantScope(leadFilter, user, 'lead').catch(() => leadFilter);
+    }
+
+    const candidates = await Lead.find(leadFilter)
+      .select('_id name followUpDate followUpTime assignedTo createdBy lastRemark')
+      .sort({ followUpDate: 1 })
+      .limit(100)
+      .lean();
+
+    if (!Array.isArray(candidates) || candidates.length === 0) return;
+
+    const candidateIds = candidates.map((l) => l._id);
+    const openFollowUps = await FollowUp.find({
+      type: 'lead',
+      relatedId: candidateIds.length === 1 ? candidateIds[0] : { $in: candidateIds },
+      status: { $in: ['pending', 'overdue'] },
+    })
+      .select('relatedId')
+      .lean();
+
+    const coveredSet = new Set(
+      (Array.isArray(openFollowUps) ? openFollowUps : []).map((f) => String(f.relatedId))
+    );
+
+    const missingLeads = candidates.filter((l) => l.followUpDate && !coveredSet.has(String(l._id)));
+    if (missingLeads.length === 0) return;
+
+    await Promise.all(
+      missingLeads.map((lead) =>
+        FollowUp.create({
+          type: 'lead',
+          relatedId: lead._id,
+          title: `Follow-up: ${lead.name || 'Lead'}`,
+          description: lead.lastRemark?.content || '',
+          scheduledDate: lead.followUpDate,
+          scheduledTime: lead.followUpTime || '',
+          typeOfFollowUp: 'call',
+          assignedTo: lead.assignedTo || null,
+          createdBy: lead.createdBy || user?._id || null,
+        }).catch(() => null)
+      )
+    );
+  } catch {
+    // Non-blocking sync safeguard
+  }
+};
+
+const getScopedEmployeeLeadIds = async (ownScope) => {
+  try {
+    if (typeof Lead.find !== 'function') return [];
+    const leads = await Lead.find({
+      isDeleted: { $ne: true },
+      assignedTo: { $in: ownScope },
+    })
+      .select('_id')
+      .limit(500)
+      .lean();
+    return Array.isArray(leads) ? leads.map((l) => l._id).filter(Boolean) : [];
+  } catch {
+    return [];
+  }
+};
+
 const buildFollowUpQuery = async ({ status, type, search, bucket, assignedTo, relatedId }, user) => {
   const { start, next } = getIstDayRange();
   const query = {};
@@ -135,7 +212,18 @@ const buildFollowUpQuery = async ({ status, type, search, bucket, assignedTo, re
   if (relatedId) query.relatedId = relatedId;
 
   if (user && !canManageSalesTeam(user)) {
-    query.assignedTo = { $in: await getOwnEmployeeScope(user) };
+    const ownScope = await getOwnEmployeeScope(user);
+    const ownLeadIds = await getScopedEmployeeLeadIds(ownScope);
+    if (ownLeadIds.length > 0) {
+      andConditions.push({
+        $or: [
+          { assignedTo: { $in: ownScope } },
+          { type: 'lead', relatedId: { $in: ownLeadIds } },
+        ],
+      });
+    } else {
+      query.assignedTo = { $in: ownScope };
+    }
   } else if (assignedTo && assignedTo !== 'all') {
     query.assignedTo = assignedTo;
   }
@@ -196,6 +284,9 @@ const buildFollowUpQuery = async ({ status, type, search, bucket, assignedTo, re
 exports.getFollowUps = async (req, res) => {
   try {
     const { page = 1, limit = 10, status, type, search, bucket, relatedId, assignedTo } = req.query;
+    if (!type || type === 'lead') {
+      await syncMissingLeadFollowUps(req.user, relatedId || null);
+    }
     const query = await buildFollowUpQuery(
       { status, type, search, bucket, assignedTo, relatedId },
       req.user
@@ -230,11 +321,23 @@ exports.getFollowUps = async (req, res) => {
 exports.getFollowUpsSummary = async (req, res) => {
   try {
     const { start, next, following } = getIstDayRange();
+    if (!req.query.type || req.query.type === 'lead') {
+      await syncMissingLeadFollowUps(req.user, null);
+    }
     const baseQuery = {};
     if (req.query.type) baseQuery.type = req.query.type;
 
     if (req.user && !canManageSalesTeam(req.user)) {
-      baseQuery.assignedTo = { $in: await getOwnEmployeeScope(req.user) };
+      const ownScope = await getOwnEmployeeScope(req.user);
+      const ownLeadIds = await getScopedEmployeeLeadIds(ownScope);
+      if (ownLeadIds.length > 0) {
+        baseQuery.$or = [
+          { assignedTo: { $in: ownScope } },
+          { type: 'lead', relatedId: { $in: ownLeadIds } },
+        ];
+      } else {
+        baseQuery.assignedTo = { $in: ownScope };
+      }
     } else if (req.query.assignedTo && req.query.assignedTo !== 'all') {
       baseQuery.assignedTo = req.query.assignedTo;
     }
@@ -357,6 +460,34 @@ exports.getFollowUp = async (req, res) => {
   }
 };
 
+exports.getFollowUpAssignees = async (req, res) => {
+  try {
+    const query = { status: 'active', deletedAt: null };
+    if (!canManageSalesTeam(req.user)) {
+      const ownEmp = await Employee.findOne({ user: req.user._id, deletedAt: null })
+        .select('user employeeId department designation')
+        .populate('user', 'name email')
+        .lean();
+      return res.json({ success: true, data: ownEmp ? [ownEmp] : [] });
+    }
+
+    const scoped = typeof applyTenantScope === 'function'
+      ? await applyTenantScope(query, req.user, 'employee').catch(() => query)
+      : query;
+
+    const employees = await Employee.find(scoped)
+      .select('user employeeId department designation')
+      .populate('user', 'name email')
+      .sort({ employeeId: 1 })
+      .limit(200)
+      .lean();
+
+    res.json({ success: true, data: employees });
+  } catch (error) {
+    sendError(res, error);
+  }
+};
+
 exports.scheduleFollowUp = async (req, res) => {
   try {
     const { type, relatedId, title, description, scheduledDate, scheduledTime, typeOfFollowUp, assignedTo } = req.body;
@@ -374,8 +505,8 @@ exports.scheduleFollowUp = async (req, res) => {
       }
     }
 
-    const assignee = await findEmployeeRecord(fallbackEmployeeId, req.user._id);
-    if (!assignee) {
+    const assignee = await findEmployeeRecord(fallbackEmployeeId, req.user?._id);
+    if (assignedTo && !assignee) {
       return res.status(400).json({ success: false, message: 'Assigned employee record not found' });
     }
 
@@ -387,8 +518,8 @@ exports.scheduleFollowUp = async (req, res) => {
       scheduledDate: parsedDate,
       scheduledTime: String(scheduledTime || '').trim(),
       typeOfFollowUp: typeOfFollowUp || 'call',
-      assignedTo: assignee._id,
-      createdBy: req.user._id,
+      assignedTo: assignee?._id || linkedLead?.assignedTo || null,
+      createdBy: req.user?._id || null,
     });
 
     if (linkedLead) {
@@ -399,7 +530,7 @@ exports.scheduleFollowUp = async (req, res) => {
       await linkedLead.save();
     }
 
-    if (assignee.user?._id && String(assignee.user._id) !== String(req.user._id)) {
+    if (assignee?.user?._id && String(assignee.user._id) !== String(req.user?._id)) {
       Notification.create({
         user: assignee.user._id,
         title: '📅 New Follow-up Assigned',

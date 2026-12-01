@@ -1,6 +1,6 @@
 import { useState, useEffect, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { FiPlus, FiSearch, FiFilter, FiGrid, FiList, FiDownload, FiUpload, FiX, FiChevronDown, FiChevronUp, FiUsers, FiCheckCircle, FiTarget, FiTrendingUp, FiCpu } from 'react-icons/fi';
+import { FiPlus, FiSearch, FiFilter, FiGrid, FiList, FiDownload, FiUpload, FiX, FiChevronDown, FiChevronUp, FiUsers, FiCheckCircle, FiTarget, FiTrendingUp, FiCpu, FiClock } from 'react-icons/fi';
 import { FaFacebook, FaWhatsapp } from 'react-icons/fa';
 import { salesService, normalizeSalesListResponse } from '../../services/salesService';
 import { marketingService } from '../../services/marketingService';
@@ -10,6 +10,7 @@ import LeadKanban from '../../components/Sales/LeadKanban';
 import ImportLeadsModal from '../../components/Sales/ImportLeadsModal';
 import MetaAdsModal from '../../components/Sales/MetaAdsModal';
 import WhatsAppBroadcastModal from '../../components/marketing/WhatsAppBroadcastModal';
+import ScheduleFollowUpModal from '../../components/Sales/ScheduleFollowUpModal';
 import Loader from '../../components/common/Loader';
 import Modal from '../../components/common/Modal';
 import { useAuth } from '../../context/AuthContext';
@@ -73,6 +74,7 @@ const LeadList = () => {
   const [bulkFeedback, setBulkFeedback] = useState(null);
   const [showBulkAssignModal, setShowBulkAssignModal] = useState(false);
   const [showWhatsAppBroadcastModal, setShowWhatsAppBroadcastModal] = useState(false);
+  const [followUpTargetLead, setFollowUpTargetLead] = useState(null);
 
   const handleExportCsv = async () => {
     try {
@@ -330,6 +332,23 @@ const LeadList = () => {
           </div>
         </div>
         <div className="header-actions">
+          <button
+            type="button"
+            className="btn btn-outline"
+            onClick={() => navigate('/sales/followups')}
+            title="Open Lead Follow-ups & Call Reminders"
+            style={{
+              display: 'inline-flex',
+              alignItems: 'center',
+              gap: '6px',
+              borderColor: '#4f46e5',
+              color: '#4f46e5',
+              backgroundColor: '#eef2ff',
+              fontWeight: 600,
+            }}
+          >
+            <FiClock /> Follow-ups
+          </button>
           <button
             className="btn btn-outline"
             onClick={() => setShowMetaModal(true)}
@@ -1213,6 +1232,7 @@ const LeadList = () => {
                 leads={leads}
                 selectedLeads={selectedLeads}
                 onSelectLeads={setSelectedLeads}
+                onScheduleFollowUp={(lead) => setFollowUpTargetLead(lead)}
                 onDelete={handleDelete}
                 canDelete={isAdmin}
                 pagination={pagination}
@@ -1223,6 +1243,28 @@ const LeadList = () => {
           </div>
         )}
       </div>
+
+      <ScheduleFollowUpModal
+        isOpen={Boolean(followUpTargetLead)}
+        onClose={() => setFollowUpTargetLead(null)}
+        prefilledData={
+          followUpTargetLead
+            ? {
+                type: 'lead',
+                relatedId: followUpTargetLead._id,
+                entity: followUpTargetLead,
+                assignedTo: followUpTargetLead.assignedTo?._id || followUpTargetLead.assignedTo || '',
+              }
+            : {}
+        }
+        onSuccess={async () => {
+          const targetName = followUpTargetLead?.name || 'Lead';
+          setFollowUpTargetLead(null);
+          setBulkFeedback({ type: 'success', message: `Follow-up scheduled for ${targetName}!` });
+          setTimeout(() => setBulkFeedback(null), 4000);
+          await fetchLeads(false);
+        }}
+      />
 
       <ImportLeadsModal
         isOpen={showImportModal}

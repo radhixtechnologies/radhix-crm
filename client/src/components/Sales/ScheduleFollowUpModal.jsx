@@ -61,15 +61,21 @@ const ScheduleFollowUpModal = ({ isOpen, onClose, onSuccess, prefilledData = {} 
   useEffect(() => {
     if (!isOpen) return;
     let cancelled = false;
-    employeeService.getEmployees({ limit: 200 })
+    salesService.getFollowUpAssignees()
       .then((res) => {
         if (!cancelled && res.data?.success) {
           setEmployees(res.data.data || []);
         }
       })
-      .catch((error) => {
-        console.error('Error fetching employees:', error);
-      });
+      .catch(() =>
+        employeeService.getEmployees({ limit: 200 })
+          .then((res) => {
+            if (!cancelled && res.data?.success) {
+              setEmployees(res.data.data || []);
+            }
+          })
+          .catch(() => {})
+      );
     return () => { cancelled = true; };
   }, [isOpen]);
 
@@ -86,17 +92,44 @@ const ScheduleFollowUpModal = ({ isOpen, onClose, onSuccess, prefilledData = {} 
         } else if (formData.type === 'deal') {
           res = await salesService.getDeals({ limit: 200 });
         }
-        if (!cancelled && res?.data?.success) {
-          setEntities(res.data.data || []);
+        let list = res?.data?.success ? (res.data.data || []) : [];
+
+        // Guarantee prefilled Lead/Client/Deal is always present even beyond page 1 / 200 limit
+        if (
+          prefilledData.relatedId &&
+          formData.type === (prefilledData.type || 'lead') &&
+          !list.some((item) => String(item._id) === String(prefilledData.relatedId))
+        ) {
+          if (prefilledData.entity && String(prefilledData.entity._id) === String(prefilledData.relatedId)) {
+            list = [prefilledData.entity, ...list];
+          } else {
+            try {
+              let singleRes = null;
+              if (formData.type === 'lead') singleRes = await salesService.getLead(prefilledData.relatedId);
+              else if (formData.type === 'client') singleRes = await salesService.getClient(prefilledData.relatedId);
+              else if (formData.type === 'deal') singleRes = await salesService.getDeal(prefilledData.relatedId);
+              if (singleRes?.data?.success && singleRes.data.data) {
+                list = [singleRes.data.data, ...list];
+              }
+            } catch {
+              // ignore single fetch failure
+            }
+          }
+        }
+
+        if (!cancelled) {
+          setEntities(list);
         }
       } catch (error) {
         console.error('Error fetching entities:', error);
-        if (!cancelled) setEntities([]);
+        if (!cancelled) {
+          setEntities(prefilledData.entity ? [prefilledData.entity] : []);
+        }
       }
     };
     fetchEntities();
     return () => { cancelled = true; };
-  }, [isOpen, formData.type]);
+  }, [isOpen, formData.type, prefilledData.relatedId, prefilledData.type, prefilledData.entity]);
 
   // Auto-default assignedTo from selected Lead owner or current user's employee profile
   useEffect(() => {
@@ -160,7 +193,6 @@ const ScheduleFollowUpModal = ({ isOpen, onClose, onSuccess, prefilledData = {} 
     if (!formData.relatedId) newErrors.relatedId = 'Please select a related entity';
     if (!formData.title.trim()) newErrors.title = 'Title is required';
     if (!formData.scheduledDate) newErrors.scheduledDate = 'Date is required';
-    if (!formData.assignedTo) newErrors.assignedTo = 'Please assign to an employee';
     setErrors(newErrors);
     return Object.keys(newErrors).length === 0;
   };
@@ -326,14 +358,14 @@ const ScheduleFollowUpModal = ({ isOpen, onClose, onSuccess, prefilledData = {} 
         </div>
 
         <div className="form-group">
-          <label>Assign To Employee *</label>
+          <label>Assign To Employee (Optional — defaults to Lead Owner / Self)</label>
           <select
             name="assignedTo"
             value={formData.assignedTo}
             onChange={handleChange}
             className={errors.assignedTo ? 'error' : ''}
           >
-            <option value="">Select employee</option>
+            <option value="">-- Lead Owner / Admin (Auto) --</option>
             {employees.map((emp) => (
               <option key={emp._id} value={emp._id}>
                 {getEmployeeLabel(emp)}

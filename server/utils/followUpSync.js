@@ -174,20 +174,18 @@ const recordLeadRemarkAndFollowUp = async ({
       );
     }
 
-    const assignee = await findEmployeeRecord(assignedTo || lead.assignedTo, user._id);
-    if (assignee) {
-      createdFollowUp = await FollowUp.create({
-        type: 'lead',
-        relatedId: lead._id,
-        title: String(nextFollowUpTitle || '').trim() || `Follow-up: ${lead.name}`,
-        description: cleanContent || (outcome ? `Outcome: ${outcome}` : ''),
-        scheduledDate: parsedDate,
-        scheduledTime: cleanTime,
-        typeOfFollowUp: mapFollowUpChannel(remarkType),
-        assignedTo: assignee._id,
-        createdBy: user._id,
-      });
-    }
+    const assignee = await findEmployeeRecord(assignedTo || lead.assignedTo, user?._id);
+    createdFollowUp = await FollowUp.create({
+      type: 'lead',
+      relatedId: lead._id,
+      title: String(nextFollowUpTitle || '').trim() || `Follow-up: ${lead.name}`,
+      description: cleanContent || (outcome ? `Outcome: ${outcome}` : ''),
+      scheduledDate: parsedDate,
+      scheduledTime: cleanTime,
+      typeOfFollowUp: mapFollowUpChannel(remarkType),
+      assignedTo: assignee?._id || lead.assignedTo || null,
+      createdBy: user?._id || null,
+    });
   }
 
   return { lead, followUp: createdFollowUp };

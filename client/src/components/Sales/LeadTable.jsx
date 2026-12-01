@@ -53,6 +53,7 @@ const getInitials = (name) => {
 const LeadTable = ({
   leads,
   onDelete,
+  onScheduleFollowUp,
   canDelete = true,
   pagination,
   onPageChange,
@@ -280,7 +281,10 @@ const LeadTable = ({
                 <td style={{ minWidth: '210px', maxWidth: '280px' }}>
                   <div style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
                     {followUpBadge ? (
-                      <span
+                      <button
+                        type="button"
+                        onClick={() => (onScheduleFollowUp ? onScheduleFollowUp(lead) : navigate(`/sales/leads/${lead._id}`))}
+                        title="Click to update or add follow-up"
                         style={{
                           alignSelf: 'flex-start',
                           display: 'inline-flex',
@@ -288,17 +292,37 @@ const LeadTable = ({
                           gap: '4px',
                           fontSize: '11px',
                           fontWeight: 700,
-                          padding: '2px 8px',
+                          padding: '3px 9px',
                           borderRadius: '999px',
                           background: followUpBadge.bg,
                           color: followUpBadge.color,
                           border: `1px solid ${followUpBadge.border}`,
+                          cursor: 'pointer',
                         }}
                       >
                         <FiClock size={10} /> {followUpBadge.text}
-                      </span>
+                      </button>
                     ) : (
-                      <span style={{ fontSize: '11.5px', color: '#94a3b8' }}>No callback set</span>
+                      <button
+                        type="button"
+                        onClick={() => (onScheduleFollowUp ? onScheduleFollowUp(lead) : navigate(`/sales/leads/${lead._id}`))}
+                        style={{
+                          alignSelf: 'flex-start',
+                          display: 'inline-flex',
+                          alignItems: 'center',
+                          gap: '4px',
+                          fontSize: '11px',
+                          fontWeight: 600,
+                          padding: '3px 9px',
+                          borderRadius: '999px',
+                          background: '#f8fafc',
+                          color: '#2563eb',
+                          border: '1px dashed #93c5fd',
+                          cursor: 'pointer',
+                        }}
+                      >
+                        <FiCalendar size={10} /> + Set Follow-up
+                      </button>
                     )}
                     {remarkInfo?.text && (
                       <div
@@ -335,7 +359,16 @@ const LeadTable = ({
                   ) : 'N/A'}
                 </td>
                 <td>
-                  <div style={{ display: 'flex', gap: '8px' }}>
+                  <div style={{ display: 'flex', gap: '6px' }}>
+                    <button
+                      type="button"
+                      className="btn btn-sm"
+                      onClick={() => (onScheduleFollowUp ? onScheduleFollowUp(lead) : navigate(`/sales/leads/${lead._id}`))}
+                      title="Schedule Follow-up & Reminder"
+                      style={{ background: '#eff6ff', color: '#2563eb', border: '1px solid #bfdbfe' }}
+                    >
+                      <FiClock />
+                    </button>
                     <button
                       className="btn btn-sm btn-secondary"
                       onClick={() => navigate(`/sales/leads/${lead._id}`)}

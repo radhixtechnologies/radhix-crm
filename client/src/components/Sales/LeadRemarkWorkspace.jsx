@@ -78,7 +78,7 @@ const getFollowUpUrgency = (dateVal, timeVal) => {
   };
 };
 
-export const LeadFollowUpStrip = ({ lead, onLeadUpdated, onShowToast }) => {
+export const LeadFollowUpStrip = ({ lead, onLeadUpdated, onScheduleFollowUp, onShowToast }) => {
   const { roleSlug, isAdmin, isSuperAdmin } = useAuth();
   const canAssign = isAdmin || isSuperAdmin || roleSlug === 'sales_manager' || roleSlug?.endsWith('_admin') || roleSlug?.endsWith('_manager');
 
@@ -164,6 +164,26 @@ export const LeadFollowUpStrip = ({ lead, onLeadUpdated, onShowToast }) => {
             </span>
           </div>
           <span className="lrw-cell-sub">{urgency.sub}</span>
+          {onScheduleFollowUp && (
+            <button
+              type="button"
+              onClick={onScheduleFollowUp}
+              style={{
+                alignSelf: 'flex-start',
+                marginTop: '6px',
+                padding: '4px 10px',
+                borderRadius: '8px',
+                border: '1px solid #bfdbfe',
+                background: '#eff6ff',
+                color: '#1d4ed8',
+                fontSize: '12px',
+                fontWeight: 600,
+                cursor: 'pointer',
+              }}
+            >
+              {lead?.followUpDate ? 'Reschedule / Add Follow-up' : '+ Schedule Follow-up'}
+            </button>
+          )}
         </div>
       </div>
 

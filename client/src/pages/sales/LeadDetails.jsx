@@ -485,6 +485,7 @@ const LeadDetails = () => {
       <LeadFollowUpStrip
         lead={lead}
         onLeadUpdated={(updated) => (updated ? setLead(updated) : fetchLead())}
+        onScheduleFollowUp={() => setShowFollowUpModal(true)}
         onShowToast={showSuccessToast}
       />
 
@@ -620,7 +621,7 @@ const LeadDetails = () => {
                   className={`header-tab-btn ${activeActivityTab === 'notes' ? 'active' : ''}`}
                   onClick={() => setActiveActivityTab('notes')}
                 >
-                  Notes
+                  Notes ({lead?.notes?.length || 0})
                 </button>
                 <button
                   className={`header-tab-btn ${activeActivityTab === 'followups' ? 'active' : ''}`}
@@ -629,7 +630,7 @@ const LeadDetails = () => {
                     fetchFollowUpHistory();
                   }}
                 >
-                  Follow-up History
+                  Follow-up History ({followUpHistory.length})
                 </button>
               </div>
             </div>
@@ -640,7 +641,16 @@ const LeadDetails = () => {
                 ) : followUpHistoryError ? (
                   <p role="alert">{followUpHistoryError}</p>
                 ) : followUpHistory.length === 0 ? (
-                  <p>No follow-ups have been recorded for this lead yet.</p>
+                  <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-start', gap: '10px', padding: '8px 0' }}>
+                    <p style={{ margin: 0, color: '#64748b' }}>No follow-ups have been scheduled for this lead yet.</p>
+                    <button
+                      type="button"
+                      className="btn btn-primary btn-sm"
+                      onClick={() => setShowFollowUpModal(true)}
+                    >
+                      <FiCalendar size={13} /> + Schedule Lead Follow-up
+                    </button>
+                  </div>
                 ) : (
                   <div className="follow-up-history">
                     {followUpHistory.map((item) => {
@@ -843,7 +853,12 @@ const LeadDetails = () => {
       <ScheduleFollowUpModal
         isOpen={showFollowUpModal}
         onClose={() => setShowFollowUpModal(false)}
-        prefilledData={{ type: 'lead', relatedId: id }}
+        prefilledData={{
+          type: 'lead',
+          relatedId: id,
+          entity: lead,
+          assignedTo: lead.assignedTo?._id || lead.assignedTo || '',
+        }}
         onSuccess={async () => {
           setShowFollowUpModal(false);
           await Promise.all([fetchLead(), fetchFollowUpHistory()]);

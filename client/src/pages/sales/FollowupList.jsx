@@ -94,11 +94,17 @@ const FollowupList = () => {
   useEffect(() => {
     fetchFollowUps(true);
     if (canViewTeamTracker) {
-      employeeService.getEmployees({ limit: 200 })
+      salesService.getFollowUpAssignees()
         .then((res) => {
           if (res.data?.success) setEmployees(res.data.data || []);
         })
-        .catch(() => {});
+        .catch(() => {
+          employeeService.getEmployees({ limit: 200 })
+            .then((res) => {
+              if (res.data?.success) setEmployees(res.data.data || []);
+            })
+            .catch(() => {});
+        });
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
@@ -392,6 +398,37 @@ const FollowupList = () => {
           </div>
         </div>
       )}
+
+      {/* Quick Type Tabs */}
+      <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px', marginBottom: '14px' }}>
+        {[
+          { value: '', label: 'All Follow-ups' },
+          { value: 'lead', label: 'Lead Follow-ups' },
+          { value: 'deal', label: 'Deal Follow-ups' },
+          { value: 'client', label: 'Client Follow-ups' },
+        ].map((tab) => {
+          const active = filters.type === tab.value;
+          return (
+            <button
+              key={tab.value || 'all'}
+              type="button"
+              onClick={() => applyFilterPatch({ type: tab.value })}
+              style={{
+                padding: '7px 14px',
+                borderRadius: '999px',
+                border: active ? '1px solid #2563eb' : '1px solid #cbd5e1',
+                background: active ? '#2563eb' : '#ffffff',
+                color: active ? '#ffffff' : '#334155',
+                fontSize: '13px',
+                fontWeight: 600,
+                cursor: 'pointer',
+              }}
+            >
+              {tab.label}
+            </button>
+          );
+        })}
+      </div>
 
       {/* Filters Section */}
       <div className="filters-section">

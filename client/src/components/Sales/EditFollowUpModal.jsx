@@ -36,19 +36,26 @@ const EditFollowUpModal = ({ isOpen, onClose, followup, onSuccess }) => {
 
     // Fetch employees
     useEffect(() => {
-        const fetchEmployees = async () => {
-            try {
-                const res = await employeeService.getEmployees({ limit: 100 });
-                if (res.data.success) {
+        if (!isOpen) return;
+        let cancelled = false;
+        salesService.getFollowUpAssignees()
+            .then((res) => {
+                if (!cancelled && res.data?.success) {
                     setEmployees(res.data.data || []);
                 }
-            } catch (error) {
-                console.error('Error fetching employees:', error);
-            }
-        };
-        if (isOpen) {
-            fetchEmployees();
-        }
+            })
+            .catch(() =>
+                employeeService.getEmployees({ limit: 100 })
+                    .then((res) => {
+                        if (!cancelled && res.data?.success) {
+                            setEmployees(res.data.data || []);
+                        }
+                    })
+                    .catch((error) => {
+                        console.error('Error fetching employees:', error);
+                    })
+            );
+        return () => { cancelled = true; };
     }, [isOpen]);
 
     const handleChange = (e) => {
@@ -64,7 +71,6 @@ const EditFollowUpModal = ({ isOpen, onClose, followup, onSuccess }) => {
 
         if (!formData.title.trim()) newErrors.title = 'Title is required';
         if (!formData.scheduledDate) newErrors.scheduledDate = 'Date is required';
-        if (!formData.assignedTo) newErrors.assignedTo = 'Please assign to an employee';
 
         setErrors(newErrors);
         return Object.keys(newErrors).length === 0;
@@ -168,14 +174,14 @@ const EditFollowUpModal = ({ isOpen, onClose, followup, onSuccess }) => {
 
                 {/* Assigned To */}
                 <div className="form-group">
-                    <label>Assign To *</label>
+                    <label>Assign To Employee (Optional)</label>
                     <select
                         name="assignedTo"
                         value={formData.assignedTo}
                         onChange={handleChange}
                         className={errors.assignedTo ? 'error' : ''}
                     >
-                        <option value="">Select employee</option>
+                        <option value="">-- Keep Current / Unassigned --</option>
                         {employees.map(emp => (
                             <option key={emp._id} value={emp._id}>
                                 {emp.user?.name || emp.employeeId}

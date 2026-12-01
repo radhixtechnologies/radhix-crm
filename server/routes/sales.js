@@ -87,6 +87,7 @@ const {
   getFollowUps,
   getFollowUpsSummary,
   exportFollowUpsCsv,
+  getFollowUpAssignees,
   getFollowUp,
   scheduleFollowUp,
   updateFollowUp,
@@ -239,7 +240,8 @@ const { shareQuotationLink, convertQuotationToInvoice } = require('../controller
 router.post('/quotations/:id/share-link', checkModuleAccess('sales'), shareQuotationLink);
 router.post('/quotations/:id/convert-to-invoice', checkModuleAccess('sales'), convertQuotationToInvoice);
 
-// Follow-up routes - Admin only
+// Follow-up routes
+router.get('/followup-assignees', checkModuleAccess('sales'), getFollowUpAssignees);
 router.route('/followups')
   .get(checkModuleAccess('sales'), getFollowUps)
   .post(checkModuleAccess('sales'), scheduleFollowUp);

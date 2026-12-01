@@ -18,6 +18,9 @@ const AddLead = () => {
     phone: '',
     company: '',
     source: 'website',
+    followUpDate: '',
+    followUpTime: '',
+    initialRemark: '',
   });
   const [error, setError] = useState('');
 
@@ -37,7 +40,14 @@ const AddLead = () => {
       .getLead(id)
       .then((response) => {
         const lead = response.data?.data;
-        if (lead) setForm(lead);
+        if (lead) {
+          setForm({
+            ...lead,
+            followUpDate: lead.followUpDate ? new Date(lead.followUpDate).toISOString().slice(0, 10) : '',
+            followUpTime: lead.followUpTime || '',
+            initialRemark: '',
+          });
+        }
       })
       .catch((requestError) => {
         setError(requestError.response?.data?.message || 'Unable to load lead.');
@@ -54,10 +64,21 @@ const AddLead = () => {
     setIsSubmitting(true);
 
     try {
+      const payload = {
+        name: form.name,
+        email: form.email,
+        phone: form.phone,
+        company: form.company,
+        source: form.source || 'website',
+        assignedTo: typeof form.assignedTo === 'object' ? (form.assignedTo?._id || '') : (form.assignedTo || ''),
+        followUpDate: form.followUpDate || null,
+        followUpTime: form.followUpDate ? (form.followUpTime || '') : '',
+        initialRemark: form.initialRemark || '',
+      };
       if (id) {
-        await salesService.updateLead(id, form);
+        await salesService.updateLead(id, payload);
       } else {
-        await salesService.createLead(form);
+        await salesService.createLead(payload);
       }
       navigate('/sales/leads');
     } catch (requestError) {
@@ -157,6 +178,40 @@ const AddLead = () => {
                 </select>
               </div>
             )}
+            <div className="form-group">
+              <label htmlFor="followUpDate">Next Follow-up Date (Optional)</label>
+              <input
+                id="followUpDate"
+                name="followUpDate"
+                type="date"
+                className="form-input"
+                value={form.followUpDate || ''}
+                onChange={update}
+              />
+            </div>
+            <div className="form-group">
+              <label htmlFor="followUpTime">Follow-up Time (Optional)</label>
+              <input
+                id="followUpTime"
+                name="followUpTime"
+                type="time"
+                className="form-input"
+                value={form.followUpTime || ''}
+                onChange={update}
+              />
+            </div>
+            <div className="form-group" style={{ gridColumn: '1 / -1' }}>
+              <label htmlFor="initialRemark">Follow-up Note / Remark (Optional)</label>
+              <input
+                id="initialRemark"
+                name="initialRemark"
+                type="text"
+                className="form-input"
+                placeholder="e.g., Interested in 3BHK brochure, call back at 5 PM"
+                value={form.initialRemark || ''}
+                onChange={update}
+              />
+            </div>
           </div>
 
           <div className="form-actions">

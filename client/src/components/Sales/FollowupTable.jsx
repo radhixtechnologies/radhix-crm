@@ -89,12 +89,13 @@ const FollowupTable = ({
 
   const getOwnerName = (followup) => {
     const assignedTo = followup?.assignedTo;
-    return assignedTo?.user?.name || assignedTo?.employeeId || 'Unassigned';
+    return assignedTo?.user?.name || assignedTo?.employeeId || followup?.createdBy?.name || 'Admin / Unassigned';
   };
 
   const getEntityUrl = (followup) => {
-    const relId = followup?.relatedId?._id || followup?.relatedId;
-    if (!relId || typeof relId !== 'string') return null;
+    const rawRel = followup?.relatedId?._id || followup?.relatedId;
+    if (!rawRel) return null;
+    const relId = String(rawRel);
     if (followup.type === 'lead') return `/sales/leads/${relId}`;
     if (followup.type === 'client') return `/sales/clients/${relId}`;
     if (followup.type === 'deal') return `/sales/deals/${relId}`;

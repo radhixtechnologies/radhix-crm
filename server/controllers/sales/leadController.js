@@ -3,10 +3,11 @@ const Lead = require('../../models/Lead');
 const Employee = require('../../models/Employee');
 const Client = require('../../models/Client');
 const Deal = require('../../models/Deal');
+const FollowUp = require('../../models/FollowUp');
 const Notification = require('../../models/Notification');
 const { executeWorkflowEngine } = require('../workflowController');
 const { applyTenantScope, getTenantCompanyId } = require('../../utils/tenantHelper');
-const { getIstDayRange, recordLeadRemarkAndFollowUp } = require('../../utils/followUpSync');
+const { getIstDayRange, parseFollowUpDate, recordLeadRemarkAndFollowUp } = require('../../utils/followUpSync');
 const { intakeLeadWithRouting } = require('../../utils/leadIntake');
 const logActivity = require('../../utils/activityLogger');
 
@@ -258,6 +259,36 @@ exports.createLead = async (req, res) => {
       }
     }
 
+    const parsedFollowUpDate = req.body.followUpDate ? parseFollowUpDate(req.body.followUpDate) : null;
+    if (parsedFollowUpDate) {
+      leadData.followUpDate = parsedFollowUpDate;
+      leadData.followUpTime = String(req.body.followUpTime || '').trim();
+    } else {
+      delete leadData.followUpDate;
+    }
+    const initialRemarkText = String(req.body.initialRemark || '').trim();
+    delete leadData.initialRemark;
+    if (initialRemarkText && !Array.isArray(leadData.notes)) {
+      leadData.notes = [{
+        content: initialRemarkText,
+        remarkType: parsedFollowUpDate ? 'followup' : 'remark',
+        nextFollowUpDate: parsedFollowUpDate,
+        nextFollowUpTime: leadData.followUpTime || '',
+        addedBy: req.user._id,
+        addedByEmployeeName: req.user?.name || req.user?.email || 'Team Member',
+        addedAt: new Date(),
+      }];
+      leadData.lastRemark = {
+        content: initialRemarkText,
+        remarkType: parsedFollowUpDate ? 'followup' : 'remark',
+        addedBy: req.user._id,
+        addedByName: req.user?.name || req.user?.email || 'Team Member',
+        addedAt: new Date(),
+        nextFollowUpDate: parsedFollowUpDate,
+        nextFollowUpTime: leadData.followUpTime || '',
+      };
+    }
+
     const { isDuplicate, lead: data, roundRobinAssigned } = await intakeLeadWithRouting({
       leadFields: leadData,
       companyId: leadCompanyId,
@@ -266,6 +297,20 @@ exports.createLead = async (req, res) => {
       skipDuplicateGuard: Boolean(req.body.allowDuplicate),
       skipRoundRobin: Boolean(leadData.assignedTo),
     });
+
+    if (parsedFollowUpDate && typeof FollowUp.create === 'function') {
+      await FollowUp.create({
+        type: 'lead',
+        relatedId: data._id,
+        title: `Follow-up: ${data.name}`,
+        description: initialRemarkText || '',
+        scheduledDate: parsedFollowUpDate,
+        scheduledTime: String(req.body.followUpTime || '').trim(),
+        typeOfFollowUp: 'call',
+        assignedTo: data.assignedTo || null,
+        createdBy: req.user._id,
+      }).catch(() => {});
+    }
 
     await data.populate({
       path: 'assignedTo',
@@ -294,6 +339,12 @@ exports.createLead = async (req, res) => {
 exports.updateLead = async (req, res) => {
   try {
     const updates = { ...req.body, updatedAt: new Date() };
+    const initialRemarkText = String(updates.initialRemark || '').trim();
+    delete updates.initialRemark;
+    if (Object.prototype.hasOwnProperty.call(updates, 'followUpDate')) {
+      updates.followUpDate = updates.followUpDate ? parseFollowUpDate(updates.followUpDate) : null;
+      if (!updates.followUpDate) updates.followUpTime = '';
+    }
     if (!canManageSalesTeam(req.user)) delete updates.assignedTo;
     else if (Object.prototype.hasOwnProperty.call(updates, 'assignedTo')) {
       if (updates.assignedTo) {
@@ -309,6 +360,20 @@ exports.updateLead = async (req, res) => {
       runValidators: true,
     });
     if (!data) return res.status(404).json({ success: false, message: 'Lead not found' });
+
+    if (updates.followUpDate || initialRemarkText) {
+      await recordLeadRemarkAndFollowUp({
+        lead: data,
+        user: req.user,
+        content: initialRemarkText || (updates.followUpDate ? `Follow-up scheduled via lead update` : ''),
+        remarkType: updates.followUpDate ? 'followup' : 'remark',
+        nextFollowUpDate: updates.followUpDate || null,
+        nextFollowUpTime: data.followUpTime || '',
+        createFollowUpTask: Boolean(updates.followUpDate),
+        completePreviousPending: Boolean(updates.followUpDate),
+      }).catch(() => {});
+    }
+
     res.json({ success: true, data });
   } catch (error) {
     sendError(res, error);
@@ -347,6 +412,12 @@ exports.assignLead = async (req, res) => {
       { new: true },
     );
     if (!data) return res.status(404).json({ success: false, message: 'Lead not found' });
+    if (typeof FollowUp.updateMany === 'function') {
+      await FollowUp.updateMany(
+        { type: 'lead', relatedId: data._id, status: { $in: ['pending', 'overdue'] } },
+        { $set: { assignedTo: employee?._id || null, updatedAt: new Date() } }
+      ).catch(() => {});
+    }
     res.json({ success: true, data });
   } catch (error) {
     sendError(res, error);
@@ -504,6 +575,12 @@ exports.bulkAssignLeads = async (req, res) => {
       { _id: { $in: leadIds }, isDeleted: { $ne: true } },
       { assignedTo: assignedEmployeeId, updatedAt: new Date() }
     );
+    if (typeof FollowUp.updateMany === 'function') {
+      await FollowUp.updateMany(
+        { type: 'lead', relatedId: { $in: leadIds }, status: { $in: ['pending', 'overdue'] } },
+        { $set: { assignedTo: assignedEmployeeId, updatedAt: new Date() } }
+      ).catch(() => {});
+    }
 
     // Send in-app notification to employee's user if assigned
     if (employee?.user) {
@@ -564,17 +641,6 @@ exports.bulkDeleteLeads = async (req, res) => {
       { isDeleted: true, updatedAt: new Date() }
     );
 
-    await logActivity(
-      req.user._id,
-      'delete',
-      'sales',
-      'LeadBulk',
-      null,
-      { count: result.modifiedCount, leadIds },
-      req.ip
-    );
-
-    const logActivity = require('../../utils/activityLogger');
     await logActivity(
       req.user._id,
       'delete',
