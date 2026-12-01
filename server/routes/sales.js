@@ -221,7 +221,8 @@ router.route('/proposals')
 
 router.route('/proposals/:id')
   .get(checkModuleAccess('sales'), getProposal)
-  .put(checkModuleAccess('sales'), updateProposal);
+  .put(checkModuleAccess('sales'), updateProposal)
+  .delete(checkModuleAccess('sales'), deleteProposal);
 
 router.post('/proposals/:id/generate-pdf', checkModuleAccess('sales'), downloadProposal);
 router.post('/proposals/:id/email', checkModuleAccess('sales'), emailProposal);

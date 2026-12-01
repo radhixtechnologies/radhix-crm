@@ -725,6 +725,30 @@ exports.convertToInvoice = async (req, res) => {
   }
 };
 
+// @desc    Delete proposal
+// @route   DELETE /api/sales/proposals/:id
+// @access  Private
+exports.deleteProposal = async (req, res) => {
+  try {
+    const proposal = await Proposal.findByIdAndDelete(req.params.id);
+    if (!proposal) {
+      return res.status(404).json({
+        success: false,
+        message: 'Proposal not found',
+      });
+    }
+    res.status(200).json({
+      success: true,
+      message: 'Proposal deleted successfully',
+    });
+  } catch (error) {
+    res.status(500).json({
+      success: false,
+      message: error.message,
+    });
+  }
+};
+
 
 
 

@@ -3,6 +3,9 @@ import { useNavigate } from 'react-router-dom';
 import { FiPlus, FiSearch, FiFilter, FiX, FiChevronDown, FiChevronUp, FiRefreshCw, FiDollarSign, FiCheckCircle, FiClock, FiFileText } from 'react-icons/fi';
 import { financeService } from '../../services/financeService';
 import ExpenseTable from '../../components/Finance/ExpenseTable';
+import BulkActionBar from '../../components/common/BulkActionBar';
+import useBulkSelect from '../../hooks/useBulkSelect';
+import { runBulkSettled } from '../../utils/bulkActions';
 import Loader from '../../components/common/Loader';
 import '../../styles/finance/invoice-form-modern.css';
 import '../../styles/finance/expenses-modern.css';
@@ -49,6 +52,16 @@ const ExpenseList = () => {
   }, [searchQuery]);
 
   const [pagination, setPagination] = useState({ page: 1, limit: 10, total: 0, pages: 0 });
+  const [bulkProcessing, setBulkProcessing] = useState(false);
+  const {
+    selectedIds,
+    setSelectedIds,
+    allVisibleSelected,
+    someVisibleSelected,
+    handleSelectAll,
+    toggleSelect,
+    clearSelection,
+  } = useBulkSelect(expenses);
 
   const fetchExpenses = useCallback(async (isInitialLoad = false) => {
     try {
@@ -104,13 +117,31 @@ const ExpenseList = () => {
   };
 
   const handleDelete = async (id) => {
-    if (window.confirm('Are you sure you want to delete this expense?')) {
-      try {
-        await financeService.deleteExpense(id);
-        fetchExpenses();
-      } catch {
-        alert('Failed to delete expense');
+    try {
+      await financeService.deleteExpense(id);
+      setSelectedIds((prev) => prev.filter((item) => item !== id));
+      fetchExpenses(false);
+    } catch (error) {
+      alert(error?.response?.data?.message || 'Failed to delete expense');
+    }
+  };
+
+  const handleBulkDelete = async () => {
+    if (selectedIds.length === 0) return;
+    if (!window.confirm(`Are you sure you want to delete ${selectedIds.length} selected expense(s)?`)) return;
+    try {
+      setBulkProcessing(true);
+      const { succeededIds, failedIds, firstErrorMessage } = await runBulkSettled(
+        selectedIds,
+        (id) => financeService.deleteExpense(id)
+      );
+      setSelectedIds(failedIds);
+      if (succeededIds.length > 0) fetchExpenses(false);
+      if (failedIds.length > 0) {
+        alert(firstErrorMessage || `Failed to delete ${failedIds.length} expense(s)`);
       }
+    } finally {
+      setBulkProcessing(false);
     }
   };
 
@@ -405,6 +436,20 @@ const ExpenseList = () => {
       </div>
 
       {/* Content */}
+      <BulkActionBar
+        selectedCount={selectedIds.length}
+        label="Manage selected expense records"
+        onClear={clearSelection}
+      >
+        <button
+          className="btn btn-sm"
+          onClick={handleBulkDelete}
+          disabled={bulkProcessing}
+          style={{ background: '#ef4444', color: 'white', border: 'none', fontWeight: 600, fontSize: '13px' }}
+        >
+          {bulkProcessing ? 'Deleting...' : `Delete (${selectedIds.length})`}
+        </button>
+      </BulkActionBar>
       {initialLoading ? <Loader /> : (
         <div className="table-container-responsive">
           <ExpenseTable
@@ -413,6 +458,11 @@ const ExpenseList = () => {
             pagination={pagination}
             onPageChange={(p) => setPagination({ ...pagination, page: p })}
             loading={loading}
+            selectedIds={selectedIds}
+            allVisibleSelected={allVisibleSelected}
+            someVisibleSelected={someVisibleSelected}
+            onSelectAll={handleSelectAll}
+            onToggleSelect={toggleSelect}
           />
         </div>
       )}

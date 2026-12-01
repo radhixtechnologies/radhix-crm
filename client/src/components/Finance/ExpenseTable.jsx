@@ -2,12 +2,24 @@ import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { FiEdit, FiTrash2, FiEye, FiFile, FiDownload } from 'react-icons/fi';
 import { formatCurrency, formatDate } from '../../utils/format';
+import { SelectAllCheckbox, RowCheckbox } from '../common/SelectionCheckbox';
 import Modal from '../common/Modal';
 import '../../styles/finance/expenses.css';
 
-const ExpenseTable = ({ expenses, onDelete, onPageChange, pagination }) => {
+const ExpenseTable = ({
+  expenses,
+  onDelete,
+  onPageChange,
+  pagination,
+  selectedIds = [],
+  allVisibleSelected = false,
+  someVisibleSelected = false,
+  onSelectAll,
+  onToggleSelect,
+}) => {
   const navigate = useNavigate();
   const [deleteModal, setDeleteModal] = useState({ open: false, expense: null });
+  const hasSelection = typeof onToggleSelect === 'function';
 
   const handleDelete = (expense) => {
     setDeleteModal({ open: true, expense });
@@ -57,6 +69,15 @@ const ExpenseTable = ({ expenses, onDelete, onPageChange, pagination }) => {
       <table className="table">
         <thead>
           <tr>
+            {hasSelection && (
+              <th style={{ width: '40px', textAlign: 'center' }}>
+                <SelectAllCheckbox
+                  checked={allVisibleSelected}
+                  indeterminate={someVisibleSelected}
+                  onChange={onSelectAll}
+                />
+              </th>
+            )}
             <th>Title</th>
             <th>Category</th>
             <th>Vendor</th>
@@ -72,7 +93,20 @@ const ExpenseTable = ({ expenses, onDelete, onPageChange, pagination }) => {
         <tbody>
           {expenses.length > 0 ? (
             expenses.map((expense) => (
-              <tr key={expense._id}>
+              <tr
+                key={expense._id}
+                style={{
+                  backgroundColor: hasSelection && selectedIds.includes(expense._id) ? '#eff6ff' : undefined,
+                }}
+              >
+                {hasSelection && (
+                  <td style={{ width: '40px', textAlign: 'center' }} onClick={(e) => e.stopPropagation()}>
+                    <RowCheckbox
+                      checked={selectedIds.includes(expense._id)}
+                      onChange={(e) => onToggleSelect(expense._id, e)}
+                    />
+                  </td>
+                )}
                 <td>
                   <div className="expense-title-cell">
                     <span className="expense-title">{expense.title}</span>
@@ -145,7 +179,7 @@ const ExpenseTable = ({ expenses, onDelete, onPageChange, pagination }) => {
             ))
           ) : (
             <tr>
-              <td colSpan="10" className="text-center empty-state">
+              <td colSpan={hasSelection ? 11 : 10} className="text-center empty-state">
                 No expenses found
               </td>
             </tr>

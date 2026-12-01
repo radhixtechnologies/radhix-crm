@@ -1,11 +1,23 @@
 import { useNavigate } from 'react-router-dom';
-import { FiEye, FiEdit, FiMail, FiDollarSign, FiCalendar, FiFileText } from 'react-icons/fi';
+import { FiEye, FiEdit, FiMail, FiDollarSign, FiCalendar, FiFileText, FiTrash2 } from 'react-icons/fi';
 import { salesService } from '../../services/salesService';
 import { formatCurrency, formatDate } from '../../utils/format';
+import { SelectAllCheckbox, RowCheckbox } from '../common/SelectionCheckbox';
 import '../../styles/sales/sales-tables.css';
 
-const ProposalTable = ({ proposals, pagination, onPageChange }) => {
+const ProposalTable = ({
+  proposals,
+  pagination,
+  onPageChange,
+  onDelete,
+  selectedIds = [],
+  allVisibleSelected = false,
+  someVisibleSelected = false,
+  onSelectAll,
+  onToggleSelect,
+}) => {
   const navigate = useNavigate();
+  const hasSelection = typeof onToggleSelect === 'function';
 
   const handleEmailProposal = async (id) => {
     try {
@@ -46,6 +58,15 @@ const ProposalTable = ({ proposals, pagination, onPageChange }) => {
       <table className="table">
         <thead>
           <tr>
+            {hasSelection && (
+              <th style={{ width: '40px', textAlign: 'center' }}>
+                <SelectAllCheckbox
+                  checked={allVisibleSelected}
+                  indeterminate={someVisibleSelected}
+                  onChange={onSelectAll}
+                />
+              </th>
+            )}
             <th>Proposal #</th>
             <th>Client</th>
             <th>Title</th>
@@ -59,7 +80,20 @@ const ProposalTable = ({ proposals, pagination, onPageChange }) => {
         <tbody>
           {proposals.length > 0 ? (
             proposals.map((proposal) => (
-              <tr key={proposal._id}>
+              <tr
+                key={proposal._id}
+                style={{
+                  backgroundColor: hasSelection && selectedIds.includes(proposal._id) ? '#eff6ff' : undefined,
+                }}
+              >
+                {hasSelection && (
+                  <td style={{ width: '40px', textAlign: 'center' }} onClick={(e) => e.stopPropagation()}>
+                    <RowCheckbox
+                      checked={selectedIds.includes(proposal._id)}
+                      onChange={(e) => onToggleSelect(proposal._id, e)}
+                    />
+                  </td>
+                )}
                 <td>
                   <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
                     <FiFileText size={14} style={{ color: 'var(--text-muted)' }} />
@@ -144,13 +178,23 @@ const ProposalTable = ({ proposals, pagination, onPageChange }) => {
                         <FiDollarSign />
                       </button>
                     )}
+                    {typeof onDelete === 'function' && (
+                      <button
+                        className="btn btn-sm"
+                        style={{ background: '#fee2e2', color: '#ef4444', border: '1px solid #fecaca' }}
+                        onClick={() => onDelete(proposal._id)}
+                        title="Delete"
+                      >
+                        <FiTrash2 />
+                      </button>
+                    )}
                   </div>
                 </td>
               </tr>
             ))
           ) : (
             <tr>
-              <td colSpan="8" style={{ textAlign: 'center', padding: '40px', color: 'var(--text-muted)' }}>
+              <td colSpan={hasSelection ? 9 : 8} style={{ textAlign: 'center', padding: '40px', color: 'var(--text-muted)' }}>
                 No proposals found
               </td>
             </tr>

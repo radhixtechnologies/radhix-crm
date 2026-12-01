@@ -15,6 +15,10 @@ import {
 } from 'react-icons/fi';
 import { instituteService } from '../../services/instituteService';
 import Modal from '../../components/common/Modal';
+import BulkActionBar from '../../components/common/BulkActionBar';
+import { SelectAllCheckbox, RowCheckbox } from '../../components/common/SelectionCheckbox';
+import useBulkSelect from '../../hooks/useBulkSelect';
+import { runBulkSettled } from '../../utils/bulkActions';
 import Loader from '../../components/common/Loader';
 import './InstituteCommon.css';
 
@@ -45,6 +49,17 @@ const InstituteFollowups = () => {
     typeOfFollowUp: 'call',
   });
   const [savingReschedule, setSavingReschedule] = useState(false);
+  const [bulkProcessing, setBulkProcessing] = useState(false);
+
+  const {
+    selectedIds,
+    setSelectedIds,
+    allVisibleSelected,
+    someVisibleSelected,
+    handleSelectAll,
+    toggleSelect,
+    clearSelection,
+  } = useBulkSelect(followups);
 
   const fetchFollowups = useCallback(async () => {
     setLoading(true);
@@ -122,11 +137,55 @@ const InstituteFollowups = () => {
     if (!window.confirm('Delete this follow-up reminder?')) return;
     try {
       await instituteService.deleteFollowUp(item._id);
+      setSelectedIds((prev) => prev.filter((id) => id !== item._id));
       showNotification('Follow-up deleted.');
       fetchFollowups();
     } catch (err) {
       console.error('Error deleting follow-up:', err);
       setError(err.response?.data?.message || 'Could not delete follow-up.');
+    }
+  };
+
+  const handleBulkComplete = async () => {
+    if (selectedIds.length === 0) return;
+    try {
+      setBulkProcessing(true);
+      const { succeededIds, failedIds, firstErrorMessage } = await runBulkSettled(
+        selectedIds,
+        (id) => instituteService.updateFollowUp(id, { status: 'completed', outcome: 'Completed follow-up' })
+      );
+      setSelectedIds(failedIds);
+      if (succeededIds.length > 0) {
+        showNotification(`${succeededIds.length} follow-up(s) marked completed!`);
+        fetchFollowups();
+      }
+      if (failedIds.length > 0) {
+        setError(firstErrorMessage || `Could not complete ${failedIds.length} follow-up(s).`);
+      }
+    } finally {
+      setBulkProcessing(false);
+    }
+  };
+
+  const handleBulkDelete = async () => {
+    if (selectedIds.length === 0) return;
+    if (!window.confirm(`Delete ${selectedIds.length} selected follow-up reminder(s)?`)) return;
+    try {
+      setBulkProcessing(true);
+      const { succeededIds, failedIds, firstErrorMessage } = await runBulkSettled(
+        selectedIds,
+        (id) => instituteService.deleteFollowUp(id)
+      );
+      setSelectedIds(failedIds);
+      if (succeededIds.length > 0) {
+        showNotification(`${succeededIds.length} follow-up(s) deleted.`);
+        fetchFollowups();
+      }
+      if (failedIds.length > 0) {
+        setError(firstErrorMessage || `Could not delete ${failedIds.length} follow-up(s).`);
+      }
+    } finally {
+      setBulkProcessing(false);
     }
   };
 
@@ -254,9 +313,40 @@ const InstituteFollowups = () => {
           </div>
         ) : (
           <div className="institute-table-scroll">
+            <BulkActionBar
+              selectedCount={selectedIds.length}
+              label="Manage selected follow-up reminders"
+              onClear={clearSelection}
+            >
+              <button
+                type="button"
+                className="btn btn-sm"
+                onClick={handleBulkComplete}
+                disabled={bulkProcessing}
+                style={{ background: '#10b981', color: 'white', border: 'none', fontWeight: 600, fontSize: '13px' }}
+              >
+                Mark Completed ({selectedIds.length})
+              </button>
+              <button
+                type="button"
+                className="btn btn-sm"
+                onClick={handleBulkDelete}
+                disabled={bulkProcessing}
+                style={{ background: '#ef4444', color: 'white', border: 'none', fontWeight: 600, fontSize: '13px' }}
+              >
+                Delete ({selectedIds.length})
+              </button>
+            </BulkActionBar>
             <table className="institute-table">
               <thead>
                 <tr>
+                  <th style={{ width: '40px', textAlign: 'center' }}>
+                    <SelectAllCheckbox
+                      checked={allVisibleSelected}
+                      indeterminate={someVisibleSelected}
+                      onChange={handleSelectAll}
+                    />
+                  </th>
                   <th>Prospective Student</th>
                   <th>Course / Inquiry</th>
                   <th>Scheduled Date & Time</th>
@@ -273,9 +363,21 @@ const InstituteFollowups = () => {
                     <tr
                       key={item._id}
                       style={{
-                        background: item.isOverdue ? '#fffbfb' : item.isDueToday ? '#fffdf7' : '',
+                        background: selectedIds.includes(item._id)
+                          ? '#eff6ff'
+                          : item.isOverdue
+                          ? '#fffbfb'
+                          : item.isDueToday
+                          ? '#fffdf7'
+                          : '',
                       }}
                     >
+                      <td style={{ width: '40px', textAlign: 'center' }} onClick={(e) => e.stopPropagation()}>
+                        <RowCheckbox
+                          checked={selectedIds.includes(item._id)}
+                          onChange={(e) => toggleSelect(item._id, e)}
+                        />
+                      </td>
                       <td>
                         <strong>{inquiry?.name || item.title}</strong>
                         {inquiry?.phone && (

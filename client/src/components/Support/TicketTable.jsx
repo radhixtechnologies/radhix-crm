@@ -1,10 +1,20 @@
 import { useNavigate } from 'react-router-dom';
-import { FiMessageSquare, FiClock, FiEye, FiCheckCircle, FiAlertCircle } from 'react-icons/fi';
+import { FiMessageSquare, FiClock, FiEye, FiCheckCircle, FiAlertCircle, FiTrash2 } from 'react-icons/fi';
 import { formatDate } from '../../utils/format';
+import { SelectAllCheckbox, RowCheckbox } from '../common/SelectionCheckbox';
 import '../../styles/employee/employees.css';
 
-const TicketTable = ({ tickets }) => {
+const TicketTable = ({
+    tickets,
+    onDelete,
+    selectedIds = [],
+    allVisibleSelected = false,
+    someVisibleSelected = false,
+    onSelectAll,
+    onToggleSelect,
+}) => {
     const navigate = useNavigate();
+    const hasSelection = typeof onToggleSelect === 'function';
 
     const getPriorityColor = (priority) => {
         switch (priority) {
@@ -33,6 +43,15 @@ const TicketTable = ({ tickets }) => {
             <table className="table">
                 <thead>
                     <tr>
+                        {hasSelection && (
+                            <th style={{ width: '40px', textAlign: 'center' }}>
+                                <SelectAllCheckbox
+                                    checked={allVisibleSelected}
+                                    indeterminate={someVisibleSelected}
+                                    onChange={onSelectAll}
+                                />
+                            </th>
+                        )}
                         <th>Subject</th>
                         <th>Ticket ID</th>
                         <th>Customer</th>
@@ -45,7 +64,20 @@ const TicketTable = ({ tickets }) => {
                 <tbody>
                     {tickets.length > 0 ? (
                         tickets.map(ticket => (
-                            <tr key={ticket._id}>
+                            <tr
+                                key={ticket._id}
+                                style={{
+                                    backgroundColor: hasSelection && selectedIds.includes(ticket._id) ? '#eff6ff' : undefined,
+                                }}
+                            >
+                                {hasSelection && (
+                                    <td style={{ width: '40px', textAlign: 'center' }} onClick={(e) => e.stopPropagation()}>
+                                        <RowCheckbox
+                                            checked={selectedIds.includes(ticket._id)}
+                                            onChange={(e) => onToggleSelect(ticket._id, e)}
+                                        />
+                                    </td>
+                                )}
                                 <td>
                                     <div style={{ fontWeight: 500, color: 'var(--text-main)' }}>
                                         {ticket.subject}
@@ -90,19 +122,31 @@ const TicketTable = ({ tickets }) => {
                                     </div>
                                 </td>
                                 <td>
-                                    <button
-                                        className="btn btn-sm btn-secondary"
-                                        onClick={() => navigate(`/support/tickets/${ticket._id}`)}
-                                        title="View Details"
-                                    >
-                                        <FiEye /> View
-                                    </button>
+                                    <div style={{ display: 'flex', gap: '8px' }}>
+                                        <button
+                                            className="btn btn-sm btn-secondary"
+                                            onClick={() => navigate(`/support/tickets/${ticket._id}`)}
+                                            title="View Details"
+                                        >
+                                            <FiEye /> View
+                                        </button>
+                                        {typeof onDelete === 'function' && (
+                                            <button
+                                                className="btn btn-sm"
+                                                style={{ background: '#fee2e2', color: '#ef4444', border: '1px solid #fecaca' }}
+                                                onClick={() => onDelete(ticket._id)}
+                                                title="Delete Ticket"
+                                            >
+                                                <FiTrash2 />
+                                            </button>
+                                        )}
+                                    </div>
                                 </td>
                             </tr>
                         ))
                     ) : (
                         <tr>
-                            <td colSpan="7" style={{ textAlign: 'center', padding: '40px', color: 'var(--text-muted)' }}>
+                            <td colSpan={hasSelection ? 8 : 7} style={{ textAlign: 'center', padding: '40px', color: 'var(--text-muted)' }}>
                                 No tickets found
                             </td>
                         </tr>

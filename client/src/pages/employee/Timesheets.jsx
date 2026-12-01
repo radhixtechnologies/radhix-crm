@@ -3,6 +3,10 @@ import { useAuth } from '../../context/AuthContext';
 import { employeeService } from '../../services/employeeService';
 import { FiPlus, FiEdit, FiTrash2, FiCalendar, FiSearch, FiFilter, FiChevronDown, FiChevronUp, FiX, FiDownload, FiClock, FiCheckCircle } from 'react-icons/fi';
 import Modal from '../../components/common/Modal';
+import BulkActionBar from '../../components/common/BulkActionBar';
+import { SelectAllCheckbox, RowCheckbox } from '../../components/common/SelectionCheckbox';
+import useBulkSelect from '../../hooks/useBulkSelect';
+import { runBulkSettled } from '../../utils/bulkActions';
 import Loader from '../../components/common/Loader';
 import { formatDate } from '../../utils/format';
 import dayjs from 'dayjs';
@@ -16,6 +20,17 @@ const Timesheets = ({ hrmMode = false }) => {
   const [showModal, setShowModal] = useState(false);
   const [selectedTimesheet, setSelectedTimesheet] = useState(null);
   const [employees, setEmployees] = useState([]);
+  const [bulkProcessing, setBulkProcessing] = useState(false);
+
+  const {
+    selectedIds,
+    setSelectedIds,
+    allVisibleSelected,
+    someVisibleSelected,
+    handleSelectAll,
+    toggleSelect,
+    clearSelection,
+  } = useBulkSelect(timesheets);
 
   // Determine if we are in "My" view
   // hrmMode forces "All" view for admins. 
@@ -182,10 +197,30 @@ const Timesheets = ({ hrmMode = false }) => {
 
     try {
       await employeeService.deleteTimesheet(id);
+      setSelectedIds(prev => prev.filter(item => item !== id));
       alert('Timesheet deleted successfully!');
       fetchTimesheets();
     } catch (error) {
       alert(error.response?.data?.message || 'Error deleting timesheet');
+    }
+  };
+
+  const handleBulkDelete = async () => {
+    if (selectedIds.length === 0) return;
+    if (!window.confirm(`Are you sure you want to delete ${selectedIds.length} selected timesheet(s)?`)) return;
+    try {
+      setBulkProcessing(true);
+      const { succeededIds, failedIds, firstErrorMessage } = await runBulkSettled(
+        selectedIds,
+        (id) => employeeService.deleteTimesheet(id)
+      );
+      setSelectedIds(failedIds);
+      if (succeededIds.length > 0) fetchTimesheets();
+      if (failedIds.length > 0) {
+        alert(firstErrorMessage || `Failed to delete ${failedIds.length} timesheet(s)`);
+      }
+    } finally {
+      setBulkProcessing(false);
     }
   };
 
@@ -648,11 +683,32 @@ const Timesheets = ({ hrmMode = false }) => {
 
       {/* Content */}
       <div className="timesheets-content-wrapper">
+        <BulkActionBar
+          selectedCount={selectedIds.length}
+          label="Manage selected timesheets"
+          onClear={clearSelection}
+        >
+          <button
+            className="btn btn-sm"
+            onClick={handleBulkDelete}
+            disabled={bulkProcessing}
+            style={{ background: '#ef4444', color: 'white', border: 'none', fontWeight: 600, fontSize: '13px' }}
+          >
+            {bulkProcessing ? 'Deleting...' : `Delete (${selectedIds.length})`}
+          </button>
+        </BulkActionBar>
         {initialLoading ? <Loader /> : (
           <div className="table-container-responsive">
             <table className="table">
               <thead>
                 <tr>
+                  <th style={{ width: '40px', textAlign: 'center' }}>
+                    <SelectAllCheckbox
+                      checked={allVisibleSelected}
+                      indeterminate={someVisibleSelected}
+                      onChange={handleSelectAll}
+                    />
+                  </th>
                   <th>Date</th>
                   {(isAdmin || isSuperAdmin) && <th>{isAdmin ? 'Employee' : 'Admin (Employee ID)'}</th>}
                   {(isAdmin || isSuperAdmin) && <th>Created By</th>}
@@ -664,14 +720,25 @@ const Timesheets = ({ hrmMode = false }) => {
               <tbody>
                 {loading && (
                   <tr>
-                    <td colSpan={(isAdmin || isSuperAdmin) ? 6 : 4} style={{ textAlign: 'center', padding: '40px' }}>
+                    <td colSpan={(isAdmin || isSuperAdmin) ? 7 : 5} style={{ textAlign: 'center', padding: '40px' }}>
                       <Loader />
                     </td>
                   </tr>
                 )}
                 {!loading && timesheets.length > 0 ? (
                   timesheets.map((timesheet) => (
-                    <tr key={timesheet._id}>
+                    <tr
+                      key={timesheet._id}
+                      style={{
+                        backgroundColor: selectedIds.includes(timesheet._id) ? '#eff6ff' : undefined,
+                      }}
+                    >
+                      <td style={{ width: '40px', textAlign: 'center' }} onClick={(e) => e.stopPropagation()}>
+                        <RowCheckbox
+                          checked={selectedIds.includes(timesheet._id)}
+                          onChange={(e) => toggleSelect(timesheet._id, e)}
+                        />
+                      </td>
                       <td>{formatDate(timesheet.date)}</td>
                       {(isAdmin || isSuperAdmin) && (
                         <td>
@@ -724,7 +791,7 @@ const Timesheets = ({ hrmMode = false }) => {
                   ))
                 ) : !loading && (
                   <tr>
-                    <td colSpan={(isAdmin || isSuperAdmin) ? 6 : 4} style={{ textAlign: 'center', padding: '40px', color: 'var(--text-secondary)' }}>
+                    <td colSpan={(isAdmin || isSuperAdmin) ? 7 : 5} style={{ textAlign: 'center', padding: '40px', color: 'var(--text-secondary)' }}>
                       No timesheets found
                     </td>
                   </tr>

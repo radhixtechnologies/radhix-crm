@@ -24,6 +24,10 @@ import {
 import { useRef } from 'react';
 import { employeeService } from '../../services/employeeService';
 import { useAuth } from '../../context/AuthContext';
+import BulkActionBar from '../../components/common/BulkActionBar';
+import { SelectAllCheckbox, RowCheckbox } from '../../components/common/SelectionCheckbox';
+import useBulkSelect from '../../hooks/useBulkSelect';
+import { runBulkSettled } from '../../utils/bulkActions';
 import Loader from '../../components/common/Loader';
 import { formatDate } from '../../utils/format';
 import '../../styles/employee/employees.css';
@@ -64,6 +68,17 @@ const EmployeeDirectory = () => {
   const [viewMode, setViewMode] = useState('table'); // 'table' or 'grid'
   const [pagination, setPagination] = useState({ page: 1, limit: 10, total: 0, pages: 0 });
   const [statusUpdateModal, setStatusUpdateModal] = useState({ show: false, employee: null, newStatus: '' });
+  const [bulkProcessing, setBulkProcessing] = useState(false);
+
+  const {
+    selectedIds,
+    setSelectedIds,
+    allVisibleSelected,
+    someVisibleSelected,
+    handleSelectAll,
+    toggleSelect,
+    clearSelection,
+  } = useBulkSelect(employees);
 
   const [showFilters, setShowFilters] = useState(false);
   const filterRef = useRef(null);
@@ -212,11 +227,31 @@ const EmployeeDirectory = () => {
     if (!window.confirm('Are you sure you want to delete this employee? This action cannot be undone.')) return;
     try {
       await employeeService.deleteEmployee(id);
+      setSelectedIds(prev => prev.filter(item => item !== id));
       fetchEmployees();
       alert('Employee deleted successfully');
     } catch (error) {
       console.error('Error deleting employee:', error);
-      alert('Error deleting employee');
+      alert(error?.response?.data?.message || 'Error deleting employee');
+    }
+  };
+
+  const handleBulkDelete = async () => {
+    if (selectedIds.length === 0) return;
+    if (!window.confirm(`Are you sure you want to delete ${selectedIds.length} selected employee(s)? This action cannot be undone.`)) return;
+    try {
+      setBulkProcessing(true);
+      const { succeededIds, failedIds, firstErrorMessage } = await runBulkSettled(
+        selectedIds,
+        (id) => employeeService.deleteEmployee(id)
+      );
+      setSelectedIds(failedIds);
+      if (succeededIds.length > 0) fetchEmployees(false);
+      if (failedIds.length > 0) {
+        alert(firstErrorMessage || `Failed to delete ${failedIds.length} employee(s)`);
+      }
+    } finally {
+      setBulkProcessing(false);
     }
   };
 
@@ -749,6 +784,23 @@ const EmployeeDirectory = () => {
 
       {/* Content */}
       <div>
+        {(isAdmin || isSuperAdmin) && (
+          <BulkActionBar
+            selectedCount={selectedIds.length}
+            label="Manage selected employees"
+            onClear={clearSelection}
+          >
+            <button
+              className="btn btn-sm"
+              onClick={handleBulkDelete}
+              disabled={bulkProcessing}
+              style={{ background: '#ef4444', color: 'white', border: 'none', fontWeight: 600, fontSize: '13px' }}
+            >
+              {bulkProcessing ? 'Deleting...' : `Delete (${selectedIds.length})`}
+            </button>
+          </BulkActionBar>
+        )}
+
         {loading && <div style={{ padding: '20px', textAlign: 'center' }}><Loader /></div>}
 
         {employees.length === 0 ? (
@@ -762,6 +814,15 @@ const EmployeeDirectory = () => {
             <table className="table">
               <thead>
                 <tr>
+                  {(isAdmin || isSuperAdmin) && (
+                    <th style={{ width: '40px', textAlign: 'center' }}>
+                      <SelectAllCheckbox
+                        checked={allVisibleSelected}
+                        indeterminate={someVisibleSelected}
+                        onChange={handleSelectAll}
+                      />
+                    </th>
+                  )}
                   <th>Employee</th>
                   <th>Employee ID</th>
                   <th>Department</th>
@@ -774,7 +835,20 @@ const EmployeeDirectory = () => {
               </thead>
               <tbody>
                 {employees.map(employee => (
-                  <tr key={employee._id}>
+                  <tr
+                    key={employee._id}
+                    style={{
+                      backgroundColor: (isAdmin || isSuperAdmin) && selectedIds.includes(employee._id) ? '#eff6ff' : undefined,
+                    }}
+                  >
+                    {(isAdmin || isSuperAdmin) && (
+                      <td style={{ width: '40px', textAlign: 'center' }} onClick={(e) => e.stopPropagation()}>
+                        <RowCheckbox
+                          checked={selectedIds.includes(employee._id)}
+                          onChange={(e) => toggleSelect(employee._id, e)}
+                        />
+                      </td>
+                    )}
                     <td>
                       <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
                         <div className="employee-avatar-table">

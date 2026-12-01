@@ -4,6 +4,9 @@ import { FiPlus, FiSearch, FiFilter, FiChevronUp, FiChevronDown, FiFileText, FiC
 import { salesService, normalizeSalesListResponse } from '../../services/salesService';
 import ProposalTable from '../../components/Sales/ProposalTable';
 import QuotationTable from '../../components/Sales/QuotationTable';
+import BulkActionBar from '../../components/common/BulkActionBar';
+import useBulkSelect from '../../hooks/useBulkSelect';
+import { runBulkSettled } from '../../utils/bulkActions';
 import Loader from '../../components/common/Loader';
 import '../../styles/employee/timesheets.css';
 
@@ -25,6 +28,17 @@ const SalesDocuments = () => {
     const [filterInputs, setFilterInputs] = useState({ status: '' });
     const [activeFilters, setActiveFilters] = useState({ status: '' });
     const [pagination, setPagination] = useState({ page: 1, limit: 10, total: 0, pages: 0 });
+    const [bulkProcessing, setBulkProcessing] = useState(false);
+
+    const {
+        selectedIds,
+        setSelectedIds,
+        allVisibleSelected,
+        someVisibleSelected,
+        handleSelectAll,
+        toggleSelect,
+        clearSelection,
+    } = useBulkSelect(documents);
 
     // Debounce Search
     useEffect(() => {
@@ -85,6 +99,7 @@ const SalesDocuments = () => {
     // Initial Load & Tab Change
     useEffect(() => {
         // Reset pagination and filters on tab change
+        clearSelection();
         setPagination(prev => ({ ...prev, page: 1 }));
         setSearchQuery('');
         setDebouncedSearch('');
@@ -106,6 +121,39 @@ const SalesDocuments = () => {
         let count = 0;
         if (filterInputs.status) count++;
         return count;
+    };
+
+    const deleteSingleDoc = async (id) => {
+        const label = activeTab === 'proposals' ? 'proposal' : 'quotation';
+        if (!window.confirm(`Are you sure you want to delete this ${label}?`)) return;
+        try {
+            if (activeTab === 'proposals') await salesService.deleteProposal(id);
+            else await salesService.deleteQuotation(id);
+            setSelectedIds(prev => prev.filter(item => item !== id));
+            fetchDocuments(false);
+        } catch (err) {
+            alert(err?.response?.data?.message || `Failed to delete ${label}`);
+        }
+    };
+
+    const handleBulkDelete = async () => {
+        if (selectedIds.length === 0) return;
+        const label = activeTab === 'proposals' ? 'proposal(s)' : 'quotation(s)';
+        if (!window.confirm(`Are you sure you want to delete ${selectedIds.length} selected ${label}?`)) return;
+        try {
+            setBulkProcessing(true);
+            const { succeededIds, failedIds, firstErrorMessage } = await runBulkSettled(
+                selectedIds,
+                (id) => activeTab === 'proposals' ? salesService.deleteProposal(id) : salesService.deleteQuotation(id)
+            );
+            setSelectedIds(failedIds);
+            if (succeededIds.length > 0) fetchDocuments(false);
+            if (failedIds.length > 0) {
+                alert(firstErrorMessage || `Failed to delete ${failedIds.length} ${label}`);
+            }
+        } finally {
+            setBulkProcessing(false);
+        }
     };
 
     return (
@@ -327,6 +375,20 @@ const SalesDocuments = () => {
                         </button>
                     </div>
                 </div>
+                <BulkActionBar
+                    selectedCount={selectedIds.length}
+                    label={`Manage selected ${activeTab}`}
+                    onClear={clearSelection}
+                >
+                    <button
+                        className="btn btn-sm"
+                        onClick={handleBulkDelete}
+                        disabled={bulkProcessing}
+                        style={{ background: '#ef4444', color: 'white', border: 'none', fontWeight: 600, fontSize: '13px' }}
+                    >
+                        {bulkProcessing ? 'Deleting...' : `Delete (${selectedIds.length})`}
+                    </button>
+                </BulkActionBar>
                 {initialLoading ? (
                     <div style={{ padding: '40px', textAlign: 'center' }}><Loader /></div>
                 ) : (
@@ -335,12 +397,24 @@ const SalesDocuments = () => {
                             proposals={documents}
                             pagination={pagination}
                             onPageChange={(p) => setPagination({ ...pagination, page: p })}
+                            onDelete={deleteSingleDoc}
+                            selectedIds={selectedIds}
+                            allVisibleSelected={allVisibleSelected}
+                            someVisibleSelected={someVisibleSelected}
+                            onSelectAll={handleSelectAll}
+                            onToggleSelect={toggleSelect}
                         />
                     ) : (
                         <QuotationTable
                             quotations={documents}
                             pagination={pagination}
                             onPageChange={(p) => setPagination({ ...pagination, page: p })}
+                            onDelete={deleteSingleDoc}
+                            selectedIds={selectedIds}
+                            allVisibleSelected={allVisibleSelected}
+                            someVisibleSelected={someVisibleSelected}
+                            onSelectAll={handleSelectAll}
+                            onToggleSelect={toggleSelect}
                         />
                     )
                 )}

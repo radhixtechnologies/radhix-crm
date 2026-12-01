@@ -13,8 +13,13 @@ import {
     FiCreditCard,
     FiChevronUp,
     FiChevronDown,
-    FiRefreshCw
+    FiRefreshCw,
+    FiTrash2
 } from 'react-icons/fi';
+import BulkActionBar from '../../components/common/BulkActionBar';
+import { SelectAllCheckbox, RowCheckbox } from '../../components/common/SelectionCheckbox';
+import useBulkSelect from '../../hooks/useBulkSelect';
+import { runBulkSettled } from '../../utils/bulkActions';
 import '../../styles/finance/payments-modern.css';
 
 const API_URL = import.meta.env.VITE_API_URL || 'http://localhost:5000/api';
@@ -46,9 +51,20 @@ const Payments = () => {
         pages: 0,
     });
     const [showFilters, setShowFilters] = useState(false);
+    const [bulkProcessing, setBulkProcessing] = useState(false);
     const filterRef = useRef(null);
     const buttonRef = useRef(null);
     const initialFetch = useRef(true);
+
+    const {
+        selectedIds,
+        setSelectedIds,
+        allVisibleSelected,
+        someVisibleSelected,
+        handleSelectAll,
+        toggleSelect,
+        clearSelection,
+    } = useBulkSelect(payments);
 
     // Search Debounce logic
     useEffect(() => {
@@ -132,6 +148,42 @@ const Payments = () => {
 
     const handleRefresh = () => fetchPayments(false);
     const handlePageChange = (newPage) => setPagination(prev => ({ ...prev, page: newPage }));
+
+    const handleDeletePayment = async (id) => {
+        if (!window.confirm('Are you sure you want to delete this payment record?')) return;
+        try {
+            const token = localStorage.getItem('token');
+            await axios.delete(`${API_URL}/finance/payments/${id}`, {
+                headers: { Authorization: `Bearer ${token}` },
+            });
+            setSelectedIds(prev => prev.filter(item => item !== id));
+            fetchPayments(false);
+        } catch (error) {
+            alert(error?.response?.data?.message || 'Failed to delete payment');
+        }
+    };
+
+    const handleBulkDelete = async () => {
+        if (selectedIds.length === 0) return;
+        if (!window.confirm(`Are you sure you want to delete ${selectedIds.length} selected payment(s)?`)) return;
+        try {
+            setBulkProcessing(true);
+            const token = localStorage.getItem('token');
+            const { succeededIds, failedIds, firstErrorMessage } = await runBulkSettled(
+                selectedIds,
+                (id) => axios.delete(`${API_URL}/finance/payments/${id}`, {
+                    headers: { Authorization: `Bearer ${token}` },
+                })
+            );
+            setSelectedIds(failedIds);
+            if (succeededIds.length > 0) fetchPayments(false);
+            if (failedIds.length > 0) {
+                alert(firstErrorMessage || `Failed to delete ${failedIds.length} payment(s)`);
+            }
+        } finally {
+            setBulkProcessing(false);
+        }
+    };
     const clearFilters = () => {
         const reset = { status: '', search: '', startDate: '', endDate: '' };
         setFilterInputs(reset);
@@ -423,10 +475,31 @@ const Payments = () => {
             </div>
 
             {/* Content */}
+            <BulkActionBar
+                selectedCount={selectedIds.length}
+                label="Manage selected payment transactions"
+                onClear={clearSelection}
+            >
+                <button
+                    className="btn btn-sm"
+                    onClick={handleBulkDelete}
+                    disabled={bulkProcessing}
+                    style={{ background: '#ef4444', color: 'white', border: 'none', fontWeight: 600, fontSize: '13px' }}
+                >
+                    {bulkProcessing ? 'Deleting...' : `Delete (${selectedIds.length})`}
+                </button>
+            </BulkActionBar>
             <div className="table-container-responsive">
                 <table className="table">
                     <thead>
                         <tr>
+                            <th style={{ width: '40px', textAlign: 'center' }}>
+                                <SelectAllCheckbox
+                                    checked={allVisibleSelected}
+                                    indeterminate={someVisibleSelected}
+                                    onChange={handleSelectAll}
+                                />
+                            </th>
                             <th>Payment #</th>
                             <th>Invoice / Account</th>
                             <th>Amount</th>
@@ -438,19 +511,30 @@ const Payments = () => {
                     <tbody>
                         {loading && payments.length === 0 ? (
                             <tr>
-                                <td colSpan="6" className="no-data">
+                                <td colSpan="7" className="no-data">
                                     <div className="loader-spinner"></div>
                                 </td>
                             </tr>
                         ) : payments.length === 0 ? (
                             <tr>
-                                <td colSpan="6" className="no-data">
+                                <td colSpan="7" className="no-data">
                                     {activeFilters.search ? 'No transactions found matching your search' : 'No transactions recorded'}
                                 </td>
                             </tr>
                         ) : (
                             payments.map(payment => (
-                                <tr key={payment._id}>
+                                <tr
+                                    key={payment._id}
+                                    style={{
+                                        backgroundColor: selectedIds.includes(payment._id) ? '#eff6ff' : undefined,
+                                    }}
+                                >
+                                    <td style={{ width: '40px', textAlign: 'center' }} onClick={(e) => e.stopPropagation()}>
+                                        <RowCheckbox
+                                            checked={selectedIds.includes(payment._id)}
+                                            onChange={(e) => toggleSelect(payment._id, e)}
+                                        />
+                                    </td>
                                     <td className="payment-number" style={{ fontWeight: '600', color: 'var(--primary-color)' }}>
                                         {payment.paymentNumber || `PAY-${payment._id.slice(-8).toUpperCase()}`}
                                     </td>
@@ -489,13 +573,23 @@ const Payments = () => {
                                         </span>
                                     </td>
                                     <td className="actions">
-                                        <button
-                                            className="btn-icon"
-                                            onClick={() => navigate(`/finance/payments/${payment._id}`)}
-                                            title="View Details"
-                                        >
-                                            <FiEye />
-                                        </button>
+                                        <div style={{ display: 'flex', gap: '8px' }}>
+                                            <button
+                                                className="btn-icon"
+                                                onClick={() => navigate(`/finance/payments/${payment._id}`)}
+                                                title="View Details"
+                                            >
+                                                <FiEye />
+                                            </button>
+                                            <button
+                                                className="btn-icon"
+                                                style={{ color: '#ef4444' }}
+                                                onClick={() => handleDeletePayment(payment._id)}
+                                                title="Delete Payment"
+                                            >
+                                                <FiTrash2 />
+                                            </button>
+                                        </div>
                                     </td>
                                 </tr>
                             ))

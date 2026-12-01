@@ -1,11 +1,23 @@
 import { useNavigate } from 'react-router-dom';
-import { FiEye, FiEdit, FiMail, FiDollarSign, FiCalendar, FiFileText, FiSend } from 'react-icons/fi';
+import { FiEye, FiEdit, FiMail, FiDollarSign, FiCalendar, FiFileText, FiSend, FiTrash2 } from 'react-icons/fi';
 import { salesService } from '../../services/salesService';
 import { formatCurrency, formatDate } from '../../utils/format';
+import { SelectAllCheckbox, RowCheckbox } from '../common/SelectionCheckbox';
 import '../../styles/sales/sales-tables.css';
 
-const QuotationTable = ({ quotations, pagination, onPageChange }) => {
+const QuotationTable = ({
+    quotations,
+    pagination,
+    onPageChange,
+    onDelete,
+    selectedIds = [],
+    allVisibleSelected = false,
+    someVisibleSelected = false,
+    onSelectAll,
+    onToggleSelect,
+}) => {
     const navigate = useNavigate();
+    const hasSelection = typeof onToggleSelect === 'function';
 
     const handleSendQuotation = async (id) => {
         try {
@@ -32,6 +44,15 @@ const QuotationTable = ({ quotations, pagination, onPageChange }) => {
             <table className="table">
                 <thead>
                     <tr>
+                        {hasSelection && (
+                            <th style={{ width: '40px', textAlign: 'center' }}>
+                                <SelectAllCheckbox
+                                    checked={allVisibleSelected}
+                                    indeterminate={someVisibleSelected}
+                                    onChange={onSelectAll}
+                                />
+                            </th>
+                        )}
                         <th>Quotation #</th>
                         <th>Client</th>
                         <th>Title</th>
@@ -45,7 +66,20 @@ const QuotationTable = ({ quotations, pagination, onPageChange }) => {
                 <tbody>
                     {quotations.length > 0 ? (
                         quotations.map((quote) => (
-                            <tr key={quote._id}>
+                            <tr
+                                key={quote._id}
+                                style={{
+                                    backgroundColor: hasSelection && selectedIds.includes(quote._id) ? '#eff6ff' : undefined,
+                                }}
+                            >
+                                {hasSelection && (
+                                    <td style={{ width: '40px', textAlign: 'center' }} onClick={(e) => e.stopPropagation()}>
+                                        <RowCheckbox
+                                            checked={selectedIds.includes(quote._id)}
+                                            onChange={(e) => onToggleSelect(quote._id, e)}
+                                        />
+                                    </td>
+                                )}
                                 <td>
                                     <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
                                         <FiFileText size={14} style={{ color: 'var(--text-muted)' }} />
@@ -122,13 +156,23 @@ const QuotationTable = ({ quotations, pagination, onPageChange }) => {
                                                 <FiSend />
                                             </button>
                                         )}
+                                        {typeof onDelete === 'function' && (
+                                            <button
+                                                className="btn btn-sm"
+                                                style={{ background: '#fee2e2', color: '#ef4444', border: '1px solid #fecaca' }}
+                                                onClick={() => onDelete(quote._id)}
+                                                title="Delete"
+                                            >
+                                                <FiTrash2 />
+                                            </button>
+                                        )}
                                     </div>
                                 </td>
                             </tr>
                         ))
                     ) : (
                         <tr>
-                            <td colSpan="8" style={{ textAlign: 'center', padding: '40px', color: 'var(--text-muted)' }}>
+                            <td colSpan={hasSelection ? 9 : 8} style={{ textAlign: 'center', padding: '40px', color: 'var(--text-muted)' }}>
                                 No quotations found
                             </td>
                         </tr>

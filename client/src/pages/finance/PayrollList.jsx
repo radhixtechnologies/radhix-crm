@@ -2,6 +2,9 @@ import { useState, useEffect, useRef, useCallback } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { FiPlus, FiDownload, FiSearch, FiFilter, FiChevronDown, FiChevronUp, FiRefreshCw, FiUsers, FiDollarSign, FiCheckCircle, FiCreditCard } from 'react-icons/fi';
 import { financeService } from '../../services/financeService';
+import BulkActionBar from '../../components/common/BulkActionBar';
+import { SelectAllCheckbox, RowCheckbox } from '../../components/common/SelectionCheckbox';
+import useBulkSelect from '../../hooks/useBulkSelect';
 import Loader from '../../components/common/Loader';
 import { formatCurrency } from '../../utils/format';
 import '../../styles/finance/invoice-form-modern.css';
@@ -105,6 +108,22 @@ const PayrollList = () => {
     const status = (p.status || '').toLowerCase();
     return empName.includes(q) || status.includes(q);
   });
+
+  const {
+    selectedIds,
+    allVisibleSelected,
+    someVisibleSelected,
+    handleSelectAll,
+    toggleSelect,
+    clearSelection,
+  } = useBulkSelect(filteredPayrolls);
+
+  const handleBulkDownload = async () => {
+    for (const id of selectedIds) {
+      await handleDownload(id);
+    }
+    clearSelection();
+  };
 
   if (loading) return <Loader />;
 
@@ -370,11 +389,33 @@ const PayrollList = () => {
       </div>
 
       {/* Content */}
+      <div style={{ padding: '0 24px' }}>
+        <BulkActionBar
+          selectedCount={selectedIds.length}
+          label="Manage selected payroll records"
+          onClear={clearSelection}
+        >
+          <button
+            className="btn btn-sm"
+            onClick={handleBulkDownload}
+            style={{ background: '#3b82f6', color: 'white', border: 'none', fontWeight: 600, fontSize: '13px' }}
+          >
+            <FiDownload style={{ marginRight: '4px' }} /> Download Payslips ({selectedIds.length})
+          </button>
+        </BulkActionBar>
+      </div>
       {loading ? <Loader /> : (
         <div className="table-container-responsive">
           <table className="table">
             <thead>
               <tr>
+                <th style={{ width: '40px', textAlign: 'center' }}>
+                  <SelectAllCheckbox
+                    checked={allVisibleSelected}
+                    indeterminate={someVisibleSelected}
+                    onChange={handleSelectAll}
+                  />
+                </th>
                 <th>Employee</th>
                 <th>Month/Year</th>
                 <th>Gross Salary</th>
@@ -387,7 +428,18 @@ const PayrollList = () => {
             <tbody>
               {filteredPayrolls.length > 0 ? (
                 filteredPayrolls.map((payroll) => (
-                  <tr key={payroll._id}>
+                  <tr
+                    key={payroll._id}
+                    style={{
+                      backgroundColor: selectedIds.includes(payroll._id) ? '#eff6ff' : undefined,
+                    }}
+                  >
+                    <td style={{ width: '40px', textAlign: 'center' }} onClick={(e) => e.stopPropagation()}>
+                      <RowCheckbox
+                        checked={selectedIds.includes(payroll._id)}
+                        onChange={(e) => toggleSelect(payroll._id, e)}
+                      />
+                    </td>
                     <td>{payroll.employee?.user?.name || payroll.employee?.name || payroll.employee?.fullName || 'N/A'}</td>
                     <td>{String(payroll.month || 1).padStart(2, '0')}/{payroll.year || new Date().getFullYear()}</td>
                     <td>{formatCurrency(payroll.grossSalary ?? payroll.salaryStructure?.grossSalary ?? 0)}</td>
@@ -407,7 +459,7 @@ const PayrollList = () => {
                 ))
               ) : (
                 <tr>
-                  <td colSpan="7" className="text-center empty-state">No payroll records found</td>
+                  <td colSpan="8" className="text-center empty-state">No payroll records found</td>
                 </tr>
               )}
             </tbody>

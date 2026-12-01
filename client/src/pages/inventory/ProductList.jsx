@@ -2,6 +2,10 @@ import { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { FiPlus, FiEdit, FiTrash2, FiSearch, FiPackage, FiTrendingUp, FiTrendingDown, FiAlertTriangle, FiCheckCircle, FiDollarSign } from 'react-icons/fi';
 import api from '../../services/api';
+import BulkActionBar from '../../components/common/BulkActionBar';
+import { SelectAllCheckbox, RowCheckbox } from '../../components/common/SelectionCheckbox';
+import useBulkSelect from '../../hooks/useBulkSelect';
+import { runBulkSettled } from '../../utils/bulkActions';
 import Loader from '../../components/common/Loader';
 import Modal from '../../components/common/Modal';
 import './ProductList.css';
@@ -83,6 +87,34 @@ const ProductList = () => {
         const matchesCategory = !selectedCategory || product.category === selectedCategory;
         return matchesSearch && matchesCategory;
     });
+
+    const [bulkProcessing, setBulkProcessing] = useState(false);
+    const {
+        selectedIds,
+        setSelectedIds,
+        allVisibleSelected,
+        someVisibleSelected,
+        handleSelectAll,
+        toggleSelect,
+        clearSelection,
+    } = useBulkSelect(filteredProducts);
+
+    const handleBulkDelete = async () => {
+        if (selectedIds.length === 0) return;
+        if (!window.confirm(`Are you sure you want to delete ${selectedIds.length} selected product(s)?`)) return;
+        try {
+            setBulkProcessing(true);
+            const { succeededIds, failedIds, firstErrorMessage } = await runBulkSettled(
+                selectedIds,
+                (id) => api.delete(`/inventory/products/${id}`)
+            );
+            setSelectedIds(failedIds);
+            if (succeededIds.length > 0) fetchProducts();
+            if (failedIds.length > 0) alert(firstErrorMessage || `Failed to delete ${failedIds.length} product(s)`);
+        } finally {
+            setBulkProcessing(false);
+        }
+    };
 
     const isLowStock = (product) => product.stockQuantity <= product.minStockLevel;
 
@@ -265,6 +297,21 @@ const ProductList = () => {
                 </select>
             </div>
 
+            <BulkActionBar
+                selectedCount={selectedIds.length}
+                label="Manage selected inventory products"
+                onClear={clearSelection}
+            >
+                <button
+                    className="btn btn-sm"
+                    onClick={handleBulkDelete}
+                    disabled={bulkProcessing}
+                    style={{ background: '#ef4444', color: 'white', border: 'none', fontWeight: 600, fontSize: '13px' }}
+                >
+                    {bulkProcessing ? 'Deleting...' : `Delete (${selectedIds.length})`}
+                </button>
+            </BulkActionBar>
+
             {filteredProducts.length === 0 ? (
                 <div className="empty-state">
                     <FiPackage size={48} />
@@ -279,6 +326,13 @@ const ProductList = () => {
                     <table className="products-table">
                         <thead>
                             <tr>
+                                <th style={{ width: '40px', textAlign: 'center' }}>
+                                    <SelectAllCheckbox
+                                        checked={allVisibleSelected}
+                                        indeterminate={someVisibleSelected}
+                                        onChange={handleSelectAll}
+                                    />
+                                </th>
                                 <th>SKU</th>
                                 <th>Product Name</th>
                                 <th>Category</th>
@@ -290,7 +344,19 @@ const ProductList = () => {
                         </thead>
                         <tbody>
                             {filteredProducts.map(product => (
-                                <tr key={product._id} className={isLowStock(product) ? 'low-stock-row' : ''}>
+                                <tr
+                                    key={product._id}
+                                    className={isLowStock(product) ? 'low-stock-row' : ''}
+                                    style={{
+                                        backgroundColor: selectedIds.includes(product._id) ? '#eff6ff' : undefined,
+                                    }}
+                                >
+                                    <td style={{ width: '40px', textAlign: 'center' }} onClick={(e) => e.stopPropagation()}>
+                                        <RowCheckbox
+                                            checked={selectedIds.includes(product._id)}
+                                            onChange={(e) => toggleSelect(product._id, e)}
+                                        />
+                                    </td>
                                     <td className="sku-cell">{product.sku}</td>
                                     <td className="product-name">
                                         {product.name}

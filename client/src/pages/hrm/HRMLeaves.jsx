@@ -3,6 +3,10 @@ import { useAuth } from '../../context/AuthContext';
 import { employeeService } from '../../services/employeeService';
 import { FiCheck, FiX, FiSearch, FiFileText, FiFilter, FiChevronDown, FiChevronUp, FiDownload, FiUser } from 'react-icons/fi';
 import Modal from '../../components/common/Modal';
+import BulkActionBar from '../../components/common/BulkActionBar';
+import { SelectAllCheckbox, RowCheckbox } from '../../components/common/SelectionCheckbox';
+import useBulkSelect from '../../hooks/useBulkSelect';
+import { runBulkSettled } from '../../utils/bulkActions';
 import Loader from '../../components/common/Loader';
 import { formatDate } from '../../utils/format';
 import dayjs from 'dayjs';
@@ -16,6 +20,17 @@ const HRMLeaves = () => {
     const [showApprovalModal, setShowApprovalModal] = useState(false);
     const [selectedLeave, setSelectedLeave] = useState(null);
     const [approvalComments, setApprovalComments] = useState('');
+    const [bulkProcessing, setBulkProcessing] = useState(false);
+
+    const {
+        selectedIds,
+        setSelectedIds,
+        allVisibleSelected,
+        someVisibleSelected,
+        handleSelectAll,
+        toggleSelect,
+        clearSelection,
+    } = useBulkSelect(leaves);
 
     // Split state for Search (Instant/Debounced) vs Filters (Manual Apply)
     const [searchQuery, setSearchQuery] = useState('');
@@ -125,6 +140,26 @@ const HRMLeaves = () => {
             alert(`Leave ${status} successfully!`);
         } catch (error) {
             alert(error.response?.data?.message || `Error ${status === 'approved' ? 'approving' : 'rejecting'} leave`);
+        }
+    };
+
+    const handleBulkLeaveAction = async (status) => {
+        if (selectedIds.length === 0) return;
+        const verb = status === 'approved' ? 'Approve' : 'Reject';
+        if (!window.confirm(`${verb} ${selectedIds.length} selected leave request(s)?`)) return;
+        try {
+            setBulkProcessing(true);
+            const { succeededIds, failedIds, firstErrorMessage } = await runBulkSettled(
+                selectedIds,
+                (id) => employeeService.updateLeave(id, { status, comments: '' })
+            );
+            setSelectedIds(failedIds);
+            if (succeededIds.length > 0) fetchLeaves(false);
+            if (failedIds.length > 0) {
+                alert(firstErrorMessage || `Failed to ${status} ${failedIds.length} leave request(s)`);
+            }
+        } finally {
+            setBulkProcessing(false);
         }
     };
 
@@ -399,11 +434,40 @@ const HRMLeaves = () => {
             </div>
 
             <div className="leaves-content-wrapper">
+                <BulkActionBar
+                    selectedCount={selectedIds.length}
+                    label="Manage selected leave requests"
+                    onClear={clearSelection}
+                >
+                    <button
+                        className="btn btn-sm"
+                        onClick={() => handleBulkLeaveAction('approved')}
+                        disabled={bulkProcessing}
+                        style={{ background: '#10b981', color: 'white', border: 'none', fontWeight: 600, fontSize: '13px' }}
+                    >
+                        Approve ({selectedIds.length})
+                    </button>
+                    <button
+                        className="btn btn-sm"
+                        onClick={() => handleBulkLeaveAction('rejected')}
+                        disabled={bulkProcessing}
+                        style={{ background: '#ef4444', color: 'white', border: 'none', fontWeight: 600, fontSize: '13px' }}
+                    >
+                        Reject ({selectedIds.length})
+                    </button>
+                </BulkActionBar>
                 {initialLoading ? <Loader /> : (
                     <div className="table-container-responsive">
                         <table className="table">
                             <thead>
                                 <tr>
+                                    <th style={{ width: '40px', textAlign: 'center' }}>
+                                        <SelectAllCheckbox
+                                            checked={allVisibleSelected}
+                                            indeterminate={someVisibleSelected}
+                                            onChange={handleSelectAll}
+                                        />
+                                    </th>
                                     <th>Employee</th>
                                     <th>Type</th>
                                     <th>Start Date</th>
@@ -416,10 +480,21 @@ const HRMLeaves = () => {
                             </thead>
                             <tbody>
                                 {loading ? (
-                                    <tr><td colSpan="8" style={{ textAlign: 'center' }}><Loader /></td></tr>
+                                    <tr><td colSpan="9" style={{ textAlign: 'center' }}><Loader /></td></tr>
                                 ) : leaves.length > 0 ? (
                                     leaves.map((leave) => (
-                                        <tr key={leave._id}>
+                                        <tr
+                                            key={leave._id}
+                                            style={{
+                                                backgroundColor: selectedIds.includes(leave._id) ? '#eff6ff' : undefined,
+                                            }}
+                                        >
+                                            <td style={{ width: '40px', textAlign: 'center' }} onClick={(e) => e.stopPropagation()}>
+                                                <RowCheckbox
+                                                    checked={selectedIds.includes(leave._id)}
+                                                    onChange={(e) => toggleSelect(leave._id, e)}
+                                                />
+                                            </td>
                                             <td>
                                                 <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
                                                     <div style={{ width: '32px', height: '32px', borderRadius: '50%', background: '#e5e7eb', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
@@ -449,7 +524,7 @@ const HRMLeaves = () => {
                                         </tr>
                                     ))
                                 ) : (
-                                    <tr><td colSpan="8" style={{ textAlign: 'center' }}>No leave requests found</td></tr>
+                                    <tr><td colSpan="9" style={{ textAlign: 'center' }}>No leave requests found</td></tr>
                                 )}
                             </tbody>
                         </table>

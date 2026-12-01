@@ -4,6 +4,10 @@ import { employeeService } from '../../services/employeeService';
 import { FiPlus, FiEdit, FiTrash2, FiHardDrive, FiUser, FiTool, FiCheck, FiX } from 'react-icons/fi';
 import Modal from '../../components/common/Modal';
 import Loader from '../../components/common/Loader';
+import { SelectAllCheckbox, RowCheckbox } from '../../components/common/SelectionCheckbox';
+import BulkActionBar from '../../components/common/BulkActionBar';
+import { useBulkSelect } from '../../hooks/useBulkSelect';
+import { runBulkSettled } from '../../utils/bulkActions';
 import { formatDate, formatCurrency } from '../../utils/format';
 import dayjs from 'dayjs';
 import '../../styles/forms.css';
@@ -46,6 +50,16 @@ const Assets = () => {
   const [statusForm, setStatusForm] = useState({
     status: 'available',
   });
+  const [bulkBusy, setBulkBusy] = useState(false);
+
+  const {
+    selectedIds,
+    allVisibleSelected,
+    someVisibleSelected,
+    handleSelectAll,
+    toggleSelect,
+    clearSelection,
+  } = useBulkSelect(assets);
 
   useEffect(() => {
     fetchAssets();
@@ -182,10 +196,32 @@ const Assets = () => {
     if (!window.confirm('Are you sure you want to delete this asset? This action cannot be undone.')) return;
     try {
       await employeeService.deleteAsset(id);
+      clearSelection();
       fetchAssets();
       alert('Asset deleted successfully!');
     } catch (error) {
       alert(error.response?.data?.message || 'Error deleting asset');
+    }
+  };
+
+  const handleBulkDeleteAssets = async () => {
+    if (selectedIds.length === 0) return;
+    if (!window.confirm(`Delete ${selectedIds.length} selected asset(s)? Assigned assets cannot be deleted.`)) return;
+    try {
+      setBulkBusy(true);
+      const { succeededIds, failedIds, firstErrorMessage } = await runBulkSettled(
+        selectedIds,
+        (id) => employeeService.deleteAsset(id)
+      );
+      if (succeededIds.length > 0) {
+        await fetchAssets();
+      }
+      clearSelection();
+      if (failedIds.length > 0) {
+        alert(`Deleted ${succeededIds.length} asset(s); ${failedIds.length} failed${firstErrorMessage ? `: ${firstErrorMessage}` : '.'}`);
+      }
+    } finally {
+      setBulkBusy(false);
     }
   };
 
@@ -256,10 +292,35 @@ const Assets = () => {
           </div>
         )}
 
+        {canManage && selectedIds.length > 0 && (
+          <BulkActionBar
+            selectedCount={selectedIds.length}
+            onClear={clearSelection}
+            actions={[
+              {
+                label: 'Delete Selected',
+                onClick: handleBulkDeleteAssets,
+                variant: 'danger',
+                disabled: bulkBusy,
+              },
+            ]}
+          />
+        )}
+
         <div className="card">
           <table className="table">
             <thead>
               <tr>
+                {canManage && (
+                  <th style={{ width: '40px', textAlign: 'center' }}>
+                    <SelectAllCheckbox
+                      checked={allVisibleSelected}
+                      indeterminate={someVisibleSelected}
+                      onChange={handleSelectAll}
+                      title="Select all assets"
+                    />
+                  </th>
+                )}
                 <th>Asset ID</th>
                 <th>Name</th>
                 <th>Type</th>
@@ -273,6 +334,15 @@ const Assets = () => {
               {assets.length > 0 ? (
                 assets.map((asset) => (
                   <tr key={asset._id}>
+                    {canManage && (
+                      <td style={{ textAlign: 'center' }}>
+                        <RowCheckbox
+                          checked={selectedIds.includes(asset._id)}
+                          onChange={() => toggleSelect(asset._id)}
+                          ariaLabel={`Select asset ${asset.assetId || asset.name || ''}`}
+                        />
+                      </td>
+                    )}
                     <td style={{ fontWeight: 600 }}>{asset.assetId}</td>
                     <td>{asset.name}</td>
                     <td style={{ textTransform: 'capitalize' }}>{asset.type}</td>
@@ -366,7 +436,7 @@ const Assets = () => {
                 ))
               ) : (
                 <tr>
-                  <td colSpan={canManage ? 7 : 6} style={{ textAlign: 'center', padding: '40px', color: 'var(--text-secondary)' }}>
+                  <td colSpan={canManage ? 8 : 6} style={{ textAlign: 'center', padding: '40px', color: 'var(--text-secondary)' }}>
                     {canManage ? 'No assets found' : 'No assets assigned to you'}
                   </td>
                 </tr>

@@ -91,6 +91,7 @@ export const salesService = {
   getProposal: (id) => api.get(`/sales/proposals/${id}`),
   createProposal: (data) => api.post('/sales/proposals', data),
   updateProposal: (id, data) => api.put(`/sales/proposals/${id}`, data),
+  deleteProposal: (id) => api.delete(`/sales/proposals/${id}`),
   generateProposalPDF: (id) => api.post(`/sales/proposals/${id}/generate-pdf`),
   emailProposal: (id) => api.post(`/sales/proposals/${id}/email`),
   convertToInvoice: (id) => api.post(`/sales/proposals/${id}/convert-to-invoice`),

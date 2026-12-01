@@ -4,6 +4,10 @@ import { FiPlus, FiSearch, FiEdit, FiTrash2, FiEye, FiCheckCircle, FiArchive, Fi
 import { useRef } from 'react';
 import { hrmService } from '../../../services/hrmService';
 import Loader from '../../../components/common/Loader';
+import { SelectAllCheckbox, RowCheckbox } from '../../../components/common/SelectionCheckbox';
+import BulkActionBar from '../../../components/common/BulkActionBar';
+import { useBulkSelect } from '../../../hooks/useBulkSelect';
+import { runBulkSettled } from '../../../utils/bulkActions';
 import '../../../styles/employee/employees.css';
 
 const JobList = () => {
@@ -35,8 +39,18 @@ const JobList = () => {
   const [pagination, setPagination] = useState({ page: 1, limit: 10, total: 0, pages: 0 });
 
   const [showFilters, setShowFilters] = useState(false);
+  const [bulkBusy, setBulkBusy] = useState(false);
   const filterRef = useRef(null);
   const buttonRef = useRef(null);
+
+  const {
+    selectedIds,
+    allVisibleSelected,
+    someVisibleSelected,
+    handleSelectAll,
+    toggleSelect,
+    clearSelection,
+  } = useBulkSelect(jobs);
 
   // Debounce Search
   useEffect(() => {
@@ -120,10 +134,43 @@ const JobList = () => {
     if (window.confirm('Are you sure you want to delete this job posting?')) {
       try {
         await hrmService.deleteJobPosting(id);
+        clearSelection();
         fetchJobs();
       } catch (error) {
         alert('Failed to delete job posting');
       }
+    }
+  };
+
+  const handleBulkJobAction = async (actionType) => {
+    if (selectedIds.length === 0) return;
+    const confirmLabel =
+      actionType === 'delete'
+        ? `Delete ${selectedIds.length} selected job posting(s)?`
+        : actionType === 'publish'
+        ? `Publish ${selectedIds.length} selected job posting(s)?`
+        : `Archive ${selectedIds.length} selected job posting(s)?`;
+    if (!window.confirm(confirmLabel)) return;
+
+    try {
+      setBulkBusy(true);
+      const { succeededIds, failedIds, firstErrorMessage } = await runBulkSettled(
+        selectedIds,
+        (id) => {
+          if (actionType === 'publish') return hrmService.publishJobPosting(id);
+          if (actionType === 'archive') return hrmService.archiveJobPosting(id);
+          return hrmService.deleteJobPosting(id);
+        }
+      );
+      if (succeededIds.length > 0) {
+        await fetchJobs();
+      }
+      clearSelection();
+      if (failedIds.length > 0) {
+        alert(`${succeededIds.length} updated, ${failedIds.length} failed${firstErrorMessage ? `: ${firstErrorMessage}` : '.'}`);
+      }
+    } finally {
+      setBulkBusy(false);
     }
   };
 
@@ -531,6 +578,47 @@ const JobList = () => {
       <div>
         {loading && <div style={{ padding: '20px', textAlign: 'center' }}><Loader /></div>}
 
+        {jobs.length > 0 && (
+          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '14px', flexWrap: 'wrap', gap: '12px' }}>
+            <label style={{ display: 'inline-flex', alignItems: 'center', gap: '8px', fontSize: '13px', fontWeight: 500, color: 'var(--text-main)', cursor: 'pointer' }}>
+              <SelectAllCheckbox
+                checked={allVisibleSelected}
+                indeterminate={someVisibleSelected}
+                onChange={handleSelectAll}
+                title="Select all visible job postings"
+              />
+              Select All ({jobs.length})
+            </label>
+          </div>
+        )}
+
+        {selectedIds.length > 0 && (
+          <BulkActionBar
+            selectedCount={selectedIds.length}
+            onClear={clearSelection}
+            actions={[
+              {
+                label: 'Publish',
+                onClick: () => handleBulkJobAction('publish'),
+                variant: 'primary',
+                disabled: bulkBusy,
+              },
+              {
+                label: 'Archive',
+                onClick: () => handleBulkJobAction('archive'),
+                variant: 'secondary',
+                disabled: bulkBusy,
+              },
+              {
+                label: 'Delete Selected',
+                onClick: () => handleBulkJobAction('delete'),
+                variant: 'danger',
+                disabled: bulkBusy,
+              },
+            ]}
+          />
+        )}
+
         {jobs.length === 0 ? (
           <div style={{ padding: '60px 20px', textAlign: 'center' }}>
             <FiBriefcase size={48} style={{ color: 'var(--text-muted)', marginBottom: '16px' }} />
@@ -543,8 +631,26 @@ const JobList = () => {
         ) : (
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(350px, 1fr))', gap: '20px' }}>
             {jobs.map((job) => (
-              <div key={job._id} style={{ background: 'white', border: '1px solid var(--border)', borderRadius: '12px', padding: '20px', transition: 'all 0.2s', cursor: 'pointer' }} onClick={() => navigate(`/hrm/recruitment/jobs/${job._id}`)}>
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: '12px' }}>
+              <div
+                key={job._id}
+                style={{
+                  background: 'white',
+                  border: selectedIds.includes(job._id) ? '1.5px solid #3b82f6' : '1px solid var(--border)',
+                  borderRadius: '12px',
+                  padding: '20px',
+                  transition: 'all 0.2s',
+                  cursor: 'pointer'
+                }}
+                onClick={() => navigate(`/hrm/recruitment/jobs/${job._id}`)}
+              >
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: '10px', marginBottom: '12px' }}>
+                  <div onClick={(e) => e.stopPropagation()} style={{ paddingTop: '2px' }}>
+                    <RowCheckbox
+                      checked={selectedIds.includes(job._id)}
+                      onChange={() => toggleSelect(job._id)}
+                      ariaLabel={`Select job ${job.title || ''}`}
+                    />
+                  </div>
                   <h3 style={{ fontSize: '16px', fontWeight: '600', color: 'var(--text-main)', margin: 0, flex: 1 }}>{job.title || 'Untitled Job'}</h3>
                   <span style={{
                     padding: '4px 10px',

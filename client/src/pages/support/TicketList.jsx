@@ -20,6 +20,9 @@ import {
 import { useAuth } from '../../context/AuthContext';
 import { supportService } from '../../services/supportService';
 import TicketTable from '../../components/Support/TicketTable';
+import BulkActionBar from '../../components/common/BulkActionBar';
+import useBulkSelect from '../../hooks/useBulkSelect';
+import { runBulkSettled } from '../../utils/bulkActions';
 import Loader from '../../components/common/Loader';
 import '../../styles/employee/timesheets.css';
 
@@ -32,7 +35,18 @@ const TicketList = () => {
     const [initialLoading, setInitialLoading] = useState(true);
     const [loading, setLoading] = useState(false);
     const [pagination, setPagination] = useState({ page: 1, limit: 10, total: 0, pages: 0 });
+    const [bulkProcessing, setBulkProcessing] = useState(false);
     const initialFetch = useRef(true);
+
+    const {
+        selectedIds,
+        setSelectedIds,
+        allVisibleSelected,
+        someVisibleSelected,
+        handleSelectAll,
+        toggleSelect,
+        clearSelection,
+    } = useBulkSelect(tickets);
 
     const [showFilters, setShowFilters] = useState(false);
     const filterRef = useRef(null);
@@ -111,6 +125,61 @@ const TicketList = () => {
     useEffect(() => {
         fetchMetrics();
     }, [fetchMetrics]);
+
+    const handleDeleteTicket = async (id) => {
+        if (!window.confirm('Are you sure you want to delete this ticket?')) return;
+        try {
+            await supportService.deleteTicket(id);
+            setSelectedIds(prev => prev.filter(item => item !== id));
+            fetchTickets(false);
+            fetchMetrics();
+        } catch (err) {
+            alert(err?.response?.data?.message || 'Failed to delete ticket');
+        }
+    };
+
+    const handleBulkStatus = async (status) => {
+        if (selectedIds.length === 0) return;
+        try {
+            setBulkProcessing(true);
+            const { succeededIds, failedIds, firstErrorMessage } = await runBulkSettled(
+                selectedIds,
+                (id) => supportService.updateTicket(id, { status })
+            );
+            setSelectedIds(failedIds);
+            if (succeededIds.length > 0) {
+                fetchTickets(false);
+                fetchMetrics();
+            }
+            if (failedIds.length > 0) {
+                alert(firstErrorMessage || `Failed to update ${failedIds.length} ticket(s)`);
+            }
+        } finally {
+            setBulkProcessing(false);
+        }
+    };
+
+    const handleBulkDelete = async () => {
+        if (selectedIds.length === 0) return;
+        if (!window.confirm(`Are you sure you want to delete ${selectedIds.length} selected ticket(s)?`)) return;
+        try {
+            setBulkProcessing(true);
+            const { succeededIds, failedIds, firstErrorMessage } = await runBulkSettled(
+                selectedIds,
+                (id) => supportService.deleteTicket(id)
+            );
+            setSelectedIds(failedIds);
+            if (succeededIds.length > 0) {
+                fetchTickets(false);
+                fetchMetrics();
+            }
+            if (failedIds.length > 0) {
+                alert(firstErrorMessage || `Failed to delete ${failedIds.length} ticket(s)`);
+            }
+        } finally {
+            setBulkProcessing(false);
+        }
+    };
 
     const handleApplyFilters = () => {
         setActiveFilters(filterInputs);
@@ -719,9 +788,48 @@ const TicketList = () => {
             {/* Content */}
             {/* Content */}
             <div>
+                <BulkActionBar
+                    selectedCount={selectedIds.length}
+                    label="Manage selected support tickets"
+                    onClear={clearSelection}
+                >
+                    <button
+                        className="btn btn-sm"
+                        onClick={() => handleBulkStatus('resolved')}
+                        disabled={bulkProcessing}
+                        style={{ background: '#10b981', color: 'white', border: 'none', fontWeight: 600, fontSize: '13px' }}
+                    >
+                        Resolve ({selectedIds.length})
+                    </button>
+                    <button
+                        className="btn btn-sm"
+                        onClick={() => handleBulkStatus('closed')}
+                        disabled={bulkProcessing}
+                        style={{ background: '#64748b', color: 'white', border: 'none', fontWeight: 600, fontSize: '13px' }}
+                    >
+                        Close ({selectedIds.length})
+                    </button>
+                    <button
+                        className="btn btn-sm"
+                        onClick={handleBulkDelete}
+                        disabled={bulkProcessing}
+                        style={{ background: '#ef4444', color: 'white', border: 'none', fontWeight: 600, fontSize: '13px' }}
+                    >
+                        Delete ({selectedIds.length})
+                    </button>
+                </BulkActionBar>
+
                 {loading && <div style={{ padding: '20px', textAlign: 'center' }}><Loader /></div>}
 
-                <TicketTable tickets={tickets} />
+                <TicketTable
+                    tickets={tickets}
+                    onDelete={handleDeleteTicket}
+                    selectedIds={selectedIds}
+                    allVisibleSelected={allVisibleSelected}
+                    someVisibleSelected={someVisibleSelected}
+                    onSelectAll={handleSelectAll}
+                    onToggleSelect={toggleSelect}
+                />
                 {pagination.pages > 1 && (
                     <div className="pagination-controls" style={{ display: 'flex', justifyContent: 'center', alignItems: 'center', gap: '12px', padding: '16px' }}>
                         <button className="btn" disabled={pagination.page <= 1} onClick={() => setPagination(current => ({ ...current, page: current.page - 1 }))}>Previous</button>

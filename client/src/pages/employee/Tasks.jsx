@@ -4,6 +4,10 @@ import { employeeService } from '../../services/employeeService';
 import { FiPlus, FiCheck, FiX, FiClock, FiFilter, FiSend, FiCheckCircle, FiXCircle, FiSearch, FiChevronDown, FiChevronUp, FiDownload, FiFileText, FiEye } from 'react-icons/fi';
 import Modal from '../../components/common/Modal';
 import TaskDrawer from '../../components/common/TaskDrawer';
+import BulkActionBar from '../../components/common/BulkActionBar';
+import { SelectAllCheckbox, RowCheckbox } from '../../components/common/SelectionCheckbox';
+import useBulkSelect from '../../hooks/useBulkSelect';
+import { runBulkSettled } from '../../utils/bulkActions';
 import Loader from '../../components/common/Loader';
 import { formatDate } from '../../utils/format';
 import dayjs from 'dayjs';
@@ -19,6 +23,17 @@ const Tasks = () => {
   const [selectedTask, setSelectedTask] = useState(null);
   const [rejectionReason, setRejectionReason] = useState('');
   const [viewMode, setViewMode] = useState('all'); // 'all', 'my-tasks', 'pending-approvals'
+  const [bulkProcessing, setBulkProcessing] = useState(false);
+
+  const {
+    selectedIds,
+    setSelectedIds,
+    allVisibleSelected,
+    someVisibleSelected,
+    handleSelectAll,
+    toggleSelect,
+    clearSelection,
+  } = useBulkSelect(tasks);
 
   // Split state for Search (Instant/Debounced) vs Filters (Manual Apply)
   const [searchQuery, setSearchQuery] = useState('');
@@ -163,6 +178,28 @@ const Tasks = () => {
   const openRejectModal = (task) => {
     setSelectedTask(task);
     setShowRejectModal(true);
+  };
+
+  const handleBulkTaskAction = async (action) => {
+    if (selectedIds.length === 0) return;
+    try {
+      setBulkProcessing(true);
+      const { succeededIds, failedIds, firstErrorMessage } = await runBulkSettled(
+        selectedIds,
+        (id) => {
+          if (action === 'submit') return employeeService.submitTask(id);
+          if (action === 'approve') return employeeService.approveTask(id);
+          return employeeService.updateTask(id, { status: 'completed' });
+        }
+      );
+      setSelectedIds(failedIds);
+      if (succeededIds.length > 0) fetchTasks(false);
+      if (failedIds.length > 0) {
+        alert(firstErrorMessage || `Failed to update ${failedIds.length} task(s)`);
+      }
+    } finally {
+      setBulkProcessing(false);
+    }
   };
 
   const getPriorityColor = (priority) => {
@@ -711,11 +748,50 @@ const Tasks = () => {
 
       {/* Content */}
       <div className="tasks-content-wrapper">
+        <BulkActionBar
+          selectedCount={selectedIds.length}
+          label="Manage selected tasks"
+          onClear={clearSelection}
+        >
+          <button
+            className="btn btn-sm"
+            onClick={() => handleBulkTaskAction('submit')}
+            disabled={bulkProcessing}
+            style={{ background: '#f59e0b', color: 'white', border: 'none', fontWeight: 600, fontSize: '13px' }}
+          >
+            Submit ({selectedIds.length})
+          </button>
+          {(isAdmin || isSuperAdmin) && (
+            <button
+              className="btn btn-sm"
+              onClick={() => handleBulkTaskAction('approve')}
+              disabled={bulkProcessing}
+              style={{ background: '#10b981', color: 'white', border: 'none', fontWeight: 600, fontSize: '13px' }}
+            >
+              Approve ({selectedIds.length})
+            </button>
+          )}
+          <button
+            className="btn btn-sm"
+            onClick={() => handleBulkTaskAction('complete')}
+            disabled={bulkProcessing}
+            style={{ background: '#3b82f6', color: 'white', border: 'none', fontWeight: 600, fontSize: '13px' }}
+          >
+            Mark Completed ({selectedIds.length})
+          </button>
+        </BulkActionBar>
         {initialLoading ? <Loader /> : (
           <div className="table-container-responsive">
             <table className="table">
               <thead>
                 <tr>
+                  <th style={{ width: '40px', textAlign: 'center' }}>
+                    <SelectAllCheckbox
+                      checked={allVisibleSelected}
+                      indeterminate={someVisibleSelected}
+                      onChange={handleSelectAll}
+                    />
+                  </th>
                   <th>Title</th>
                   {(isAdmin || isSuperAdmin) && <th>Created By</th>}
                   <th>Assigned To</th>
@@ -728,14 +804,25 @@ const Tasks = () => {
               <tbody>
                 {loading && (
                   <tr>
-                    <td colSpan={(isAdmin || isSuperAdmin) ? "7" : "6"} style={{ textAlign: 'center', padding: '40px' }}>
+                    <td colSpan={(isAdmin || isSuperAdmin) ? "8" : "7"} style={{ textAlign: 'center', padding: '40px' }}>
                       <Loader />
                     </td>
                   </tr>
                 )}
                 {!loading && tasks.length > 0 ? (
                   tasks.map((task) => (
-                    <tr key={task._id}>
+                    <tr
+                      key={task._id}
+                      style={{
+                        backgroundColor: selectedIds.includes(task._id) ? '#eff6ff' : undefined,
+                      }}
+                    >
+                      <td style={{ width: '40px', textAlign: 'center' }} onClick={(e) => e.stopPropagation()}>
+                        <RowCheckbox
+                          checked={selectedIds.includes(task._id)}
+                          onChange={(e) => toggleSelect(task._id, e)}
+                        />
+                      </td>
                       <td>
                         <div style={{ fontWeight: 600 }}>{task.title}</div>
                         {task.description && (
@@ -868,7 +955,7 @@ const Tasks = () => {
                   ))
                 ) : !loading && (
                   <tr>
-                    <td colSpan={(isAdmin || isSuperAdmin) ? "7" : "6"} style={{ textAlign: 'center', padding: '40px', color: 'var(--text-secondary)' }}>
+                    <td colSpan={(isAdmin || isSuperAdmin) ? "8" : "7"} style={{ textAlign: 'center', padding: '40px', color: 'var(--text-secondary)' }}>
                       No tasks found
                     </td>
                   </tr>

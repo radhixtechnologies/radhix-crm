@@ -3,6 +3,9 @@ import { useNavigate } from 'react-router-dom';
 import { FiPlus, FiSearch, FiFilter, FiChevronUp, FiChevronDown, FiFileText, FiClock, FiCheckCircle, FiSend } from 'react-icons/fi';
 import { salesService, normalizeSalesListResponse } from '../../services/salesService';
 import ProposalTable from '../../components/Sales/ProposalTable';
+import BulkActionBar from '../../components/common/BulkActionBar';
+import useBulkSelect from '../../hooks/useBulkSelect';
+import { runBulkSettled } from '../../utils/bulkActions';
 import Loader from '../../components/common/Loader';
 import '../../styles/employee/timesheets.css';
 
@@ -30,6 +33,16 @@ const ProposalList = () => {
   });
 
   const [pagination, setPagination] = useState({ page: 1, limit: 10, total: 0, pages: 0 });
+  const [bulkProcessing, setBulkProcessing] = useState(false);
+  const {
+    selectedIds,
+    setSelectedIds,
+    allVisibleSelected,
+    someVisibleSelected,
+    handleSelectAll,
+    toggleSelect,
+    clearSelection,
+  } = useBulkSelect(proposals);
 
   // Debounce Search
   useEffect(() => {
@@ -108,6 +121,36 @@ const ProposalList = () => {
     let count = 0;
     if (filterInputs.status) count++;
     return count;
+  };
+
+  const handleDelete = async (id) => {
+    if (!window.confirm('Are you sure you want to delete this proposal?')) return;
+    try {
+      await salesService.deleteProposal(id);
+      setSelectedIds((prev) => prev.filter((item) => item !== id));
+      fetchProposals(false);
+    } catch (err) {
+      alert(err?.response?.data?.message || 'Failed to delete proposal');
+    }
+  };
+
+  const handleBulkDelete = async () => {
+    if (selectedIds.length === 0) return;
+    if (!window.confirm(`Are you sure you want to delete ${selectedIds.length} selected proposal(s)?`)) return;
+    try {
+      setBulkProcessing(true);
+      const { succeededIds, failedIds, firstErrorMessage } = await runBulkSettled(
+        selectedIds,
+        (id) => salesService.deleteProposal(id)
+      );
+      setSelectedIds(failedIds);
+      if (succeededIds.length > 0) fetchProposals(false);
+      if (failedIds.length > 0) {
+        alert(firstErrorMessage || `Failed to delete ${failedIds.length} proposal(s)`);
+      }
+    } finally {
+      setBulkProcessing(false);
+    }
   };
 
   if (initialLoading) return <Loader />;
@@ -428,12 +471,32 @@ const ProposalList = () => {
 
       {/* Content */}
       <div className="timesheets-content-wrapper">
+        <BulkActionBar
+          selectedCount={selectedIds.length}
+          label="Manage selected proposals"
+          onClear={clearSelection}
+        >
+          <button
+            className="btn btn-sm"
+            onClick={handleBulkDelete}
+            disabled={bulkProcessing}
+            style={{ background: '#ef4444', color: 'white', border: 'none', fontWeight: 600, fontSize: '13px' }}
+          >
+            {bulkProcessing ? 'Deleting...' : `Delete (${selectedIds.length})`}
+          </button>
+        </BulkActionBar>
         {loading && <div style={{ padding: '20px', textAlign: 'center' }}><Loader /></div>}
 
         <ProposalTable
           proposals={proposals}
           pagination={pagination}
           onPageChange={(page) => setPagination({ ...pagination, page })}
+          onDelete={handleDelete}
+          selectedIds={selectedIds}
+          allVisibleSelected={allVisibleSelected}
+          someVisibleSelected={someVisibleSelected}
+          onSelectAll={handleSelectAll}
+          onToggleSelect={toggleSelect}
         />
       </div>
     </div>

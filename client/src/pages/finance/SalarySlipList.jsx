@@ -3,6 +3,10 @@ import { useNavigate } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext';
 import { FiPlus, FiDownload, FiSearch, FiCalendar, FiMail, FiCheckCircle, FiClock, FiDollarSign, FiTrash2, FiUsers, FiTrendingUp, FiCreditCard } from 'react-icons/fi';
 import { financeService } from '../../services/financeService';
+import BulkActionBar from '../../components/common/BulkActionBar';
+import { SelectAllCheckbox, RowCheckbox } from '../../components/common/SelectionCheckbox';
+import useBulkSelect from '../../hooks/useBulkSelect';
+import { runBulkSettled } from '../../utils/bulkActions';
 import Loader from '../../components/common/Loader';
 import '../../styles/finance/salary-slip.css';
 import '../../styles/finance/expenses.css';
@@ -25,6 +29,17 @@ const SalarySlipList = () => {
     employeeId: '',
     status: '',
   });
+  const [bulkProcessing, setBulkProcessing] = useState(false);
+
+  const {
+    selectedIds,
+    setSelectedIds,
+    allVisibleSelected,
+    someVisibleSelected,
+    handleSelectAll,
+    toggleSelect,
+    clearSelection,
+  } = useBulkSelect(salarySlips);
 
   // Initial load
   useEffect(() => {
@@ -132,6 +147,57 @@ const SalarySlipList = () => {
       alert(error.response?.data?.message || 'Failed to update status');
     } finally {
       setLoading(false);
+    }
+  };
+
+  const handleBulkMarkPaid = async () => {
+    if (selectedIds.length === 0) return;
+    if (!window.confirm(`Mark ${selectedIds.length} selected salary slip(s) as Paid?`)) return;
+    try {
+      setBulkProcessing(true);
+      const { succeededIds, failedIds, firstErrorMessage } = await runBulkSettled(
+        selectedIds,
+        (id) => financeService.updateSalarySlipStatus(id, 'paid')
+      );
+      setSelectedIds(failedIds);
+      if (succeededIds.length > 0) fetchSalarySlips(false);
+      if (failedIds.length > 0) alert(firstErrorMessage || `Failed to update ${failedIds.length} salary slip(s)`);
+    } finally {
+      setBulkProcessing(false);
+    }
+  };
+
+  const handleBulkSendEmail = async () => {
+    if (selectedIds.length === 0) return;
+    if (!window.confirm(`Send salary slip emails for ${selectedIds.length} selected record(s)?`)) return;
+    try {
+      setBulkProcessing(true);
+      const { succeededIds, failedIds, firstErrorMessage } = await runBulkSettled(
+        selectedIds,
+        (id) => financeService.sendSalarySlipEmail(id)
+      );
+      setSelectedIds(failedIds);
+      if (succeededIds.length > 0) fetchSalarySlips(false);
+      if (failedIds.length > 0) alert(firstErrorMessage || `Failed to email ${failedIds.length} salary slip(s)`);
+    } finally {
+      setBulkProcessing(false);
+    }
+  };
+
+  const handleBulkDelete = async () => {
+    if (selectedIds.length === 0) return;
+    if (!window.confirm(`Are you sure you want to delete ${selectedIds.length} selected salary slip(s)?`)) return;
+    try {
+      setBulkProcessing(true);
+      const { succeededIds, failedIds, firstErrorMessage } = await runBulkSettled(
+        selectedIds,
+        (id) => financeService.deleteSalarySlip(id)
+      );
+      setSelectedIds(failedIds);
+      if (succeededIds.length > 0) fetchSalarySlips(false);
+      if (failedIds.length > 0) alert(firstErrorMessage || `Failed to delete ${failedIds.length} salary slip(s)`);
+    } finally {
+      setBulkProcessing(false);
     }
   };
 
@@ -384,6 +450,40 @@ const SalarySlipList = () => {
         <Loader />
       ) : (
         <div className="page-content">
+          <BulkActionBar
+            selectedCount={selectedIds.length}
+            label="Manage selected salary slips"
+            onClear={clearSelection}
+          >
+            {(isAdmin || isSuperAdmin) && (
+              <>
+                <button
+                  className="btn btn-sm"
+                  onClick={handleBulkMarkPaid}
+                  disabled={bulkProcessing}
+                  style={{ background: '#10b981', color: 'white', border: 'none', fontWeight: 600, fontSize: '13px' }}
+                >
+                  Mark Paid ({selectedIds.length})
+                </button>
+                <button
+                  className="btn btn-sm"
+                  onClick={handleBulkSendEmail}
+                  disabled={bulkProcessing}
+                  style={{ background: '#3b82f6', color: 'white', border: 'none', fontWeight: 600, fontSize: '13px' }}
+                >
+                  Send Email ({selectedIds.length})
+                </button>
+                <button
+                  className="btn btn-sm"
+                  onClick={handleBulkDelete}
+                  disabled={bulkProcessing}
+                  style={{ background: '#ef4444', color: 'white', border: 'none', fontWeight: 600, fontSize: '13px' }}
+                >
+                  Delete ({selectedIds.length})
+                </button>
+              </>
+            )}
+          </BulkActionBar>
           <div style={{ position: 'relative' }}>
             {loading && (
               <div style={{
@@ -425,6 +525,13 @@ const SalarySlipList = () => {
                   <table className="salary-slip-table">
                     <thead>
                       <tr>
+                        <th style={{ width: '40px', textAlign: 'center' }}>
+                          <SelectAllCheckbox
+                            checked={allVisibleSelected}
+                            indeterminate={someVisibleSelected}
+                            onChange={handleSelectAll}
+                          />
+                        </th>
                         <th>Employee</th>
                         <th>Employee ID</th>
                         <th>Month</th>
@@ -441,7 +548,18 @@ const SalarySlipList = () => {
                     </thead>
                     <tbody>
                       {salarySlips.map((slip) => (
-                        <tr key={slip._id}>
+                        <tr
+                          key={slip._id}
+                          style={{
+                            backgroundColor: selectedIds.includes(slip._id) ? '#eff6ff' : undefined,
+                          }}
+                        >
+                          <td style={{ width: '40px', textAlign: 'center' }} onClick={(e) => e.stopPropagation()}>
+                            <RowCheckbox
+                              checked={selectedIds.includes(slip._id)}
+                              onChange={(e) => toggleSelect(slip._id, e)}
+                            />
+                          </td>
                           <td>{slip.employee?.user?.name || 'N/A'}</td>
                           <td>{slip.employee?.employeeId || 'N/A'}</td>
                           <td>{getMonthName(slip.month)}</td>
