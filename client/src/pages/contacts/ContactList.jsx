@@ -105,9 +105,10 @@ const ContactList = () => {
         if (window.confirm('Are you sure you want to delete this contact?')) {
             try {
                 await contactService.deleteContact(id);
-                fetchContacts();
+                setSelectedContacts(prev => prev.filter(item => item !== id));
+                fetchContacts(false);
             } catch (error) {
-                alert('Failed to delete contact');
+                alert(error?.response?.data?.message || 'Failed to delete contact');
             }
         }
     };
@@ -117,12 +118,25 @@ const ContactList = () => {
         if (!window.confirm(`Are you sure you want to delete ${selectedContacts.length} selected contact(s)?`)) return;
         try {
             setBulkProcessing(true);
-            await Promise.all(selectedContacts.map(id => contactService.deleteContact(id)));
-            setSelectedContacts([]);
-            fetchContacts(false);
+            const results = await Promise.allSettled(selectedContacts.map(id => contactService.deleteContact(id)));
+            const failedIds = [];
+            let firstError = '';
+            results.forEach((r, idx) => {
+                if (r.status === 'rejected') {
+                    failedIds.push(selectedContacts[idx]);
+                    if (!firstError) firstError = r.reason?.response?.data?.message || '';
+                }
+            });
+            setSelectedContacts(failedIds);
+            if (failedIds.length < selectedContacts.length) {
+                fetchContacts(false);
+            }
+            if (failedIds.length > 0) {
+                alert(firstError || `Failed to delete ${failedIds.length} contact(s)`);
+            }
         } catch (err) {
             console.error('Error deleting contacts:', err);
-            alert('Failed to delete some contacts');
+            alert(err?.response?.data?.message || 'Failed to delete some contacts');
         } finally {
             setBulkProcessing(false);
         }

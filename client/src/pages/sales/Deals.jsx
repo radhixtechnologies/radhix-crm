@@ -105,9 +105,12 @@ const Deals = () => {
     };
 
     const handleDelete = async (id) => {
-        if (window.confirm('Are you sure you want to delete this deal?')) {
+        try {
             await salesService.deleteDeal(id);
-            fetchDeals();
+            setSelectedDeals(prev => prev.filter(item => item !== id));
+            fetchDeals(false);
+        } catch (err) {
+            alert(err?.response?.data?.message || 'Failed to delete deal');
         }
     };
 
@@ -116,12 +119,27 @@ const Deals = () => {
         if (!window.confirm(`Are you sure you want to delete ${selectedDeals.length} selected deal(s)?`)) return;
         try {
             setBulkProcessing(true);
-            await Promise.all(selectedDeals.map(id => salesService.deleteDeal(id)));
-            setSelectedDeals([]);
-            fetchDeals(false);
+            const results = await Promise.allSettled(selectedDeals.map(id => salesService.deleteDeal(id)));
+            const failedIds = [];
+            let firstError = '';
+            results.forEach((r, idx) => {
+                if (r.status === 'rejected') {
+                    failedIds.push(selectedDeals[idx]);
+                    if (!firstError) {
+                        firstError = r.reason?.response?.data?.message || r.reason?.message || '';
+                    }
+                }
+            });
+            setSelectedDeals(failedIds);
+            if (failedIds.length < selectedDeals.length) {
+                fetchDeals(false);
+            }
+            if (failedIds.length > 0) {
+                alert(firstError || `Failed to delete ${failedIds.length} deal(s)`);
+            }
         } catch (err) {
             console.error('Error deleting deals:', err);
-            alert('Failed to delete some deals');
+            alert(err?.response?.data?.message || 'Failed to delete some deals');
         } finally {
             setBulkProcessing(false);
         }

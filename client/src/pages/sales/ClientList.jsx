@@ -4,6 +4,7 @@ import { FiPlus, FiSearch, FiFilter, FiChevronUp, FiChevronDown, FiUsers, FiChec
 import { salesService, normalizeSalesListResponse } from '../../services/salesService';
 import ClientTable from '../../components/Sales/ClientTable';
 import Loader from '../../components/common/Loader';
+import Modal from '../../components/common/Modal';
 import '../../styles/employee/timesheets.css';
 
 const ClientList = () => {
@@ -32,6 +33,15 @@ const ClientList = () => {
   const [pagination, setPagination] = useState({ page: 1, limit: 10, total: 0, pages: 0 });
   const [selectedClients, setSelectedClients] = useState([]);
   const [bulkProcessing, setBulkProcessing] = useState(false);
+  const [feedback, setFeedback] = useState(null);
+  const [forceDeleteModal, setForceDeleteModal] = useState({
+    open: false,
+    isBulk: false,
+    targetId: null,
+    ids: [],
+    message: '',
+    blockedClients: [],
+  });
 
   // Debounce Search
   useEffect(() => {
@@ -112,13 +122,32 @@ const ClientList = () => {
     return count;
   };
 
+  const showFeedback = (type, message) => {
+    setFeedback({ type, message });
+    setTimeout(() => {
+      setFeedback((prev) => (prev?.message === message ? null : prev));
+    }, 5000);
+  };
+
   const handleDelete = async (id) => {
-    if (window.confirm('Are you sure you want to delete this client?')) {
-      try {
-        await salesService.deleteClient(id);
-        fetchClients();
-      } catch {
-        alert('Failed to delete client');
+    try {
+      await salesService.deleteClient(id, false);
+      setSelectedClients((prev) => prev.filter((item) => item !== id));
+      showFeedback('success', 'Client deleted successfully.');
+      fetchClients(false);
+    } catch (error) {
+      const data = error?.response?.data;
+      if (data?.code === 'ACTIVE_DEALS_EXIST') {
+        setForceDeleteModal({
+          open: true,
+          isBulk: false,
+          targetId: id,
+          ids: [],
+          message: data.message || 'This client has active open deals.',
+          blockedClients: [],
+        });
+      } else {
+        showFeedback('error', data?.message || 'Failed to delete client');
       }
     }
   };
@@ -128,12 +157,54 @@ const ClientList = () => {
     if (!window.confirm(`Are you sure you want to delete ${selectedClients.length} selected client(s)?`)) return;
     try {
       setBulkProcessing(true);
-      await Promise.all(selectedClients.map(id => salesService.deleteClient(id)));
+      const res = await salesService.bulkDeleteClients(selectedClients, false);
       setSelectedClients([]);
+      showFeedback('success', res?.data?.message || 'Selected clients deleted successfully.');
       fetchClients(false);
     } catch (err) {
       console.error('Error deleting clients:', err);
-      alert('Failed to delete some clients');
+      const data = err?.response?.data;
+      if (data?.code === 'ACTIVE_DEALS_EXIST') {
+        setForceDeleteModal({
+          open: true,
+          isBulk: true,
+          targetId: null,
+          ids: [...selectedClients],
+          message: data.message || 'Some selected clients have active open deals.',
+          blockedClients: data.blockedClients || [],
+        });
+      } else {
+        showFeedback('error', data?.message || 'Failed to delete some clients');
+      }
+    } finally {
+      setBulkProcessing(false);
+    }
+  };
+
+  const handleConfirmForceDelete = async () => {
+    try {
+      setBulkProcessing(true);
+      if (forceDeleteModal.isBulk) {
+        const res = await salesService.bulkDeleteClients(forceDeleteModal.ids, true);
+        setSelectedClients([]);
+        showFeedback('success', res?.data?.message || 'Selected clients deleted and linked deals unlinked.');
+      } else if (forceDeleteModal.targetId) {
+        await salesService.deleteClient(forceDeleteModal.targetId, true);
+        setSelectedClients((prev) => prev.filter((item) => item !== forceDeleteModal.targetId));
+        showFeedback('success', 'Client deleted and linked deals unlinked.');
+      }
+      setForceDeleteModal({
+        open: false,
+        isBulk: false,
+        targetId: null,
+        ids: [],
+        message: '',
+        blockedClients: [],
+      });
+      fetchClients(false);
+    } catch (err) {
+      const msg = err?.response?.data?.message || 'Failed to delete client(s)';
+      showFeedback('error', msg);
     } finally {
       setBulkProcessing(false);
     }
@@ -450,6 +521,34 @@ const ClientList = () => {
         )}
       </div>
 
+      {/* Feedback Banner */}
+      {feedback && (
+        <div
+          style={{
+            marginTop: '14px',
+            marginBottom: '10px',
+            padding: '12px 16px',
+            borderRadius: '10px',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            background: feedback.type === 'success' ? '#ecfdf5' : '#fef2f2',
+            border: `1px solid ${feedback.type === 'success' ? '#a7f3d0' : '#fecaca'}`,
+            color: feedback.type === 'success' ? '#065f46' : '#991b1b',
+            fontSize: '13px',
+            fontWeight: 500,
+          }}
+        >
+          <span>{feedback.message}</span>
+          <button
+            onClick={() => setFeedback(null)}
+            style={{ background: 'transparent', border: 'none', color: 'inherit', cursor: 'pointer', fontWeight: 700 }}
+          >
+            ✕
+          </button>
+        </div>
+      )}
+
       {/* Bulk Selection Bar */}
       {selectedClients.length > 0 && (
         <div style={{
@@ -526,6 +625,48 @@ const ClientList = () => {
           onPageChange={(page) => setPagination({ ...pagination, page })}
         />
       </div>
+
+      {/* Force Delete Modal when Active Deals exist */}
+      <Modal
+        isOpen={forceDeleteModal.open}
+        onClose={() => setForceDeleteModal((prev) => ({ ...prev, open: false }))}
+        title="Client Has Active Deals"
+      >
+        <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
+          <p style={{ margin: 0, color: '#374151', fontSize: '14px', lineHeight: 1.5 }}>
+            {forceDeleteModal.message}
+          </p>
+          {forceDeleteModal.blockedClients?.length > 0 && (
+            <ul style={{ margin: '4px 0 0 18px', padding: 0, fontSize: '13px', color: '#4b5563' }}>
+              {forceDeleteModal.blockedClients.map((b) => (
+                <li key={b._id}>
+                  <strong>{b.name}</strong> — {b.activeDealsCount} active deal(s)
+                </li>
+              ))}
+            </ul>
+          )}
+          <p style={{ margin: 0, color: '#6b7280', fontSize: '13px', lineHeight: 1.45 }}>
+            Proceeding will safely unlink the client from associated deals, contacts, proposals, and quotations, then permanently remove the selected client record(s).
+          </p>
+          <div style={{ display: 'flex', gap: '12px', justifyContent: 'flex-end', marginTop: '12px' }}>
+            <button
+              className="btn btn-secondary"
+              disabled={bulkProcessing}
+              onClick={() => setForceDeleteModal((prev) => ({ ...prev, open: false }))}
+            >
+              Cancel
+            </button>
+            <button
+              className="btn"
+              disabled={bulkProcessing}
+              style={{ background: '#ef4444', color: 'white', border: 'none' }}
+              onClick={handleConfirmForceDelete}
+            >
+              {bulkProcessing ? 'Deleting...' : 'Unlink Deals & Delete'}
+            </button>
+          </div>
+        </div>
+      </Modal>
     </div>
   );
 };

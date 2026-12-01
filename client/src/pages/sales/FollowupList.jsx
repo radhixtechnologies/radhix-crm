@@ -129,12 +129,27 @@ const FollowupList = () => {
     if (selectedFollowups.length === 0) return;
     try {
       setBulkProcessing(true);
-      await Promise.all(selectedFollowups.map((id) => salesService.updateFollowUp(id, { status: 'completed' })));
-      setSelectedFollowups([]);
-      await handleRefreshAll();
+      const results = await Promise.allSettled(
+        selectedFollowups.map((id) => salesService.updateFollowUp(id, { status: 'completed' }))
+      );
+      const failedIds = [];
+      let firstError = '';
+      results.forEach((r, idx) => {
+        if (r.status === 'rejected') {
+          failedIds.push(selectedFollowups[idx]);
+          if (!firstError) firstError = r.reason?.response?.data?.message || '';
+        }
+      });
+      setSelectedFollowups(failedIds);
+      if (failedIds.length < selectedFollowups.length) {
+        await handleRefreshAll();
+      }
+      if (failedIds.length > 0) {
+        alert(firstError || `Failed to complete ${failedIds.length} follow-up(s)`);
+      }
     } catch (err) {
       console.error('Error completing followups:', err);
-      alert('Failed to complete some follow-ups');
+      alert(err?.response?.data?.message || 'Failed to complete some follow-ups');
     } finally {
       setBulkProcessing(false);
     }
@@ -145,12 +160,27 @@ const FollowupList = () => {
     if (!window.confirm(`Are you sure you want to delete ${selectedFollowups.length} selected follow-up(s)?`)) return;
     try {
       setBulkProcessing(true);
-      await Promise.all(selectedFollowups.map((id) => salesService.deleteFollowUp(id)));
-      setSelectedFollowups([]);
-      await handleRefreshAll();
+      const results = await Promise.allSettled(
+        selectedFollowups.map((id) => salesService.deleteFollowUp(id))
+      );
+      const failedIds = [];
+      let firstError = '';
+      results.forEach((r, idx) => {
+        if (r.status === 'rejected') {
+          failedIds.push(selectedFollowups[idx]);
+          if (!firstError) firstError = r.reason?.response?.data?.message || '';
+        }
+      });
+      setSelectedFollowups(failedIds);
+      if (failedIds.length < selectedFollowups.length) {
+        await handleRefreshAll();
+      }
+      if (failedIds.length > 0) {
+        alert(firstError || `Failed to delete ${failedIds.length} follow-up(s)`);
+      }
     } catch (err) {
       console.error('Error deleting followups:', err);
-      alert('Failed to delete some follow-ups');
+      alert(err?.response?.data?.message || 'Failed to delete some follow-ups');
     } finally {
       setBulkProcessing(false);
     }

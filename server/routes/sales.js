@@ -44,6 +44,7 @@ const {
   createClient,
   updateClient,
   deleteClient,
+  bulkDeleteClients,
   addContact,
   addNote: addClientNote,
 } = require('../controllers/sales/clientController');
@@ -184,6 +185,8 @@ router.post('/leads/:id/enroll', checkModuleAccess('sales'), (req, res, next) =>
 
 
 // Client routes - Admin only
+router.post('/clients/bulk/delete', checkModuleAccess('sales'), bulkDeleteClients);
+
 router.route('/clients')
   .get(checkModuleAccess('sales'), getClients)
   .post(checkModuleAccess('sales'), createClient);

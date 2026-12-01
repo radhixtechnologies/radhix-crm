@@ -115,35 +115,31 @@ const clientSchema = new mongoose.Schema({
 // ═══════════════════════════════════════════════════════
 // CASCADE DELETE PROTECTION
 // ═══════════════════════════════════════════════════════
-clientSchema.pre('deleteOne', { document: true, query: false }, async function(next) {
-  try {
-    const Deal = require('./Deal');
-    
-    // Check for active deals (not won or lost)
-    const activeDeals = await Deal.countDocuments({
-      client: this._id,
-      status: 'open'
-    });
+clientSchema.pre('deleteOne', { document: true, query: false }, async function() {
+  if (this._forceDelete) return;
 
-    if (activeDeals > 0) {
-      const error = new Error(
-        `Cannot delete client "${this.name}". There are ${activeDeals} active deal(s) associated with this client. Please close or reassign the deals first.`
-      );
-      error.statusCode = 400;
-      throw error;
-    }
+  const Deal = require('./Deal');
 
-    // Also check for any deals in general (won/lost/open)
-    const totalDeals = await Deal.countDocuments({ client: this._id });
-    
-    if (totalDeals > 0) {
-      console.log(`⚠️ Warning: Deleting client with ${totalDeals} historical deal(s)`);
-      // Allow deletion but log warning for audit purposes
-    }
+  // Check for active non-deleted open deals
+  const activeDeals = await Deal.countDocuments({
+    client: this._id,
+    status: 'open',
+    isDeleted: { $ne: true },
+  });
 
-    next();
-  } catch (error) {
-    next(error);
+  if (activeDeals > 0) {
+    const error = new Error(
+      `Cannot delete client "${this.name}". There are ${activeDeals} active deal(s) associated with this client. Please close or reassign the deals first.`
+    );
+    error.statusCode = 400;
+    error.code = 'ACTIVE_DEALS_EXIST';
+    error.activeDealsCount = activeDeals;
+    throw error;
+  }
+
+  const totalDeals = await Deal.countDocuments({ client: this._id, isDeleted: { $ne: true } });
+  if (totalDeals > 0) {
+    console.log(`⚠️ Warning: Deleting client with ${totalDeals} historical deal(s)`);
   }
 });
 
