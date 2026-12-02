@@ -9,6 +9,7 @@ import LeadTable from '../../components/Sales/LeadTable';
 import LeadKanban from '../../components/Sales/LeadKanban';
 import ImportLeadsModal from '../../components/Sales/ImportLeadsModal';
 import MetaAdsModal from '../../components/Sales/MetaAdsModal';
+import JustdialSyncModal from '../../components/Sales/JustdialSyncModal';
 import WhatsAppBroadcastModal from '../../components/marketing/WhatsAppBroadcastModal';
 import ScheduleFollowUpModal from '../../components/Sales/ScheduleFollowUpModal';
 import Loader from '../../components/common/Loader';
@@ -67,6 +68,7 @@ const LeadList = () => {
   const [leadSummary, setLeadSummary] = useState({ total: 0, new: 0, qualified: 0, converted: 0 });
   const [showImportModal, setShowImportModal] = useState(false);
   const [showMetaModal, setShowMetaModal] = useState(false);
+  const [showJustdialModal, setShowJustdialModal] = useState(false);
   const [exporting, setExporting] = useState(false);
   const [showMyLeadsOnly, setShowMyLeadsOnly] = useState(isSalesRep);
   const [bulkEmployeeId, setBulkEmployeeId] = useState('');
@@ -364,6 +366,39 @@ const LeadList = () => {
             }}
           >
             <FaFacebook style={{ fontSize: '15px' }} /> Meta Ads Sync
+          </button>
+          <button
+            type="button"
+            className="btn btn-outline"
+            onClick={() => setShowJustdialModal(true)}
+            title="Justdial Lead Sync (GET/POST Webhook & CSV)"
+            style={{
+              display: 'inline-flex',
+              alignItems: 'center',
+              gap: '6px',
+              borderColor: '#d97706',
+              color: '#b45309',
+              backgroundColor: '#fffbeb',
+              fontWeight: 600,
+            }}
+          >
+            <span
+              style={{
+                display: 'inline-flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                width: '18px',
+                height: '18px',
+                borderRadius: '4px',
+                background: '#d97706',
+                color: '#ffffff',
+                fontSize: '10px',
+                fontWeight: 800,
+              }}
+            >
+              JD
+            </span>
+            Justdial Sync
           </button>
           <button className="btn btn-outline" onClick={() => setShowImportModal(true)} title="Import leads from Excel or CSV">
             <FiUpload /> Import
@@ -1282,6 +1317,13 @@ const LeadList = () => {
         isOpen={showMetaModal}
         onClose={() => setShowMetaModal(false)}
         onLeadCreated={() => fetchLeads(false)}
+      />
+
+      <JustdialSyncModal
+        isOpen={showJustdialModal}
+        onClose={() => setShowJustdialModal(false)}
+        onLeadCreated={() => fetchLeads(false)}
+        onOpenImport={() => setShowImportModal(true)}
       />
 
       <WhatsAppBroadcastModal
