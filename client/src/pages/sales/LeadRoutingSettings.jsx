@@ -27,10 +27,10 @@ const PORTAL_CARDS = [
   },
   {
     key: 'justdial',
-    label: 'Justdial Lead Push',
+    label: 'Justdial Lead Push (GET & POST)',
     color: '#fef3c7',
     text: '#92400e',
-    hint: 'Supports Justdial leadid, name, mobile, email, area & category fields.',
+    hint: 'Supports Justdial HTTP GET & POST (leadid, prefix, name, mobile, phone, email, area, city, category, pincode) and returns RECEIVED.',
   },
   {
     key: 'tradeindia',
@@ -406,15 +406,54 @@ const LeadRoutingSettings = () => {
                 );
               })}
             </div>
+
+            <div
+              style={{
+                marginTop: '16px',
+                padding: '14px 16px',
+                borderRadius: '10px',
+                background: '#fffbeb',
+                border: '1px solid #fde68a',
+                fontSize: '13px',
+                color: '#78350f',
+                lineHeight: 1.6,
+              }}
+            >
+              <strong style={{ display: 'block', marginBottom: '4px', color: '#92400e' }}>
+                Justdial Leads Auto-Fetch Setup Steps:
+              </strong>
+              <div>1. Set a Security Secret above and click <strong>Save Routing Settings</strong>.</div>
+              <div>2. Copy the <strong>Justdial Lead Push</strong> Webhook URL above (works for both <code>GET</code> query push &amp; <code>POST</code> webhook).</div>
+              <div>3. Share this URL with your Justdial Account Manager / Seller Dashboard CRM Integration (if Justdial asks for plain text validation, append <code>&amp;format=text</code> to return exact <code>RECEIVED</code>).</div>
+              <div>4. For past/exported Justdial Excel/CSV leads, upload via <strong>Sales CRM &rarr; Leads &rarr; Import</strong> (source <code>justdial</code> auto-maps).</div>
+            </div>
           </div>
 
           <div className="routing-card">
-            <h3 className="routing-card-title">
-              <FiPlay color="#2563eb" /> Test Portal Lead Capture, Round-Robin & Duplicate Guard
-            </h3>
-            <p className="routing-card-sub" style={{ marginBottom: '14px' }}>
-              Simulate an incoming IndiaMART / Justdial / WordPress webhook lead right now — run it twice with the same phone number to see Duplicate Guard in action!
-            </p>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', flexWrap: 'wrap', gap: '10px' }}>
+              <div>
+                <h3 className="routing-card-title">
+                  <FiPlay color="#2563eb" /> Test Portal Lead Capture, Round-Robin & Duplicate Guard
+                </h3>
+                <p className="routing-card-sub" style={{ marginBottom: '14px' }}>
+                  Simulate an incoming IndiaMART / Justdial / WordPress webhook lead right now — run it twice with the same phone number to see Duplicate Guard in action!
+                </p>
+              </div>
+              <button
+                type="button"
+                className="btn btn-sm btn-secondary"
+                onClick={() => setTestPayload({
+                  provider: 'justdial',
+                  name: 'Ramesh Verma',
+                  phone: '+91 98112 33445',
+                  email: 'ramesh.verma@example.com',
+                  company: 'Verma Interiors',
+                  message: 'Justdial inquiry | Category: Interior Designers | Area: Andheri West, Mumbai',
+                })}
+              >
+                Load Justdial Sample
+              </button>
+            </div>
 
             <form onSubmit={handleRunTest}>
               <div className="routing-form-row">

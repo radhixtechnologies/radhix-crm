@@ -110,8 +110,9 @@ const parseExternalLeadPayload = (provider = 'custom', rawBody = {}) => {
   const prov = String(provider || 'custom').toLowerCase();
   const body = rawBody?.RESPONSE && typeof rawBody.RESPONSE === 'object' ? rawBody.RESPONSE : rawBody || {};
 
+  const prefix = pickFirstNonEmpty(body.prefix, body.salutation);
   const firstLast = `${pickFirstNonEmpty(body.first_name, body.firstName)} ${pickFirstNonEmpty(body.last_name, body.lastName)}`.trim();
-  const name = pickFirstNonEmpty(
+  const rawName = pickFirstNonEmpty(
     body.SENDER_NAME,
     body.sender_name,
     body.full_name,
@@ -120,12 +121,17 @@ const parseExternalLeadPayload = (provider = 'custom', rawBody = {}) => {
     body['your-name'],
     firstLast
   );
+  const name = rawName && prefix && !rawName.toLowerCase().startsWith(prefix.toLowerCase())
+    ? `${prefix} ${rawName}`.trim()
+    : rawName;
+
+  // Prefer mobile over phone (Justdial sends both `mobile` and optional landline `phone`)
   const phone = pickFirstNonEmpty(
     body.SENDER_MOBILE,
     body.SENDER_MOBILE_ALT,
     body.sender_mobile,
-    body.phone,
     body.mobile,
+    body.phone,
     body.phone_number,
     body.tel,
     body['your-phone']
@@ -142,8 +148,12 @@ const parseExternalLeadPayload = (provider = 'custom', rawBody = {}) => {
     body.company,
     body.company_name
   );
-  const industry = pickFirstNonEmpty(body.category, body.industry, body.QUERY_MCAT_NAME);
-  const city = pickFirstNonEmpty(body.SENDER_CITY, body.city, body.area);
+  const industry = pickFirstNonEmpty(body.category, body.industry, body.QUERY_MCAT_NAME, body.leadtype);
+  const area = pickFirstNonEmpty(body.area, body.brancharea);
+  const city = pickFirstNonEmpty(body.SENDER_CITY, body.city);
+  const locationParts = [area, city, pickFirstNonEmpty(body.pincode, body.branchpin)].filter(Boolean);
+  const locationText = [...new Set(locationParts)].join(', ');
+
   const productOrSubject = pickFirstNonEmpty(
     body.QUERY_PRODUCT_NAME,
     body.product_name,
@@ -158,6 +168,9 @@ const parseExternalLeadPayload = (provider = 'custom', rawBody = {}) => {
     body.requirement,
     body.comments
   );
+  const externalId = pickFirstNonEmpty(body.UNIQUE_QUERY_ID, body.leadid, body.parentid, body.id);
+  const leadType = pickFirstNonEmpty(body.leadtype);
+  const callTime = [pickFirstNonEmpty(body.date), pickFirstNonEmpty(body.time)].filter(Boolean).join(' ');
 
   const allowedSource = ['indiamart', 'justdial', 'tradeindia', 'website', 'meta', 'webhook'].includes(prov)
     ? prov
@@ -166,8 +179,12 @@ const parseExternalLeadPayload = (provider = 'custom', rawBody = {}) => {
       : 'webhook';
 
   const noteParts = [];
+  if (externalId) noteParts.push(`Ref ID: ${externalId}`);
+  if (leadType) noteParts.push(`Type: ${leadType}`);
   if (productOrSubject) noteParts.push(`Inquiry For: ${productOrSubject}`);
-  if (city) noteParts.push(`City/Area: ${city}`);
+  if (locationText) noteParts.push(`Location: ${locationText}`);
+  if (callTime) noteParts.push(`Time: ${callTime}`);
+  if (body.dncmobile !== undefined && String(body.dncmobile) === '1') noteParts.push('DNC Mobile: Yes');
   if (message) noteParts.push(`Details: ${message}`);
 
   return {
@@ -177,7 +194,7 @@ const parseExternalLeadPayload = (provider = 'custom', rawBody = {}) => {
     company,
     industry,
     source: allowedSource,
-    externalId: pickFirstNonEmpty(body.UNIQUE_QUERY_ID, body.leadid, body.id),
+    externalId,
     notesText: noteParts.join(' | '),
   };
 };

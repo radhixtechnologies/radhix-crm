@@ -139,6 +139,10 @@ const AddLead = () => {
                     onChange={update}
                   >
                     <option value="website">Website</option>
+                    <option value="justdial">Justdial</option>
+                    <option value="indiamart">IndiaMART</option>
+                    <option value="tradeindia">TradeIndia</option>
+                    <option value="meta">Meta Ads</option>
                     <option value="referral">Referral</option>
                     <option value="social-media">Social Media</option>
                     <option value="email">Email</option>

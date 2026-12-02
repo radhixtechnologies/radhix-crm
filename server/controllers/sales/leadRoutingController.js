@@ -12,9 +12,13 @@ const canManageSalesTeam = (user) => {
   return role === 'super_admin' || role === 'admin' || role.endsWith('_admin') || role.endsWith('_manager');
 };
 
-const buildExternalWebhookUrls = (req, secret = '') => {
+const buildExternalWebhookUrls = (req, secret = '', companyId = '') => {
   const base = (process.env.API_PUBLIC_URL || (req ? `${req.protocol}://${req.get('host')}` : 'http://localhost:5000')).replace(/\/$/, '');
-  const suffix = secret ? `?secret=${encodeURIComponent(secret)}` : '';
+  const queryParams = new URLSearchParams();
+  if (companyId) queryParams.set('companyId', String(companyId));
+  if (secret) queryParams.set('secret', String(secret));
+  const qs = queryParams.toString();
+  const suffix = qs ? `?${qs}` : '';
   return {
     indiamart: `${base}/api/webhooks/leads/indiamart${suffix}`,
     justdial: `${base}/api/webhooks/leads/justdial${suffix}`,
@@ -60,7 +64,7 @@ exports.getLeadRoutingConfig = async (req, res) => {
         slaHours: Number(routing.slaHours) || 4,
         hasWebhookSecret: Boolean(routing.externalWebhookSecret),
         webhookSecretMasked: routing.externalWebhookSecret ? maskApiKey(routing.externalWebhookSecret) : '',
-        webhookUrls: buildExternalWebhookUrls(req, routing.externalWebhookSecret),
+        webhookUrls: buildExternalWebhookUrls(req, routing.externalWebhookSecret, company?._id),
         salesPool: salesReps.map((rep) => ({
           _id: rep._id,
           employeeId: rep.employeeId,
@@ -139,7 +143,7 @@ exports.updateLeadRoutingConfig = async (req, res) => {
         slaHours: company.leadRouting.slaHours,
         hasWebhookSecret: Boolean(company.leadRouting.externalWebhookSecret),
         webhookSecretMasked: company.leadRouting.externalWebhookSecret ? maskApiKey(company.leadRouting.externalWebhookSecret) : '',
-        webhookUrls: buildExternalWebhookUrls(req, company.leadRouting.externalWebhookSecret),
+        webhookUrls: buildExternalWebhookUrls(req, company.leadRouting.externalWebhookSecret, company?._id),
       },
     });
   } catch (error) {
@@ -188,19 +192,38 @@ exports.simulateExternalLeadWebhook = async (req, res) => {
 exports.receiveExternalLeadWebhook = async (req, res) => {
   try {
     const provider = String(req.params.provider || 'custom').toLowerCase();
-    const company = req.query.companyId
-      ? await Company.findById(req.query.companyId)
-      : await Company.findOne().sort({ createdAt: 1 });
+    const providedSecret = req.query.secret || req.get('x-webhook-secret') || '';
 
-    const expectedSecret = company?.leadRouting?.externalWebhookSecret || '';
-    if (expectedSecret) {
-      const provided = req.query.secret || req.get('x-webhook-secret') || '';
-      if (provided !== expectedSecret) {
-        return res.status(401).json({ success: false, message: 'Invalid external lead webhook secret' });
-      }
+    let company = null;
+    if (req.query.companyId) {
+      company = await Company.findById(req.query.companyId);
+    } else if (providedSecret) {
+      company = await Company.findOne({ 'leadRouting.externalWebhookSecret': providedSecret });
+    }
+    if (!company) {
+      company = await Company.findOne().sort({ createdAt: 1 });
     }
 
-    const parsed = parseExternalLeadPayload(provider, req.body);
+    const expectedSecret = company?.leadRouting?.externalWebhookSecret || '';
+    if (expectedSecret && providedSecret !== expectedSecret) {
+      return res.status(401).json({ success: false, message: 'Invalid external lead webhook secret' });
+    }
+
+    // Justdial URL verification ping support
+    if (provider === 'justdial' && (req.query.ping === 'true' || req.query.verify === 'true')) {
+      return res.status(200).send('RECEIVED');
+    }
+
+    // Merge query parameters (Justdial HTTP GET Push) + JSON/form body (POST webhooks)
+    const rawPayload = {
+      ...(req.query || {}),
+      ...(req.body && typeof req.body === 'object' ? req.body : {}),
+    };
+    delete rawPayload.secret;
+    delete rawPayload.companyId;
+    delete rawPayload.format;
+
+    const parsed = parseExternalLeadPayload(provider, rawPayload);
     if (!parsed.phone && !parsed.email && !parsed.name) {
       return res.status(400).json({ success: false, message: 'Missing lead name/phone/email in webhook payload' });
     }
@@ -231,8 +254,15 @@ exports.receiveExternalLeadWebhook = async (req, res) => {
         .catch((err) => console.warn('External lead Auto AI Call skipped:', err.message));
     }
 
-    res.status(isDuplicate ? 200 : 201).json({
+    if (provider === 'justdial' && (req.query.format === 'text' || req.get('accept') === 'text/plain')) {
+      return res.status(200).send('RECEIVED');
+    }
+
+    const statusCode = req.method === 'GET' || isDuplicate ? 200 : 201;
+    res.status(statusCode).json({
       success: true,
+      status: 'RECEIVED',
+      message: 'RECEIVED',
       isDuplicate,
       roundRobinAssigned,
       leadId: lead._id,

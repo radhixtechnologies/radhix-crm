@@ -19,7 +19,7 @@ const isValidEmail = (email) => {
     return emailRegex.test(String(email).trim());
 };
 
-const VALID_SOURCES = ['website', 'referral', 'social-media', 'email', 'phone', 'campaign', 'meta', 'other'];
+const VALID_SOURCES = ['website', 'referral', 'social-media', 'email', 'phone', 'campaign', 'meta', 'indiamart', 'justdial', 'tradeindia', 'webhook', 'other'];
 const VALID_STATUSES = ['new', 'contacted', 'qualified', 'converted', 'lost'];
 
 const normalizeSource = (source, hasMetaInfo = false) => {
@@ -27,6 +27,9 @@ const normalizeSource = (source, hasMetaInfo = false) => {
     if (!source) return 'website';
     const s = String(source).toLowerCase().trim().replace(/\s+/g, '-');
     if (s.includes('meta') || s.includes('facebook') || s.includes('instagram') || s === 'fb' || s === 'ig') return 'meta';
+    if (s.includes('justdial') || s === 'jd') return 'justdial';
+    if (s.includes('indiamart')) return 'indiamart';
+    if (s.includes('tradeindia')) return 'tradeindia';
     return VALID_SOURCES.includes(s) ? s : 'other';
 };
 
@@ -137,13 +140,13 @@ const mapRowToLead = (rawRow) => {
             if (!isNaN(num)) value = num;
         }
 
-        // Industry
-        else if (key === 'industry' || key === 'sector') {
+        // Industry / Category
+        else if (key === 'industry' || key === 'sector' || key === 'category') {
             industry = val;
         }
 
         // Notes / Query
-        else if (key === 'notes' || key === 'note' || key === 'message' || key === 'comments' || key === 'query' || key === 'inquiry') {
+        else if (key === 'notes' || key === 'note' || key === 'message' || key === 'comments' || key === 'query' || key === 'inquiry' || key === 'requirement') {
             notes = val;
         }
     }

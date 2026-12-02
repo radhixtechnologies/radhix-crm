@@ -748,6 +748,9 @@ const LeadList = () => {
                   >
                     <option value="">All Sources</option>
                     <option value="meta">Meta (Facebook / Instagram)</option>
+                    <option value="justdial">Justdial</option>
+                    <option value="indiamart">IndiaMART</option>
+                    <option value="tradeindia">TradeIndia</option>
                     <option value="website">Website</option>
                     <option value="referral">Referral</option>
                     <option value="social-media">Social Media</option>

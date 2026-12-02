@@ -121,7 +121,20 @@ const LeadTable = ({
       case 'social-media': return '#8b5cf6';
       case 'campaign': return '#f59e0b';
       case 'meta': return '#0866ff';
+      case 'justdial': return '#d97706';
+      case 'indiamart': return '#2563eb';
+      case 'tradeindia': return '#7c3aed';
       default: return '#6b7280';
+    }
+  };
+
+  const formatSourceLabel = (source) => {
+    switch (source) {
+      case 'meta': return 'Meta Ads';
+      case 'justdial': return 'Justdial';
+      case 'indiamart': return 'IndiaMART';
+      case 'tradeindia': return 'TradeIndia';
+      default: return source || 'N/A';
     }
   };
 
@@ -235,7 +248,7 @@ const LeadTable = ({
                       textTransform: 'capitalize'
                     }}
                   >
-                    {lead.source === 'meta' ? 'Meta Ads' : (lead.source || 'N/A')}
+                    {formatSourceLabel(lead.source)}
                   </span>
                   {lead.source === 'meta' && (lead.metaAttribution?.adName || lead.metaAttribution?.platform) && (
                     <div style={{ fontSize: '10.5px', marginTop: '4px', color: '#0866ff', fontWeight: 600, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', maxWidth: '130px' }} title={lead.metaAttribution.adName || lead.metaAttribution.platform}>
