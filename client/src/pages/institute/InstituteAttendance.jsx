@@ -34,11 +34,11 @@ const InstituteAttendance = () => {
   const [error, setError] = useState('');
   const [successMsg, setSuccessMsg] = useState('');
 
-  // Load batches
+  // Load batches (allow active, upcoming, and completed cohorts; exclude cancelled)
   useEffect(() => {
-    instituteService.getBatches({ status: 'active' })
+    instituteService.getBatches()
       .then((res) => {
-        const list = res.data?.data || [];
+        const list = (res.data?.data || []).filter((b) => b.status !== 'cancelled');
         setBatches(list);
         if (list.length > 0) {
           setSelectedBatchId((prev) => prev || list[0]._id);
@@ -84,6 +84,7 @@ const InstituteAttendance = () => {
       setHistory(res.data?.data || []);
     } catch (err) {
       console.error('Error fetching attendance history:', err);
+      setError(err.response?.data?.message || 'Could not load attendance history.');
     } finally {
       setLoadingHistory(false);
     }
@@ -173,9 +174,10 @@ const InstituteAttendance = () => {
             value={selectedBatchId}
             onChange={(e) => setSelectedBatchId(e.target.value)}
           >
+            {batches.length === 0 && <option value="">No batches available</option>}
             {batches.map((b) => (
               <option key={b._id} value={b._id}>
-                {b.name} ({b.course?.name || 'General'})
+                {b.name} ({b.course?.name || 'General'}){b.status && b.status !== 'active' ? ` [${b.status}]` : ''}
               </option>
             ))}
           </select>
@@ -408,7 +410,7 @@ const InstituteAttendance = () => {
                 <tbody>
                   {history.map((h) => (
                     <tr key={h._id}>
-                      <td><strong>{new Date(h.date).toLocaleDateString()}</strong></td>
+                      <td><strong>{h.date ? new Date(h.date).toLocaleDateString() : '—'}</strong></td>
                       <td>{h.batch?.name}</td>
                       <td>{h.totalStudents}</td>
                       <td><span style={{ color: '#059669', fontWeight: 600 }}>{h.present}</span></td>

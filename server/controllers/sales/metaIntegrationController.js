@@ -1,6 +1,7 @@
 const Lead = require('../../models/Lead');
-const Company = require('../../models/Company');
+const Employee = require('../../models/Employee');
 const { executeWorkflowEngine } = require('../workflowController');
+const { getTenantCompanyId } = require('../../utils/tenantHelper');
 
 // @desc    Get Meta Webhook & Integration Configuration
 // @route   GET /api/sales/meta-integration/config
@@ -10,7 +11,7 @@ exports.getMetaConfig = async (req, res) => {
     const protocol = req.protocol || 'http';
     const host = req.get('host') || 'localhost:5000';
     const webhookUrl = `${protocol}://${host}/api/webhooks/meta`;
-    const verifyToken = process.env.META_VERIFY_TOKEN || 'radhix_meta_token_2026';
+    const verifyToken = process.env.META_VERIFY_TOKEN || '';
     const hasSecret = Boolean(process.env.META_APP_SECRET);
     const hasToken = Boolean(process.env.META_PAGE_ACCESS_TOKEN);
     const pageId = process.env.META_PAGE_ID || null;
@@ -47,14 +48,12 @@ exports.createMetaTestLead = async (req, res) => {
       campaignName,
       platform = 'fb',
       notes
-    } = req.body;
+    } = req.body || {};
 
-    // Resolve tenant company
-    let tenantCompany = req.user?.tenantCompany;
-    if (!tenantCompany) {
-      const firstCompany = await Company.findOne().sort({ createdAt: 1 });
-      if (firstCompany) tenantCompany = firstCompany._id;
-    }
+    const tenantCompany = (await getTenantCompanyId(req.user)) || null;
+    const emp = req.user?._id
+      ? await Employee.findOne({ user: req.user._id, deletedAt: null }).select('_id').lean()
+      : null;
 
     const testId = 'meta_test_' + Date.now();
 
@@ -66,7 +65,8 @@ exports.createMetaTestLead = async (req, res) => {
       industry: industry || 'Technology',
       source: 'meta',
       tenantCompany,
-      assignedTo: req.user?._id,
+      assignedTo: emp?._id || null,
+      createdBy: req.user?._id || null,
       metaLeadId: testId,
       metaAttribution: {
         pageId: process.env.META_PAGE_ID || '104928392019482',

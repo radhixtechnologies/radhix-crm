@@ -3,7 +3,16 @@ const Course = require('../../models/Course');
 const Student = require('../../models/Student');
 const { applyTenantScope, getTenantCompanyId } = require('../../utils/tenantHelper');
 
-const sendError = (res, error) => res.status(error.statusCode || 500).json({ success: false, message: error.message });
+const sendError = (res, error) => {
+  if (error?.name === 'ValidationError') {
+    const msg = Object.values(error.errors || {}).map((e) => e.message).join(', ') || error.message;
+    return res.status(400).json({ success: false, message: msg });
+  }
+  if (error?.name === 'CastError') {
+    return res.status(400).json({ success: false, message: 'Invalid batch ID' });
+  }
+  return res.status(error.statusCode || 500).json({ success: false, message: error.message });
+};
 
 // GET /api/institute/batches
 exports.getBatches = async (req, res) => {
@@ -55,7 +64,8 @@ exports.getBatches = async (req, res) => {
 // GET /api/institute/batches/:id
 exports.getBatch = async (req, res) => {
   try {
-    const batch = await Batch.findById(req.params.id)
+    const batchScope = await applyTenantScope({ _id: req.params.id }, req.user);
+    const batch = await Batch.findOne(batchScope)
       .populate('course', 'name code baseFee duration isActive')
       .lean();
 
@@ -90,7 +100,7 @@ exports.getBatch = async (req, res) => {
 // POST /api/institute/batches
 exports.createBatch = async (req, res) => {
   try {
-    const { name, course: courseId, startDate, endDate, schedule, capacity, instructor, status } = req.body;
+    const { name, course: courseId, startDate, endDate, schedule, capacity, instructor, status } = req.body || {};
 
     if (!name || !name.trim()) {
       return res.status(400).json({ success: false, message: 'Batch name is required' });
@@ -116,13 +126,14 @@ exports.createBatch = async (req, res) => {
       return res.status(400).json({ success: false, message: 'Capacity must be at least 1' });
     }
 
-    // Verify course exists
-    const course = await Course.findById(courseId);
+    // Verify course exists within tenant scope
+    const courseScope = await applyTenantScope({ _id: courseId }, req.user);
+    const course = await Course.findOne(courseScope);
     if (!course) {
       return res.status(404).json({ success: false, message: 'Referenced course does not exist' });
     }
 
-    const btcCompanyId = await getTenantCompanyId(req.user);
+    const btcCompanyId = course.company || (await getTenantCompanyId(req.user));
     const batch = await Batch.create({
       company: btcCompanyId || null,
       name: name.trim(),
@@ -146,15 +157,17 @@ exports.createBatch = async (req, res) => {
 // PUT /api/institute/batches/:id
 exports.updateBatch = async (req, res) => {
   try {
-    const { name, course: courseId, startDate, endDate, schedule, capacity, instructor, status } = req.body;
+    const { name, course: courseId, startDate, endDate, schedule, capacity, instructor, status } = req.body || {};
 
-    const batch = await Batch.findById(req.params.id);
+    const batchScope = await applyTenantScope({ _id: req.params.id }, req.user);
+    const batch = await Batch.findOne(batchScope);
     if (!batch) {
       return res.status(404).json({ success: false, message: 'Batch not found' });
     }
 
     if (courseId && courseId !== String(batch.course)) {
-      const course = await Course.findById(courseId);
+      const courseScope = await applyTenantScope({ _id: courseId }, req.user);
+      const course = await Course.findOne(courseScope);
       if (!course) {
         return res.status(404).json({ success: false, message: 'Referenced course does not exist' });
       }
@@ -207,7 +220,8 @@ exports.updateBatch = async (req, res) => {
 // DELETE /api/institute/batches/:id
 exports.deleteBatch = async (req, res) => {
   try {
-    const batch = await Batch.findById(req.params.id);
+    const batchScope = await applyTenantScope({ _id: req.params.id }, req.user);
+    const batch = await Batch.findOne(batchScope);
     if (!batch) {
       return res.status(404).json({ success: false, message: 'Batch not found' });
     }
@@ -221,7 +235,7 @@ exports.deleteBatch = async (req, res) => {
       });
     }
 
-    await Batch.findByIdAndDelete(req.params.id);
+    await Batch.findByIdAndDelete(batch._id);
     res.json({ success: true, message: 'Batch deleted successfully' });
   } catch (error) {
     sendError(res, error);

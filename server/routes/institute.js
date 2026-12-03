@@ -1,6 +1,6 @@
 const express = require('express');
 const router = express.Router();
-const { protect, checkModuleAccess } = require('../middlewares/auth');
+const { protect, checkModuleAccess, requireIndustrySuite } = require('../middlewares/auth');
 
 // Controllers
 const courseController = require('../controllers/institute/courseController');
@@ -14,6 +14,7 @@ const reportController = require('../controllers/institute/reportController');
 // All institute routes require authentication and sales/institute module access
 router.use(protect);
 router.use(checkModuleAccess('sales'));
+router.use(requireIndustrySuite('institute'));
 
 // 1. Courses
 router.route('/courses')

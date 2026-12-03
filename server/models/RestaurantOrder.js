@@ -8,7 +8,7 @@ const restaurantOrderLineSchema = new mongoose.Schema({
 }, { _id: false });
 
 const restaurantOrderSchema = new mongoose.Schema({
-  orderNumber: { type: String, trim: true, uppercase: true, unique: true, sparse: true, maxlength: 40 },
+  orderNumber: { type: String, trim: true, uppercase: true, maxlength: 40 },
   customer: { type: mongoose.Schema.Types.ObjectId, ref: 'RestaurantCustomer', default: null },
   guestName: { type: String, default: '', trim: true, maxlength: 160 },
   orderType: { type: String, enum: ['dine_in', 'takeaway', 'delivery'], default: 'dine_in', index: true },
@@ -25,5 +25,6 @@ const restaurantOrderSchema = new mongoose.Schema({
 }, { timestamps: true });
 
 restaurantOrderSchema.index({ status: 1, createdAt: -1 });
+restaurantOrderSchema.index({ company: 1, orderNumber: 1 }, { unique: true, sparse: true });
 
 module.exports = mongoose.model('RestaurantOrder', restaurantOrderSchema);

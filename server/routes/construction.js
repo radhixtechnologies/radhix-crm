@@ -1,9 +1,9 @@
 const express = require('express');
-const { protect, checkModuleAccess } = require('../middlewares/auth');
+const { protect, checkModuleAccess, requireIndustrySuite } = require('../middlewares/auth');
 const controller = require('../controllers/constructionController');
 
 const router = express.Router();
-router.use(protect, checkModuleAccess('sales'));
+router.use(protect, checkModuleAccess('sales'), requireIndustrySuite('construction'));
 
 router.get('/summary', controller.getSummary);
 router.route('/projects')

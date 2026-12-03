@@ -21,8 +21,7 @@ import { SelectAllCheckbox, RowCheckbox } from '../../components/common/Selectio
 import useBulkSelect from '../../hooks/useBulkSelect';
 import { runBulkSettled } from '../../utils/bulkActions';
 import '../../styles/finance/payments-modern.css';
-
-const API_URL = import.meta.env.VITE_API_URL || 'http://localhost:5000/api';
+import { API_URL } from '../../services/api';
 
 const Payments = () => {
     const navigate = useNavigate();

@@ -37,7 +37,7 @@ const EmailComposeModal = ({ isOpen, onClose, lead, onEmailQueued }) => {
         }
 
         // Navigate to the email creation page with pre-filled data
-        navigate('/marketing/emails/create', {
+        navigate('/marketing/emails/new', {
             state: {
                 prefilled: {
                     recipientType: 'manual',

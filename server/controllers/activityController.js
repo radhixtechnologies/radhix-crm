@@ -1,5 +1,26 @@
+const mongoose = require('mongoose');
 const Activity = require('../models/Activity');
 const User = require('../models/User');
+const {
+    applyTenantScope,
+    getTenantCompanyId,
+    isTeamManagerOrAdmin,
+    intersectQuery,
+    resolveOwnAssigneeIds,
+} = require('../utils/tenantHelper');
+
+const buildActivityAccessQuery = async (baseQuery, user) => {
+    let query = { ...(baseQuery || {}) };
+    if (!isTeamManagerOrAdmin(user)) {
+        const { ownUserId, assigneeIds } = await resolveOwnAssigneeIds(user);
+        const conds = [
+            ...(assigneeIds.length ? [{ assignedTo: { $in: assigneeIds } }, { participants: { $in: assigneeIds } }] : []),
+            ...(ownUserId ? [{ createdBy: ownUserId }] : []),
+        ];
+        query = intersectQuery(query, conds.length > 0 ? { $or: conds } : { _id: null });
+    }
+    return applyTenantScope(query, user, 'default');
+};
 
 // @desc    Get all activities with filtering
 // @route   GET /api/activities
@@ -18,14 +39,15 @@ exports.getActivities = async (req, res) => {
             sortOrder = 'desc',
         } = req.query;
 
-        const query = {};
+        let query = {};
 
+        const isManager = isTeamManagerOrAdmin(req.user);
         if (type) query.type = type;
         if (status) query.status = status;
-        if (assignedTo) query.assignedTo = assignedTo;
+        if (assignedTo && mongoose.isValidObjectId(assignedTo) && isManager) query.assignedTo = assignedTo;
 
         // Filter by Related Entity (e.g. Lead, Contact)
-        if (relatedToEntity && relatedToId) {
+        if (relatedToEntity && relatedToId && mongoose.isValidObjectId(relatedToId)) {
             query['relatedTo.entityType'] = relatedToEntity;
             query['relatedTo.entityId'] = relatedToId;
         }
@@ -34,49 +56,41 @@ exports.getActivities = async (req, res) => {
         const roleSlug = typeof req.user.role === 'object' ? req.user.role?.slug : req.user.role;
         const Employee = require('../models/Employee');
 
-        if (roleSlug === 'super_admin') {
-            // Super Admin can see all activities - no additional filter
-        } else if (roleSlug?.includes('employee')) {
-            const employee = await Employee.findOne({ user: req.user._id });
-            if (employee) {
-                query.$or = [{ assignedTo: employee._id }, { 'participants': employee._id }];
-            }
-        } else if (roleSlug === 'admin' || roleSlug?.endsWith('_admin')) {
-            // Admins see activities of employees in their related department
-            const employee = await Employee.findOne({ user: req.user._id });
+        if (!isManager) {
+            query = await buildActivityAccessQuery(query, req.user);
+        } else if (roleSlug === 'super_admin') {
+            query = await applyTenantScope(query, req.user, 'default');
+        } else {
+            const employee = await Employee.findOne({ user: req.user._id, deletedAt: null });
             const dept = employee ? employee.department : req.user.department;
 
-            if (dept) {
-                const deptEmployees = await Employee.find({ department: dept }).select('_id');
+            if (dept && roleSlug !== 'admin') {
+                const empFilter = await applyTenantScope({ department: dept, deletedAt: null }, req.user, 'employee');
+                const deptEmployees = await Employee.find(empFilter).select('_id');
                 const deptEmpIds = deptEmployees.map(e => e._id);
 
-                query.$or = [
-                    { assignedTo: { $in: deptEmpIds } },
-                    { participants: { $in: deptEmpIds } },
-                    { createdBy: req.user._id }
-                ];
-            } else {
-                // Fallback: only see their own/created activities
-                query.$or = [
-                    { assignedTo: employee ? employee._id : null },
-                    { createdBy: req.user._id }
-                ];
+                query = intersectQuery(query, {
+                    $or: [
+                        { assignedTo: { $in: deptEmpIds } },
+                        { participants: { $in: deptEmpIds } },
+                        { createdBy: req.user._id }
+                    ]
+                });
             }
+            query = await applyTenantScope(query, req.user, 'default');
         }
 
-        const skip = (page - 1) * limit;
-        const sort = { [sortBy]: sortOrder === 'asc' ? 1 : -1 };
+        const parsedPage = Math.max(1, parseInt(page, 10) || 1);
+        const parsedLimit = Math.min(100, Math.max(1, parseInt(limit, 10) || 20));
+        const skip = (parsedPage - 1) * parsedLimit;
 
         const activities = await Activity.find(query)
-            .populate('assignedTo', 'user employeeId designation')
+            .populate({ path: 'assignedTo', select: 'user employeeId designation', populate: { path: 'user', select: 'name email' } })
             .populate('participants', 'user employeeId')
-            .sort({ createdAt: -1, scheduledAt: -1 })  // Most recent first
+            .populate('createdBy', 'name')
+            .sort({ createdAt: -1, scheduledAt: -1 })
             .skip(skip)
-            .limit(parseInt(limit));
-
-        // Populate createdBy
-        await Activity.populate(activities, { path: 'createdBy', select: 'name' });
-        await Activity.populate(activities, { path: 'assignedTo.user', select: 'name email' });
+            .limit(parsedLimit);
 
         const totalItems = await Activity.countDocuments(query);
 
@@ -85,10 +99,10 @@ exports.getActivities = async (req, res) => {
             data: {
                 activities,
                 pagination: {
-                    currentPage: parseInt(page),
-                    totalPages: Math.ceil(totalItems / limit),
+                    currentPage: parsedPage,
+                    totalPages: Math.ceil(totalItems / parsedLimit),
                     totalItems,
-                    itemsPerPage: parseInt(limit),
+                    itemsPerPage: parsedLimit,
                 },
             },
         });
@@ -103,9 +117,8 @@ exports.getActivities = async (req, res) => {
 // @access  Private
 exports.createActivity = async (req, res) => {
     try {
-        // Find employee record for current user
         const Employee = require('../models/Employee');
-        const employee = await Employee.findOne({ user: req.user._id });
+        const employee = await Employee.findOne({ user: req.user._id, deletedAt: null });
 
         if (!employee) {
             return res.status(400).json({
@@ -114,18 +127,23 @@ exports.createActivity = async (req, res) => {
             });
         }
 
+        const companyId = await getTenantCompanyId(req.user);
+        const payload = { ...(req.body || {}) };
+        delete payload._id;
+        delete payload.company;
+
+        const isManager = isTeamManagerOrAdmin(req.user);
         const activityData = {
-            ...req.body,
+            ...payload,
+            company: companyId || null,
             createdBy: req.user._id,
-            assignedTo: req.body.assignedTo || employee._id // Use provided assignedTo or default to current user's employee ID
+            assignedTo: isManager ? (payload.assignedTo || employee._id) : employee._id,
         };
 
         const activity = await Activity.create(activityData);
 
-        // Populate for immediate return
         const populatedActivity = await Activity.findById(activity._id)
-            .populate('assignedTo', 'user')
-            .populate('assignedTo.user', 'name');
+            .populate({ path: 'assignedTo', select: 'user employeeId', populate: { path: 'user', select: 'name' } });
 
         res.status(201).json({
             success: true,
@@ -146,15 +164,23 @@ exports.createActivity = async (req, res) => {
 // @access  Private
 exports.updateActivity = async (req, res) => {
     try {
-        const updates = req.body;
+        if (!mongoose.isValidObjectId(req.params.id)) {
+            return res.status(400).json({ success: false, message: 'Invalid activity id' });
+        }
+        const updates = { ...(req.body || {}) };
+        delete updates._id;
+        delete updates.company;
+        delete updates.createdBy;
+        if (!isTeamManagerOrAdmin(req.user)) {
+            delete updates.assignedTo;
+        }
 
-        // If setting status to completed, mark completedAt
         if (updates.status === 'completed' && !updates.completedAt) {
             updates.completedAt = new Date();
         }
 
-        const activity = await Activity.findByIdAndUpdate(
-            req.params.id,
+        const activity = await Activity.findOneAndUpdate(
+            await buildActivityAccessQuery({ _id: req.params.id }, req.user),
             updates,
             { new: true, runValidators: true }
         );
@@ -179,7 +205,12 @@ exports.updateActivity = async (req, res) => {
 // @access  Private
 exports.deleteActivity = async (req, res) => {
     try {
-        const activity = await Activity.findByIdAndDelete(req.params.id);
+        if (!mongoose.isValidObjectId(req.params.id)) {
+            return res.status(400).json({ success: false, message: 'Invalid activity id' });
+        }
+        const activity = await Activity.findOneAndDelete(
+            await buildActivityAccessQuery({ _id: req.params.id }, req.user)
+        );
 
         if (!activity) {
             return res.status(404).json({ success: false, message: 'Activity not found' });
@@ -197,54 +228,44 @@ exports.deleteActivity = async (req, res) => {
 // @access  Private
 exports.getUpcomingActivities = async (req, res) => {
     try {
-        const { limit = 5 } = req.query;
-        // Logic to get activities that are 'scheduled' and sorted by date asc (nearest first)
-        // Filter by assignedTo current user typically
+        const limit = Math.min(50, Math.max(1, parseInt(req.query.limit, 10) || 5));
 
-        // Find employee ID for current user
-        // const employee = await Employee.findOne({ user: req.user._id }); ... logic needed if strict
-
+        const isManager = isTeamManagerOrAdmin(req.user);
         const roleSlug = typeof req.user.role === 'object' ? req.user.role?.slug : req.user.role;
         const Employee = require('../models/Employee');
-        const query = {
+        let query = {
             status: { $in: ['scheduled', 'in-progress'] },
             scheduledAt: { $gte: new Date() }
         };
 
-        // Role-based filtering
-        if (roleSlug === 'super_admin') {
-            // No additional filter
-        } else if (roleSlug?.includes('employee')) {
-            const employee = await Employee.findOne({ user: req.user._id });
-            if (employee) {
-                query.$or = [{ assignedTo: employee._id }, { 'participants': employee._id }];
-            }
-        } else if (roleSlug === 'admin' || roleSlug?.endsWith('_admin')) {
-            const employee = await Employee.findOne({ user: req.user._id });
+        if (!isManager) {
+            query = await buildActivityAccessQuery(query, req.user);
+        } else if (roleSlug === 'super_admin') {
+            query = await applyTenantScope(query, req.user, 'default');
+        } else {
+            const employee = await Employee.findOne({ user: req.user._id, deletedAt: null });
             const dept = employee ? employee.department : req.user.department;
 
-            if (dept) {
-                const deptEmployees = await Employee.find({ department: dept }).select('_id');
+            if (dept && roleSlug !== 'admin') {
+                const empFilter = await applyTenantScope({ department: dept, deletedAt: null }, req.user, 'employee');
+                const deptEmployees = await Employee.find(empFilter).select('_id');
                 const deptEmpIds = deptEmployees.map(e => e._id);
 
-                query.$or = [
-                    { assignedTo: { $in: deptEmpIds } },
-                    { participants: { $in: deptEmpIds } },
-                    { createdBy: req.user._id }
-                ];
-            } else {
-                query.$or = [
-                    { assignedTo: employee ? employee._id : null },
-                    { createdBy: req.user._id }
-                ];
+                query = intersectQuery(query, {
+                    $or: [
+                        { assignedTo: { $in: deptEmpIds } },
+                        { participants: { $in: deptEmpIds } },
+                        { createdBy: req.user._id }
+                    ]
+                });
             }
+            query = await applyTenantScope(query, req.user, 'default');
         }
 
         const activities = await Activity.find(query)
             .sort({ scheduledAt: 1 })
-            .limit(parseInt(limit))
-            .populate('relatedTo.entityId', 'firstName lastName company name title subject'); // Polymorphic populate is tricky in Mongoose without proper refPath options often needing manual population or explicit ref paths. 
-        // Since 'refPath' is 'relatedTo.entityType', it should work if model names match.
+            .limit(limit)
+            .populate('relatedTo.entityId', 'firstName lastName company name title subject');
 
         res.status(200).json({
             success: true,

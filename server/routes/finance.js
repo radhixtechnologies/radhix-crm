@@ -134,7 +134,7 @@ router.post('/expenses/upload-receipt', uploadReceipt, (req, res) => {
       });
     }
 
-    const fileUrl = `/uploads/expenses/${req.file.filename}`;
+    const fileUrl = req.file.publicUrl;
 
     res.status(200).json({
       success: true,

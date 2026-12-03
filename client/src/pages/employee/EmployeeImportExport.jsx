@@ -1,6 +1,7 @@
 import { useState, useEffect } from 'react';
 import { useAuth } from '../../context/AuthContext';
 import { employeeService } from '../../services/employeeService';
+import { SERVER_ORIGIN } from '../../services/api';
 import Loader from '../../components/common/Loader';
 import { 
   FiDownload, 
@@ -241,8 +242,7 @@ const EmployeeImportExport = () => {
 
   const downloadErrorFile = (errorFileUrl) => {
     if (errorFileUrl) {
-      const apiBaseUrl = import.meta.env.VITE_API_URL || 'http://localhost:5000';
-      window.open(`${apiBaseUrl}${errorFileUrl}`, '_blank');
+      window.open(`${SERVER_ORIGIN}${errorFileUrl.startsWith('/') ? '' : '/'}${errorFileUrl}`, '_blank');
     }
   };
 

@@ -1,6 +1,12 @@
 const mongoose = require('mongoose');
 
 const goalSchema = new mongoose.Schema({
+  company: {
+    type: mongoose.Schema.Types.ObjectId,
+    ref: 'Company',
+    default: null,
+    index: true,
+  },
   employee: {
     type: mongoose.Schema.Types.ObjectId,
     ref: 'Employee',

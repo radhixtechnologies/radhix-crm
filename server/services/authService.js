@@ -27,7 +27,9 @@ class AuthService {
       throw new AppError('Please provide email and password', 400);
     }
 
-    const user = await User.findOne({ email: email.toLowerCase() }).select('+password').populate('company');
+    const user = await User.findOne({ email: email.toLowerCase() })
+      .select('+password')
+      .populate({ path: 'company', populate: { path: 'subscription.plan' } });
 
     if (!user) {
       throw new AppError('Invalid credentials', 401);
@@ -154,7 +156,8 @@ class AuthService {
    * @returns {Promise<Object>}
    */
   async getCurrentUser(userId) {
-    const user = await User.findById(userId).populate('company');
+    const user = await User.findById(userId)
+      .populate({ path: 'company', populate: { path: 'subscription.plan' } });
 
     if (!user) {
       throw new AppError('User not found', 404);
@@ -564,7 +567,7 @@ class AuthService {
    * @param {Object} user - User object
    * @returns {Object}
    */
-  getUserPermissions(user) {
+  async getUserPermissions(user) {
     const permissions = {
       canAccessEmployee: false,
       canAccessFinance: false,
@@ -574,28 +577,39 @@ class AuthService {
       canAccessSettings: false,
     };
 
-    // Handle both old string role and new role object
     const roleSlug = typeof user.role === 'object' ? user.role?.slug : user.role;
-    const roleModules = typeof user.role === 'object' ? user.role?.modules : [];
+    let roleModules = typeof user.role === 'object' && Array.isArray(user.role?.modules) ? user.role.modules : [];
+    if (roleModules.length === 0 && roleSlug && roleSlug !== 'super_admin') {
+      const roleDoc = await Role.findOne({ slug: roleSlug }).select('modules').lean();
+      if (Array.isArray(roleDoc?.modules)) {
+        roleModules = roleDoc.modules;
+      }
+    }
 
-    if (roleSlug === 'super_admin') {
-      // Super admin has access to all modules
+    const explicitAccess = user.modulesAccess || {};
+
+    if (roleSlug === 'super_admin' || explicitAccess.all === true) {
       permissions.canAccessEmployee = true;
       permissions.canAccessFinance = true;
       permissions.canAccessSales = true;
       permissions.canAccessHRM = true;
       permissions.canAccessDashboard = true;
-      permissions.canAccessSettings = true;
-    } else if (roleModules && roleModules.length > 0) {
-      // Use role modules for new permission system
-      permissions.canAccessEmployee = roleModules.includes('employee');
-      permissions.canAccessFinance = roleModules.includes('finance');
-      permissions.canAccessSales = roleModules.includes('sales');
-      permissions.canAccessHRM = roleModules.includes('hrm');
-      permissions.canAccessDashboard = roleModules.includes('dashboard');
-      permissions.canAccessSettings = roleModules.includes('settings');
+      permissions.canAccessSettings = roleSlug === 'super_admin';
+    } else if (roleSlug === 'admin') {
+      permissions.canAccessEmployee = true;
+      permissions.canAccessDashboard = true;
+      permissions.canAccessFinance = explicitAccess.finance === true;
+      permissions.canAccessSales = explicitAccess.sales === true;
+      permissions.canAccessHRM = explicitAccess.hrm === true;
+      permissions.canAccessSettings = explicitAccess.settings === true;
+    } else if (roleModules.length > 0) {
+      permissions.canAccessEmployee = roleModules.includes('employee') || explicitAccess.employee === true;
+      permissions.canAccessFinance = roleModules.includes('finance') || explicitAccess.finance === true;
+      permissions.canAccessSales = roleModules.includes('sales') || explicitAccess.sales === true;
+      permissions.canAccessHRM = roleModules.includes('hrm') || explicitAccess.hrm === true;
+      permissions.canAccessDashboard = roleModules.includes('dashboard') || explicitAccess.dashboard === true;
+      permissions.canAccessSettings = roleModules.includes('settings') || explicitAccess.settings === true;
     } else {
-      // Fallback: All users have access to employee module (My Profile)
       permissions.canAccessEmployee = true;
     }
 

@@ -6,6 +6,25 @@ const Lead = require('../../models/Lead');
 const Proposal = require('../../models/Proposal');
 const Quotation = require('../../models/Quotation');
 const FollowUp = require('../../models/FollowUp');
+const {
+  applyTenantScope,
+  getTenantCompanyId,
+  isTeamManagerOrAdmin,
+  intersectQuery,
+  resolveOwnAssigneeIds,
+} = require('../../utils/tenantHelper');
+
+const buildClientAccessQuery = async (baseQuery, user) => {
+  let query = { ...(baseQuery || {}) };
+  if (!isTeamManagerOrAdmin(user)) {
+    const { ownUserId, assigneeIds } = await resolveOwnAssigneeIds(user);
+    const ownershipFilter = ownUserId
+      ? { $or: [{ assignedTo: { $in: assigneeIds } }, { createdBy: ownUserId }] }
+      : { assignedTo: { $in: assigneeIds } };
+    query = intersectQuery(query, ownershipFilter);
+  }
+  return applyTenantScope(query, user);
+};
 
 const sendError = (res, error) => res.status(error.statusCode || 500).json({
   success: false,
@@ -29,28 +48,74 @@ const cleanupClientReferences = async (clientIds) => {
   ]);
 };
 
-const buildQuery = (req) => {
+const buildQuery = async (req) => {
   const { page = 1, limit = 10, search, status } = req.query;
-  const query = {};
-  if (search) query.$or = [{ name: { $regex: search, $options: 'i' } }, { email: { $regex: search, $options: 'i' } }, { company: { $regex: search, $options: 'i' } }];
+  let query = {};
+  if (search) {
+    const safeSearch = String(search).trim().slice(0, 100).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    if (safeSearch) {
+      query.$or = [
+        { name: { $regex: safeSearch, $options: 'i' } },
+        { email: { $regex: safeSearch, $options: 'i' } },
+        { company: { $regex: safeSearch, $options: 'i' } },
+      ];
+    }
+  }
   if (status) query.status = status;
-  return { query, page: Math.max(1, Number(page)), limit: Math.min(100, Math.max(1, Number(limit))) };
+  query = await buildClientAccessQuery(query, req.user);
+  return { query, page: Math.max(1, Number(page) || 1), limit: Math.min(100, Math.max(1, Number(limit) || 10)) };
 };
-exports.getClients = async (req, res) => { try { const { query, page, limit } = buildQuery(req); const [data, total] = await Promise.all([Client.find(query).sort({ createdAt: -1 }).skip((page - 1) * limit).limit(limit).lean(), Client.countDocuments(query)]); res.json({ success: true, data, total, page, pages: Math.ceil(total / limit) }); } catch (e) { sendError(res, e); } };
-exports.getClient = async (req, res) => { try { const data = await Client.findById(req.params.id).populate('linkedDeals'); if (!data) return res.status(404).json({ success: false, message: 'Client not found' }); res.json({ success: true, data }); } catch (e) { sendError(res, e); } };
-exports.createClient = async (req, res) => { try { const data = await Client.create(req.body); res.status(201).json({ success: true, data }); } catch (e) { sendError(res, e); } };
-exports.updateClient = async (req, res) => { try { const data = await Client.findByIdAndUpdate(req.params.id, { ...req.body, updatedAt: new Date() }, { new: true, runValidators: true }); if (!data) return res.status(404).json({ success: false, message: 'Client not found' }); res.json({ success: true, data }); } catch (e) { sendError(res, e); } };
+exports.getClients = async (req, res) => { try { const { query, page, limit } = await buildQuery(req); const [data, total] = await Promise.all([Client.find(query).sort({ createdAt: -1 }).skip((page - 1) * limit).limit(limit).lean(), Client.countDocuments(query)]); res.json({ success: true, data, total, page, pages: Math.ceil(total / limit) }); } catch (e) { sendError(res, e); } };
+exports.getClient = async (req, res) => { try { if (!mongoose.isValidObjectId(req.params.id)) return res.status(400).json({ success: false, message: 'Invalid client ID' }); const query = await buildClientAccessQuery({ _id: req.params.id }, req.user); const data = await Client.findOne(query).populate('linkedDeals'); if (!data) return res.status(404).json({ success: false, message: 'Client not found' }); res.json({ success: true, data }); } catch (e) { sendError(res, e); } };
+exports.createClient = async (req, res) => {
+  try {
+    const body = { ...(req.body || {}) };
+    delete body.company;
+    delete body.createdBy;
+    const isManager = isTeamManagerOrAdmin(req.user);
+    const { ownEmpId } = await resolveOwnAssigneeIds(req.user);
+    if (!isManager) {
+      body.assignedTo = ownEmpId || undefined;
+    } else if (!body.assignedTo && ownEmpId) {
+      body.assignedTo = ownEmpId;
+    }
+    const companyId = await getTenantCompanyId(req.user);
+    const data = await Client.create({ ...body, company: companyId || null, createdBy: req.user._id });
+    res.status(201).json({ success: true, data });
+  } catch (e) {
+    sendError(res, e);
+  }
+};
+exports.updateClient = async (req, res) => {
+  try {
+    if (!mongoose.isValidObjectId(req.params.id)) return res.status(400).json({ success: false, message: 'Invalid client ID' });
+    const updates = { ...(req.body || {}), updatedAt: new Date() };
+    delete updates.company;
+    delete updates.createdBy;
+    if (!isTeamManagerOrAdmin(req.user)) {
+      delete updates.assignedTo;
+    }
+    const query = await buildClientAccessQuery({ _id: req.params.id }, req.user);
+    const data = await Client.findOneAndUpdate(query, updates, { new: true, runValidators: true });
+    if (!data) return res.status(404).json({ success: false, message: 'Client not found' });
+    res.json({ success: true, data });
+  } catch (e) {
+    sendError(res, e);
+  }
+};
 exports.deleteClient = async (req, res) => {
   try {
+    if (!mongoose.isValidObjectId(req.params.id)) return res.status(400).json({ success: false, message: 'Invalid client ID' });
     const force = req.query.force === 'true' || req.body?.force === true;
-    const data = await Client.findById(req.params.id);
+    const query = await buildClientAccessQuery({ _id: req.params.id }, req.user);
+    const data = await Client.findOne(query);
     if (!data) return res.status(404).json({ success: false, message: 'Client not found' });
 
-    const activeDeals = await Deal.countDocuments({
+    const activeDeals = await Deal.countDocuments(await applyTenantScope({
       client: data._id,
       status: 'open',
       isDeleted: { $ne: true },
-    });
+    }, req.user, 'deal'));
 
     if (activeDeals > 0 && !force) {
       return res.status(400).json({
@@ -82,7 +147,8 @@ exports.bulkDeleteClients = async (req, res) => {
       return res.status(400).json({ success: false, message: 'No valid client IDs provided' });
     }
 
-    const clients = await Client.find({ _id: { $in: validIds } }).select('_id name').lean();
+    const scopeQuery = await buildClientAccessQuery({ _id: { $in: validIds } }, req.user);
+    const clients = await Client.find(scopeQuery).select('_id name').lean();
     if (clients.length === 0) {
       return res.status(404).json({ success: false, message: 'No matching clients found' });
     }
@@ -90,8 +156,9 @@ exports.bulkDeleteClients = async (req, res) => {
     const foundIds = clients.map((c) => c._id);
 
     if (!force) {
+      const openDealsMatch = await applyTenantScope({ client: { $in: foundIds }, status: 'open', isDeleted: { $ne: true } }, req.user, 'deal');
       const openDealsAgg = await Deal.aggregate([
-        { $match: { client: { $in: foundIds }, status: 'open', isDeleted: { $ne: true } } },
+        { $match: openDealsMatch },
         { $group: { _id: '$client', count: { $sum: 1 } } },
       ]);
 
@@ -114,7 +181,7 @@ exports.bulkDeleteClients = async (req, res) => {
       }
     }
 
-    const result = await Client.deleteMany({ _id: { $in: foundIds } });
+    const result = await Client.deleteMany(await buildClientAccessQuery({ _id: { $in: foundIds } }, req.user));
     await cleanupClientReferences(foundIds);
 
     res.json({
@@ -126,5 +193,5 @@ exports.bulkDeleteClients = async (req, res) => {
     sendError(res, e);
   }
 };
-exports.addContact = async (req, res) => { try { const data = await Client.findByIdAndUpdate(req.params.id, { $push: { contacts: req.body }, updatedAt: new Date() }, { new: true }); if (!data) return res.status(404).json({ success: false, message: 'Client not found' }); res.json({ success: true, data }); } catch (e) { sendError(res, e); } };
-exports.addNote = async (req, res) => { try { const data = await Client.findByIdAndUpdate(req.params.id, { $push: { notes: { content: req.body.content, addedBy: req.user._id } }, updatedAt: new Date() }, { new: true }); if (!data) return res.status(404).json({ success: false, message: 'Client not found' }); res.json({ success: true, data }); } catch (e) { sendError(res, e); } };
+exports.addContact = async (req, res) => { try { if (!mongoose.isValidObjectId(req.params.id)) return res.status(400).json({ success: false, message: 'Invalid client ID' }); const query = await buildClientAccessQuery({ _id: req.params.id }, req.user); const data = await Client.findOneAndUpdate(query, { $push: { contacts: req.body || {} }, updatedAt: new Date() }, { new: true }); if (!data) return res.status(404).json({ success: false, message: 'Client not found' }); res.json({ success: true, data }); } catch (e) { sendError(res, e); } };
+exports.addNote = async (req, res) => { try { if (!mongoose.isValidObjectId(req.params.id)) return res.status(400).json({ success: false, message: 'Invalid client ID' }); const query = await buildClientAccessQuery({ _id: req.params.id }, req.user); const data = await Client.findOneAndUpdate(query, { $push: { notes: { content: req.body?.content, addedBy: req.user._id } }, updatedAt: new Date() }, { new: true }); if (!data) return res.status(404).json({ success: false, message: 'Client not found' }); res.json({ success: true, data }); } catch (e) { sendError(res, e); } };

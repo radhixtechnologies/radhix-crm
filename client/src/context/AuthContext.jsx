@@ -169,9 +169,33 @@ export const AuthProvider = ({ children }) => {
   const getAccessibleModules = () => {
     if (!user) return ['employee'];
 
+    const ALL_MODULES = ['dashboard', 'employee', 'finance', 'sales', 'hrm', 'marketing', 'operations', 'inventory', 'support', 'reports_analytics', 'settings'];
+
     // Super Admin has access to all modules
     if (getUserRoleSlug() === 'super_admin') {
-      return ['dashboard', 'employee', 'finance', 'sales', 'hrm', 'marketing', 'operations', 'inventory', 'support', 'reports_analytics', 'settings'];
+      return ALL_MODULES;
+    }
+
+    // Tenant company owners / admins provisioned with `{ all: true }` unlock company CRM modules
+    const filterByPlan = (modules) => {
+      const subscription = user.company?.subscription;
+      const expiry = subscription?.status === 'trial'
+        ? subscription.trialEndsAt
+        : subscription?.status === 'active'
+          ? subscription.currentPeriodEnd
+          : null;
+      const expiresAt = expiry ? new Date(expiry) : null;
+      if (!user.company || !expiresAt || Number.isNaN(expiresAt.getTime()) || expiresAt <= new Date()) {
+        return [];
+      }
+
+      const planModules = subscription.plan?.allowedModules;
+      if (!Array.isArray(planModules)) return [];
+      return modules.filter((module) => planModules.includes('all') || planModules.includes(module));
+    };
+
+    if (user.modulesAccess?.all === true) {
+      return filterByPlan(ALL_MODULES);
     }
 
     // Start with modules assigned to the role
@@ -185,7 +209,7 @@ export const AuthProvider = ({ children }) => {
       .map(([module]) => module);
 
     if (getUserRoleSlug() === 'admin') {
-      return [...new Set(['employee', 'dashboard', ...explicitModules])];
+      return filterByPlan([...new Set(['employee', 'dashboard', ...explicitModules])]);
     }
 
     const modules = [...new Set([...roleModules, ...explicitModules])];
@@ -215,7 +239,7 @@ export const AuthProvider = ({ children }) => {
       }
     }
 
-    return modules;
+    return filterByPlan(modules);
   };
 
   // Check if user can access a specific module
@@ -229,12 +253,6 @@ export const AuthProvider = ({ children }) => {
       return true;
     }
 
-    // The employee module is core for all authenticated users; some legacy
-    // accounts still have an empty modulesAccess object.
-    if (module === 'employee') {
-      return true;
-    }
-
     // Check if module is in user's accessible modules
     const accessibleModules = getAccessibleModules();
     return accessibleModules.includes(module);
@@ -244,6 +262,7 @@ export const AuthProvider = ({ children }) => {
   // Returns true if Super Admin OR if Admin with that module assigned
   const hasFullModuleAccess = (module) => {
     if (!user) return false;
+    if (!canAccessModule(module)) return false;
 
     // Super Admin has full access to everything
     if (getUserRoleSlug() === 'super_admin') return true;
@@ -257,7 +276,7 @@ export const AuthProvider = ({ children }) => {
       ? user.role.modules
       : [];
 
-    if (roleSlug === 'admin') return user.modulesAccess?.[module] === true;
+    if (roleSlug === 'admin') return user.modulesAccess?.all === true || user.modulesAccess?.[module] === true;
     return isActuallyAdmin && roleModules.includes(module);
   };
 

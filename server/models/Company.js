@@ -79,6 +79,10 @@ const companySchema = new mongoose.Schema(
           default: 'all',
         },
       ],
+      lastPaymentOrderId: {
+        type: String,
+        default: '',
+      },
     },
     address: {
       street: { type: String, default: '' },

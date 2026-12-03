@@ -26,6 +26,7 @@ const TravelDashboard = () => {
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
+  const [modalError, setModalError] = useState('');
   const [notice, setNotice] = useState('');
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState('');
@@ -81,6 +82,7 @@ const TravelDashboard = () => {
   };
 
   const openPackage = (travelPackage = null) => {
+    setModalError('');
     setPackageForm(travelPackage ? {
       ...emptyPackage, ...travelPackage,
       durationDays: String(travelPackage.durationDays || 1),
@@ -92,6 +94,7 @@ const TravelDashboard = () => {
   const savePackage = async (event) => {
     event.preventDefault();
     setSaving(true);
+    setModalError('');
     try {
       const payload = {
         ...packageForm,
@@ -105,16 +108,17 @@ const TravelDashboard = () => {
       flash(packageModal?._id ? 'Travel package updated.' : 'Travel package created.');
       await fetchData();
     } catch (requestError) {
-      setError(requestError.response?.data?.message || 'Could not save the travel package.');
+      setModalError(requestError.response?.data?.message || 'Could not save the travel package.');
     } finally {
       setSaving(false);
     }
   };
 
   const openBooking = (booking = null) => {
+    setModalError('');
     setBookingForm(booking ? {
       ...emptyBooking, ...booking, package: booking.package?._id || '',
-      travelers: String(booking.travelers || 1), totalAmount: String(booking.totalAmount || 0),
+      travelers: String(booking.travelers || 1), totalAmount: String(booking.totalAmount ?? ''),
       amountPaid: String(booking.amountPaid || 0),
       travelStartDate: booking.travelStartDate ? new Date(booking.travelStartDate).toISOString().slice(0, 10) : '',
       travelEndDate: booking.travelEndDate ? new Date(booking.travelEndDate).toISOString().slice(0, 10) : '',
@@ -125,13 +129,14 @@ const TravelDashboard = () => {
   const saveBooking = async (event) => {
     event.preventDefault();
     setSaving(true);
+    setModalError('');
     try {
       const payload = {
         ...bookingForm,
         bookingCode: bookingForm.bookingCode.trim() || undefined,
         package: bookingForm.package || null,
         travelers: Number(bookingForm.travelers || 1),
-        totalAmount: Number(bookingForm.totalAmount || 0),
+        totalAmount: bookingForm.totalAmount === '' || bookingForm.totalAmount === undefined ? undefined : Number(bookingForm.totalAmount),
         amountPaid: Number(bookingForm.amountPaid || 0),
         travelStartDate: bookingForm.travelStartDate || null,
         travelEndDate: bookingForm.travelEndDate || null,
@@ -142,7 +147,7 @@ const TravelDashboard = () => {
       flash(bookingModal?._id ? 'Booking updated.' : 'Enquiry / booking saved.');
       await fetchData();
     } catch (requestError) {
-      setError(requestError.response?.data?.message || 'Could not save this enquiry or booking.');
+      setModalError(requestError.response?.data?.message || 'Could not save this enquiry or booking.');
     } finally {
       setSaving(false);
     }
@@ -248,7 +253,7 @@ const TravelDashboard = () => {
         </section>}
       </>}
 
-      {packageModal !== null && <Dialog title={packageModal?._id ? 'Edit travel package' : 'Create travel package'} onClose={() => setPackageModal(null)}><form className="travel-form" onSubmit={savePackage}><div className="travel-form-grid">
+      {packageModal !== null && <Dialog title={packageModal?._id ? 'Edit travel package' : 'Create travel package'} onClose={() => setPackageModal(null)}><form className="travel-form" onSubmit={savePackage}>{modalError && <div className="travel-alert travel-alert--error" role="alert"><span>{modalError}</span></div>}<div className="travel-form-grid">
         <Field label="Package name" required><input required maxLength="160" value={packageForm.name} onChange={(event) => setPackageForm({ ...packageForm, name: event.target.value })} placeholder="e.g. Kerala backwaters escape" /></Field>
         <Field label="Package code"><input value={packageForm.packageCode} onChange={(event) => setPackageForm({ ...packageForm, packageCode: event.target.value })} placeholder="Optional unique code" /></Field>
         <Field label="Destination" required><input required value={packageForm.destination} onChange={(event) => setPackageForm({ ...packageForm, destination: event.target.value })} /></Field>
@@ -260,7 +265,7 @@ const TravelDashboard = () => {
         <Field label="Description" wide><textarea rows="3" maxLength="4000" value={packageForm.description} onChange={(event) => setPackageForm({ ...packageForm, description: event.target.value })} /></Field>
       </div><FormActions onCancel={() => setPackageModal(null)} saving={saving} label={packageModal?._id ? 'Save package' : 'Create package'} /></form></Dialog>}
 
-      {bookingModal !== null && <Dialog title={bookingModal?._id ? 'Update travel enquiry / booking' : 'New travel enquiry'} onClose={() => setBookingModal(null)}><form className="travel-form" onSubmit={saveBooking}><div className="travel-form-grid">
+      {bookingModal !== null && <Dialog title={bookingModal?._id ? 'Update travel enquiry / booking' : 'New travel enquiry'} onClose={() => setBookingModal(null)}><form className="travel-form" onSubmit={saveBooking}>{modalError && <div className="travel-alert travel-alert--error" role="alert"><span>{modalError}</span></div>}<div className="travel-form-grid">
         <Field label="Traveler / customer name" required><input required value={bookingForm.customerName} onChange={(event) => setBookingForm({ ...bookingForm, customerName: event.target.value })} /></Field>
         <Field label="Phone number" required><input required value={bookingForm.phone} onChange={(event) => setBookingForm({ ...bookingForm, phone: event.target.value })} /></Field>
         <Field label="Email"><input type="email" value={bookingForm.email} onChange={(event) => setBookingForm({ ...bookingForm, email: event.target.value })} /></Field>

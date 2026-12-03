@@ -2,8 +2,7 @@ import React, { useState, useEffect, useCallback } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import axios from 'axios';
 import '../../styles/finance/paymentDetails.css';
-
-const API_URL = import.meta.env.VITE_API_URL || 'http://localhost:5000/api';
+import { API_URL } from '../../services/api';
 
 const PaymentDetails = () => {
     const { id } = useParams();
@@ -16,10 +15,6 @@ const PaymentDetails = () => {
         refundReason: ''
     });
     const [actionLoading, setActionLoading] = useState(false);
-
-    useEffect(() => {
-        fetchPaymentDetails();
-    }, [fetchPaymentDetails]);
 
     const fetchPaymentDetails = useCallback(async () => {
         try {
@@ -39,6 +34,10 @@ const PaymentDetails = () => {
             setLoading(false);
         }
     }, [id]);
+
+    useEffect(() => {
+        fetchPaymentDetails();
+    }, [fetchPaymentDetails]);
 
     const handleRefund = async () => {
         if (!refundData.refundAmount || parseFloat(refundData.refundAmount) <= 0) {

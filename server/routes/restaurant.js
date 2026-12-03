@@ -1,9 +1,9 @@
 const express = require('express');
-const { protect, checkModuleAccess } = require('../middlewares/auth');
+const { protect, checkModuleAccess, requireIndustrySuite } = require('../middlewares/auth');
 const controller = require('../controllers/restaurantController');
 
 const router = express.Router();
-router.use(protect, checkModuleAccess('sales'));
+router.use(protect, checkModuleAccess('sales'), requireIndustrySuite('restaurant'));
 router.get('/summary', controller.getSummary);
 router.route('/menu').get(controller.getMenu).post(controller.createMenuItem);
 router.route('/menu/:id').put(controller.updateMenuItem).delete(controller.deleteMenuItem);

@@ -2,7 +2,7 @@ const mongoose = require('mongoose');
 
 const realEstatePropertySchema = new mongoose.Schema({
   title: { type: String, required: true, trim: true, maxlength: 160 },
-  propertyCode: { type: String, trim: true, uppercase: true, unique: true, sparse: true },
+  propertyCode: { type: String, trim: true, uppercase: true },
   propertyType: {
     type: String,
     enum: ['apartment', 'house', 'villa', 'plot', 'commercial', 'office', 'other'],
@@ -34,6 +34,7 @@ const realEstatePropertySchema = new mongoose.Schema({
   createdBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User', required: true },
 }, { timestamps: true });
 
+realEstatePropertySchema.index({ company: 1, propertyCode: 1 }, { unique: true, sparse: true });
 realEstatePropertySchema.index({ company: 1, status: 1, listingType: 1 });
 realEstatePropertySchema.index({ status: 1, listingType: 1, createdAt: -1 });
 realEstatePropertySchema.index({ city: 1, propertyType: 1 });

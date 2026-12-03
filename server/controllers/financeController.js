@@ -1,11 +1,47 @@
+const mongoose = require('mongoose');
 const Invoice = require('../models/Invoice');
 const Expense = require('../models/Expense');
 const Client = require('../models/Client');
 const Deal = require('../models/Deal');
 const Company = require('../models/Company');
 const logActivity = require('../utils/activityLogger');
+const { applyTenantScope, getTenantCompanyId } = require('../utils/tenantHelper');
 const { parseInvoicePdfBuffer } = require('../utils/invoicePdfParser');
 const { generateGstTaxInvoicePDF, generateInvoiceQrDataUrl, resolveSellerDetails } = require('../utils/gstTaxInvoicePdf');
+const {
+  getRecurringScheduleFields,
+  hasRecurringScheduleChanged,
+  normalizeRecurringFlag,
+} = require('../utils/expenseRecurrence');
+
+const escapeRegex = (val) => String(val || '').replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+const OFFICE_EXPENSE_CATEGORIES = new Set([
+  'office-rent',
+  'electricity-utilities',
+  'salary-wages',
+  'pantry-tea',
+  'stationery-supplies',
+  'maintenance-repairs',
+  'internet',
+  'hardware',
+  'office',
+]);
+const EXPENSE_TYPES = new Set(['office', 'deal', 'operational']);
+
+const inferExpenseType = (category, relatedDeal, explicitType) => {
+  if (relatedDeal) return 'deal';
+  if (EXPENSE_TYPES.has(explicitType)) return explicitType;
+  return OFFICE_EXPENSE_CATEGORIES.has(category) ? 'office' : 'operational';
+};
+
+const nextInvoiceNumber = async (companyId) => {
+  const scopeFilter = companyId ? { company: companyId } : { company: null };
+  const count = await Invoice.countDocuments(scopeFilter);
+  const latest = await Invoice.findOne(scopeFilter).sort({ createdAt: -1 }).select('invoiceNumber').lean();
+  const match = String(latest?.invoiceNumber || '').match(/(\d+)$/);
+  const nextSeq = Math.max(count + 1, match ? parseInt(match[1], 10) + 1 : 1);
+  return `INV-${String(nextSeq).padStart(6, '0')}`;
+};
 
 const resolveSellerCompany = async (user) => {
   if (user?.company) {
@@ -16,7 +52,7 @@ const resolveSellerCompany = async (user) => {
     const owned = await Company.findOne({ owner: user._id }).lean();
     if (owned) return owned;
   }
-  return (await Company.findOne().sort({ createdAt: 1 }).lean()) || {};
+  return {};
 };
 
 const computeInvoiceFinancials = (body = {}) => {
@@ -60,9 +96,11 @@ exports.getInvoices = async (req, res) => {
 
     if (search) {
       query.$or = [
-        { invoiceNumber: { $regex: search, $options: 'i' } },
+        { invoiceNumber: { $regex: escapeRegex(String(search).trim()), $options: 'i' } },
       ];
     }
+
+    query = await applyTenantScope(query, req.user, 'default');
 
     const invoices = await Invoice.find(query)
       .populate('client', 'name company email')
@@ -87,7 +125,10 @@ exports.getInvoices = async (req, res) => {
 // @access  Private
 exports.getInvoice = async (req, res) => {
   try {
-    const invoice = await Invoice.findById(req.params.id)
+    if (!mongoose.isValidObjectId(req.params.id)) {
+      return res.status(400).json({ success: false, message: 'Invalid invoice id' });
+    }
+    const invoice = await Invoice.findOne(await applyTenantScope({ _id: req.params.id }, req.user, 'default'))
       .populate('client')
       .populate('createdBy', 'name email company');
 
@@ -121,25 +162,32 @@ exports.getInvoice = async (req, res) => {
 // @access  Private
 exports.createInvoice = async (req, res) => {
   try {
-    const financials = computeInvoiceFinancials(req.body);
+    const companyId = await getTenantCompanyId(req.user);
+    const safeBody = { ...(req.body || {}) };
+    delete safeBody._id;
+    delete safeBody.company;
+    delete safeBody.createdBy;
 
-    let invoiceNumber = (req.body.invoiceNumber || '').trim();
-    if (!invoiceNumber || await Invoice.exists({ invoiceNumber })) {
-      const invoiceCount = await Invoice.countDocuments();
+    const financials = computeInvoiceFinancials(safeBody);
+
+    let invoiceNumber = String(safeBody.invoiceNumber || '').trim();
+    const numScope = companyId ? { company: companyId, invoiceNumber } : { company: null, invoiceNumber };
+    if (!invoiceNumber || await Invoice.exists(numScope)) {
       invoiceNumber = invoiceNumber
         ? `${invoiceNumber}-${Date.now().toString().slice(-4)}`
-        : `INV-${String(invoiceCount + 1).padStart(6, '0')}`;
+        : await nextInvoiceNumber(companyId);
     }
 
     const invoice = await Invoice.create({
-      ...req.body,
+      ...safeBody,
+      company: companyId || null,
       invoiceNumber,
       ...financials,
       createdBy: req.user._id,
     });
 
     // Log activity
-    await logActivity(req.user._id, 'create', 'finance', 'Invoice', invoice._id, req.body, req.ip);
+    await logActivity(req.user._id, 'create', 'finance', 'Invoice', invoice._id, safeBody, req.ip);
 
     res.status(201).json({
       success: true,
@@ -158,45 +206,53 @@ exports.createInvoice = async (req, res) => {
 // @access  Private
 exports.createInvoiceFromDeal = async (req, res) => {
   try {
-    const deal = await Deal.findById(req.params.dealId).populate('client');
+    if (!mongoose.isValidObjectId(req.params.dealId)) {
+      return res.status(400).json({ success: false, message: 'Invalid deal id' });
+    }
+    const deal = await Deal.findOne(
+      await applyTenantScope({ _id: req.params.dealId, isDeleted: { $ne: true } }, req.user, 'deal')
+    ).populate('client');
 
     if (!deal) {
       return res.status(404).json({ success: false, message: 'Deal not found' });
     }
 
     // STRICT BUSINESS RULE: Invoice can only be generated from WON deals
-    if (deal.stage !== 'won') {
+    if (!['won', 'closed-won'].includes(deal.stage)) {
       return res.status(403).json({
         success: false,
         message: 'Invoice can only be generated after the deal is marked as WON.',
         currentStage: deal.stage,
-        requiredStage: 'won'
+        requiredStage: 'closed-won'
       });
     }
 
-    const invoiceCount = await Invoice.countDocuments();
-    const invoiceNumber = `INV-${String(invoiceCount + 1).padStart(6, '0')}`;
+    if (!deal.client?._id) {
+      return res.status(400).json({ success: false, message: 'Deal must have a linked client before generating an invoice.' });
+    }
 
-    // Helper to format currency if needed, but here we keep raw numbers
-    // Assuming deal.value is the total amount.
-    // Create one line item for the deal.
+    const companyId = deal.tenantCompany || (await getTenantCompanyId(req.user)) || null;
+    const invoiceNumber = await nextInvoiceNumber(companyId);
+
     const items = [{
       name: deal.title,
       description: deal.description || `Services for ${deal.title}`,
       quantity: 1,
-      rate: deal.value,
-      amount: deal.value
+      rate: deal.value || 0,
+      amount: deal.value || 0
     }];
 
     const invoiceData = {
+      company: companyId,
       invoiceNumber,
       client: deal.client._id,
       relatedDeal: deal._id,
       issueDate: new Date(),
-      dueDate: new Date(new Date().setDate(new Date().getDate() + 30)), // Default 30 days
-      items: items,
-      subtotal: deal.value,
-      total: deal.value,
+      dueDate: new Date(new Date().setDate(new Date().getDate() + 30)),
+      items,
+      subtotal: deal.value || 0,
+      total: deal.value || 0,
+      balanceDue: deal.value || 0,
       status: 'draft',
       notes: `Generated automatically from Deal: ${deal.title}`,
       createdBy: req.user._id
@@ -204,7 +260,6 @@ exports.createInvoiceFromDeal = async (req, res) => {
 
     const invoice = await Invoice.create(invoiceData);
 
-    // Log activity
     await logActivity(req.user._id, 'create', 'finance', 'Invoice', invoice._id, { source: 'deal', dealId: deal._id }, req.ip);
 
     res.status(201).json({
@@ -224,7 +279,10 @@ exports.createInvoiceFromDeal = async (req, res) => {
 // @access  Private
 exports.updateInvoice = async (req, res) => {
   try {
-    const invoice = await Invoice.findById(req.params.id);
+    if (!mongoose.isValidObjectId(req.params.id)) {
+      return res.status(400).json({ success: false, message: 'Invalid invoice id' });
+    }
+    const invoice = await Invoice.findOne(await applyTenantScope({ _id: req.params.id }, req.user, 'default'));
 
     if (!invoice) {
       return res.status(404).json({
@@ -233,30 +291,34 @@ exports.updateInvoice = async (req, res) => {
       });
     }
 
-    if (req.body.items || req.body.gstDetails) {
+    const updates = { ...(req.body || {}) };
+    delete updates._id;
+    delete updates.company;
+    delete updates.createdBy;
+
+    if (updates.items || updates.gstDetails) {
       const financials = computeInvoiceFinancials({
-        items: req.body.items || invoice.items,
-        subtotal: req.body.subtotal ?? invoice.subtotal,
-        discount: req.body.discount ?? invoice.discount,
-        shipping: req.body.shipping ?? invoice.shipping,
-        additionalCharges: req.body.additionalCharges ?? invoice.additionalCharges,
-        tax: req.body.tax ?? invoice.tax,
-        taxRate: req.body.taxRate ?? invoice.taxRate,
-        amountPaid: req.body.amountPaid ?? invoice.amountPaid,
-        gstDetails: req.body.gstDetails || invoice.gstDetails,
+        items: updates.items || invoice.items,
+        subtotal: updates.subtotal ?? invoice.subtotal,
+        discount: updates.discount ?? invoice.discount,
+        shipping: updates.shipping ?? invoice.shipping,
+        additionalCharges: updates.additionalCharges ?? invoice.additionalCharges,
+        tax: updates.tax ?? invoice.tax,
+        taxRate: updates.taxRate ?? invoice.taxRate,
+        amountPaid: updates.amountPaid ?? invoice.amountPaid,
+        gstDetails: updates.gstDetails || invoice.gstDetails,
       });
-      Object.assign(req.body, financials);
+      Object.assign(updates, financials);
     }
 
-    if (req.body.status === 'paid') {
-      req.body.paymentDate = new Date();
+    if (updates.status === 'paid') {
+      updates.paymentDate = new Date();
     }
 
-    Object.assign(invoice, req.body);
+    Object.assign(invoice, updates);
     await invoice.save();
 
-    // Log activity
-    await logActivity(req.user._id, 'update', 'finance', 'Invoice', invoice._id, req.body, req.ip);
+    await logActivity(req.user._id, 'update', 'finance', 'Invoice', invoice._id, updates, req.ip);
 
     res.status(200).json({
       success: true,
@@ -275,7 +337,10 @@ exports.updateInvoice = async (req, res) => {
 // @access  Private
 exports.deleteInvoice = async (req, res) => {
   try {
-    const invoice = await Invoice.findById(req.params.id);
+    if (!mongoose.isValidObjectId(req.params.id)) {
+      return res.status(400).json({ success: false, message: 'Invalid invoice id' });
+    }
+    const invoice = await Invoice.findOne(await applyTenantScope({ _id: req.params.id }, req.user, 'default'));
 
     if (!invoice) {
       return res.status(404).json({
@@ -286,7 +351,6 @@ exports.deleteInvoice = async (req, res) => {
 
     await invoice.deleteOne();
 
-    // Log activity
     await logActivity(req.user._id, 'delete', 'finance', 'Invoice', invoice._id, null, req.ip);
 
     res.status(200).json({
@@ -306,27 +370,150 @@ exports.deleteInvoice = async (req, res) => {
 // @access  Private
 exports.getExpenses = async (req, res) => {
   try {
-    const { category, status, startDate, endDate } = req.query;
+    const {
+      category,
+      status,
+      startDate,
+      endDate,
+      dateFrom,
+      dateTo,
+      relatedDeal,
+      expenseType,
+      isRecurring,
+      vendor,
+      search,
+    } = req.query;
+    const page = Math.max(1, Number.parseInt(req.query.page, 10) || 1);
+    const limit = Math.min(100, Math.max(1, Number.parseInt(req.query.limit, 10) || 10));
     let query = {};
 
     if (category) query.category = category;
     if (status) query.status = status;
-    if (startDate && endDate) {
-      query.date = {
-        $gte: new Date(startDate),
-        $lte: new Date(endDate),
-      };
+    if (expenseType) {
+      if (!EXPENSE_TYPES.has(expenseType)) {
+        return res.status(400).json({ success: false, message: 'Invalid expense type' });
+      }
+      query.expenseType = expenseType;
+    }
+    if (isRecurring === 'true' || isRecurring === 'false') {
+      query.isRecurring = isRecurring === 'true';
+    }
+    if (vendor) query.vendor = { $regex: escapeRegex(String(vendor).trim()), $options: 'i' };
+    if (search) {
+      const searchRegex = { $regex: escapeRegex(String(search).trim()), $options: 'i' };
+      query.$or = [
+        { title: searchRegex },
+        { category: searchRegex },
+        { vendor: searchRegex },
+        { reference: searchRegex },
+        { description: searchRegex },
+      ];
+    }
+    if (relatedDeal) {
+      if (!mongoose.isValidObjectId(relatedDeal)) {
+        return res.status(400).json({ success: false, message: 'Invalid deal id' });
+      }
+      query.relatedDeal = relatedDeal;
+    }
+    const from = dateFrom || startDate;
+    const to = dateTo || endDate;
+    if (from || to) {
+      const dateBounds = {};
+      if (from) {
+        const fromDate = new Date(from);
+        if (Number.isNaN(fromDate.getTime())) {
+          return res.status(400).json({ success: false, message: 'Invalid start date' });
+        }
+        fromDate.setUTCHours(0, 0, 0, 0);
+        dateBounds.$gte = fromDate;
+      }
+      if (to) {
+        const toDate = new Date(to);
+        if (Number.isNaN(toDate.getTime())) {
+          return res.status(400).json({ success: false, message: 'Invalid end date' });
+        }
+        toDate.setUTCHours(23, 59, 59, 999);
+        dateBounds.$lte = toDate;
+      }
+      query.date = dateBounds;
     }
 
-    const expenses = await Expense.find(query)
-      .populate('paidBy', 'employeeId')
-      .populate('approvedBy', 'name email')
-      .sort({ date: -1 });
+    query = await applyTenantScope(query, req.user, 'default');
+
+    const total = await Expense.countDocuments(query);
+    const pages = Math.ceil(total / limit);
+    const currentPage = pages ? Math.min(page, pages) : 1;
+    const [expenses, aggregate] = await Promise.all([
+      Expense.find(query)
+        .populate('paidBy', 'employeeId')
+        .populate('approvedBy', 'name email')
+        .populate('relatedDeal', 'title contactName company value status stage')
+        .sort({ date: -1, createdAt: -1 })
+        .skip((currentPage - 1) * limit)
+        .limit(limit),
+      Expense.aggregate([
+        { $match: query },
+        {
+          $group: {
+            _id: null,
+            totalAmount: {
+              $sum: {
+                $cond: [
+                  { $gt: ['$total', 0] },
+                  '$total',
+                  { $add: [{ $ifNull: ['$amount', 0] }, { $ifNull: ['$tax', 0] }] },
+                ],
+              },
+            },
+            paidCount: { $sum: { $cond: [{ $eq: ['$status', 'paid'] }, 1, 0] } },
+            approvedCount: { $sum: { $cond: [{ $eq: ['$status', 'approved'] }, 1, 0] } },
+            pendingCount: { $sum: { $cond: [{ $eq: ['$status', 'pending'] }, 1, 0] } },
+          },
+        },
+      ]),
+    ]);
 
     res.status(200).json({
       success: true,
-      count: expenses.length,
+      count: total,
+      total,
+      page: currentPage,
+      limit,
+      pages,
+      summary: aggregate[0] || { totalAmount: 0, paidCount: 0, approvedCount: 0, pendingCount: 0 },
       data: expenses,
+    });
+  } catch (error) {
+    res.status(500).json({
+      success: false,
+      message: error.message,
+    });
+  }
+};
+
+// @desc    Get single expense
+// @route   GET /api/finance/expenses/:id
+// @access  Private
+exports.getExpense = async (req, res) => {
+  try {
+    if (!mongoose.isValidObjectId(req.params.id)) {
+      return res.status(400).json({ success: false, message: 'Invalid expense id' });
+    }
+    const expense = await Expense.findOne(await applyTenantScope({ _id: req.params.id }, req.user, 'default'))
+      .populate('paidBy', 'employeeId')
+      .populate('approvedBy', 'name email')
+      .populate('relatedDeal', 'title contactName company value status stage');
+
+    if (!expense) {
+      return res.status(404).json({
+        success: false,
+        message: 'Expense not found',
+      });
+    }
+
+    res.status(200).json({
+      success: true,
+      data: expense,
     });
   } catch (error) {
     res.status(500).json({
@@ -341,13 +528,56 @@ exports.getExpenses = async (req, res) => {
 // @access  Private
 exports.createExpense = async (req, res) => {
   try {
+    const companyId = await getTenantCompanyId(req.user);
+    const payload = { ...(req.body || {}) };
+    delete payload._id;
+    delete payload.company;
+    delete payload.createdBy;
+    delete payload.approvedBy;
+    delete payload.tax;
+    delete payload.total;
+    delete payload.recurringAnchorDate;
+    delete payload.recurringSequence;
+    delete payload.nextRecurringDate;
+    delete payload.recurringSource;
+    delete payload.recurringPeriod;
+    const amount = Number(payload.amount);
+    const taxRate = payload.taxRate === undefined || payload.taxRate === '' ? 0 : Number(payload.taxRate);
+    if (!Number.isFinite(amount) || amount <= 0) {
+      return res.status(400).json({ success: false, message: 'Expense amount must be greater than zero' });
+    }
+    if (!Number.isFinite(taxRate) || taxRate < 0 || taxRate > 100) {
+      return res.status(400).json({ success: false, message: 'Tax rate must be between 0 and 100' });
+    }
+    if (payload.relatedDeal && !mongoose.isValidObjectId(payload.relatedDeal)) {
+      return res.status(400).json({ success: false, message: 'Invalid deal id' });
+    }
+    if (payload.expenseType && !EXPENSE_TYPES.has(payload.expenseType)) {
+      return res.status(400).json({ success: false, message: 'Invalid expense type' });
+    }
+    if (payload.isRecurring !== undefined && ![true, false, 'true', 'false'].includes(payload.isRecurring)) {
+      return res.status(400).json({ success: false, message: 'Invalid recurring setting' });
+    }
+    const isRecurring = normalizeRecurringFlag(payload.isRecurring);
+    const recurringFields = getRecurringScheduleFields({
+      isRecurring,
+      recurringFrequency: payload.recurringFrequency || 'monthly',
+      date: payload.date ? new Date(payload.date) : new Date(),
+    });
     const expense = await Expense.create({
-      ...req.body,
-      paidBy: req.body.paidBy || null,
+      ...payload,
+      amount,
+      taxRate,
+      isRecurring,
+      relatedDeal: payload.relatedDeal || null,
+      expenseType: inferExpenseType(payload.category, payload.relatedDeal, payload.expenseType),
+      company: companyId || null,
+      createdBy: req.user._id,
+      paidBy: payload.paidBy || null,
+      ...recurringFields,
     });
 
-    // Log activity
-    await logActivity(req.user._id, 'create', 'finance', 'Expense', expense._id, req.body, req.ip);
+    await logActivity(req.user._id, 'create', 'finance', 'Expense', expense._id, payload, req.ip);
 
     res.status(201).json({
       success: true,
@@ -366,10 +596,10 @@ exports.createExpense = async (req, res) => {
 // @access  Private
 exports.updateExpense = async (req, res) => {
   try {
-    const expense = await Expense.findByIdAndUpdate(req.params.id, req.body, {
-      new: true,
-      runValidators: true,
-    });
+    if (!mongoose.isValidObjectId(req.params.id)) {
+      return res.status(400).json({ success: false, message: 'Invalid expense id' });
+    }
+    const expense = await Expense.findOne(await applyTenantScope({ _id: req.params.id }, req.user, 'default'));
 
     if (!expense) {
       return res.status(404).json({
@@ -378,13 +608,52 @@ exports.updateExpense = async (req, res) => {
       });
     }
 
-    if (req.body.status === 'approved' && !expense.approvedBy) {
-      expense.approvedBy = req.user._id;
-      await expense.save();
+    const updates = { ...(req.body || {}) };
+    delete updates._id;
+    delete updates.company;
+    delete updates.createdBy;
+    delete updates.approvedBy;
+    delete updates.tax;
+    delete updates.total;
+    delete updates.recurringAnchorDate;
+    delete updates.recurringSequence;
+    delete updates.nextRecurringDate;
+    delete updates.recurringSource;
+    delete updates.recurringPeriod;
+    if (updates.relatedDeal !== undefined) {
+      if (updates.relatedDeal && !mongoose.isValidObjectId(updates.relatedDeal)) {
+        return res.status(400).json({ success: false, message: 'Invalid deal id' });
+      }
+      updates.relatedDeal = updates.relatedDeal || null;
     }
 
-    // Log activity
-    await logActivity(req.user._id, 'update', 'finance', 'Expense', expense._id, req.body, req.ip);
+    if (updates.expenseType && !EXPENSE_TYPES.has(updates.expenseType)) {
+      return res.status(400).json({ success: false, message: 'Invalid expense type' });
+    }
+    if (updates.amount !== undefined && (!Number.isFinite(Number(updates.amount)) || Number(updates.amount) <= 0)) {
+      return res.status(400).json({ success: false, message: 'Expense amount must be greater than zero' });
+    }
+    if (updates.taxRate !== undefined && (!Number.isFinite(Number(updates.taxRate)) || Number(updates.taxRate) < 0 || Number(updates.taxRate) > 100)) {
+      return res.status(400).json({ success: false, message: 'Tax rate must be between 0 and 100' });
+    }
+
+    const recurrenceChanged = hasRecurringScheduleChanged(expense, updates);
+    Object.assign(expense, updates);
+    expense.expenseType = inferExpenseType(expense.category, expense.relatedDeal, updates.expenseType || expense.expenseType);
+    if (recurrenceChanged) {
+      Object.assign(expense, getRecurringScheduleFields({
+        isRecurring: normalizeRecurringFlag(expense.isRecurring),
+        recurringFrequency: expense.recurringFrequency,
+        date: expense.date,
+      }));
+    }
+    if (updates.status === 'approved' && !expense.approvedBy) {
+      expense.approvedBy = req.user._id;
+    }
+    expense.updatedAt = new Date();
+    await expense.save();
+
+    await logActivity(req.user._id, 'update', 'finance', 'Expense', expense._id, updates, req.ip);
 
     res.status(200).json({
       success: true,
@@ -403,7 +672,10 @@ exports.updateExpense = async (req, res) => {
 // @access  Private
 exports.deleteExpense = async (req, res) => {
   try {
-    const expense = await Expense.findById(req.params.id);
+    if (!mongoose.isValidObjectId(req.params.id)) {
+      return res.status(400).json({ success: false, message: 'Invalid expense id' });
+    }
+    const expense = await Expense.findOne(await applyTenantScope({ _id: req.params.id }, req.user, 'default'));
 
     if (!expense) {
       return res.status(404).json({
@@ -414,7 +686,6 @@ exports.deleteExpense = async (req, res) => {
 
     await expense.deleteOne();
 
-    // Log activity
     await logActivity(req.user._id, 'delete', 'finance', 'Expense', expense._id, null, req.ip);
 
     res.status(200).json({
@@ -434,7 +705,8 @@ exports.deleteExpense = async (req, res) => {
 // @access  Private
 exports.getClients = async (req, res) => {
   try {
-    const clients = await Client.find().select('name company email gstin pan stateCode address').sort({ name: 1 });
+    const filter = await applyTenantScope({ isDeleted: { $ne: true } }, req.user, 'default');
+    const clients = await Client.find(filter).select('name company email gstin pan stateCode address').sort({ name: 1 });
     res.status(200).json({
       success: true,
       count: clients.length,
@@ -461,19 +733,23 @@ exports.parseInvoicePDF = async (req, res) => {
     const company = await resolveSellerCompany(req.user);
     const sellerPreview = resolveSellerDetails(company);
 
-    // Try matching existing client by GSTIN or Company/Name
+    // Try matching existing client by GSTIN or Company/Name within tenant
     let matchedClient = null;
     if (parsed.billedTo?.gstin) {
-      matchedClient = await Client.findOne({ gstin: new RegExp(`^${parsed.billedTo.gstin}$`, 'i') }).select('name company email gstin').lean();
+      matchedClient = await Client.findOne(
+        await applyTenantScope({ gstin: new RegExp(`^${escapeRegex(parsed.billedTo.gstin)}$`, 'i') }, req.user, 'default')
+      ).select('name company email gstin').lean();
     }
     if (!matchedClient && parsed.billedTo?.name) {
-      const escaped = parsed.billedTo.name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-      matchedClient = await Client.findOne({
-        $or: [
-          { company: new RegExp(`^${escaped}$`, 'i') },
-          { name: new RegExp(`^${escaped}$`, 'i') },
-        ],
-      }).select('name company email gstin').lean();
+      const escaped = escapeRegex(parsed.billedTo.name);
+      matchedClient = await Client.findOne(
+        await applyTenantScope({
+          $or: [
+            { company: new RegExp(`^${escaped}$`, 'i') },
+            { name: new RegExp(`^${escaped}$`, 'i') },
+          ],
+        }, req.user, 'default')
+      ).select('name company email gstin').lean();
     }
 
     res.status(200).json({
@@ -498,35 +774,39 @@ exports.parseInvoicePDF = async (req, res) => {
 // @access  Private
 exports.importInvoicePDF = async (req, res) => {
   try {
-    let payload = req.body;
-    // Allow direct single-step file upload too if client submits multipart without pre-parse
+    let payload = req.body || {};
     if (req.file && req.file.buffer && (!payload.items || !payload.billedTo)) {
       const parsed = await parseInvoicePdfBuffer(req.file.buffer, req.file.originalname);
       payload = { ...parsed, ...payload };
     }
 
+    const companyId = await getTenantCompanyId(req.user);
     const billedTo = payload.billedTo || {};
     const shippedTo = payload.shippedTo || {};
     const buyerName = (billedTo.name || payload.clientName || 'Imported Client').trim();
 
-    // Resolve or auto-create CRM Client
+    // Resolve or auto-create CRM Client within tenant
     let clientDoc = null;
-    if (payload.client) {
-      clientDoc = await Client.findById(payload.client);
+    if (payload.client && mongoose.isValidObjectId(payload.client)) {
+      clientDoc = await Client.findOne(await applyTenantScope({ _id: payload.client }, req.user, 'default'));
     }
     if (!clientDoc && billedTo.gstin) {
-      clientDoc = await Client.findOne({ gstin: new RegExp(`^${billedTo.gstin}$`, 'i') });
+      clientDoc = await Client.findOne(
+        await applyTenantScope({ gstin: new RegExp(`^${escapeRegex(billedTo.gstin)}$`, 'i') }, req.user, 'default')
+      );
     }
     if (!clientDoc && buyerName) {
-      const escaped = buyerName.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-      clientDoc = await Client.findOne({
-        $or: [{ company: new RegExp(`^${escaped}$`, 'i') }, { name: new RegExp(`^${escaped}$`, 'i') }],
-      });
+      const escaped = escapeRegex(buyerName);
+      clientDoc = await Client.findOne(
+        await applyTenantScope({
+          $or: [{ company: new RegExp(`^${escaped}$`, 'i') }, { name: new RegExp(`^${escaped}$`, 'i') }],
+        }, req.user, 'default')
+      );
     }
     if (!clientDoc) {
       clientDoc = await Client.create({
+        company: companyId || null,
         name: buyerName,
-        company: buyerName,
         email: payload.clientEmail || '',
         gstin: billedTo.gstin || '',
         pan: billedTo.pan || '',
@@ -537,19 +817,21 @@ exports.importInvoicePDF = async (req, res) => {
           country: 'India',
         },
         status: 'active',
+        createdBy: req.user._id,
       });
     }
 
     const financials = computeInvoiceFinancials(payload);
-    let invoiceNumber = (payload.invoiceNumber || '').trim();
+    let invoiceNumber = String(payload.invoiceNumber || '').trim();
+    const numScope = companyId ? { company: companyId, invoiceNumber } : { company: null, invoiceNumber };
     if (!invoiceNumber) {
-      const count = await Invoice.countDocuments();
-      invoiceNumber = `INV-${String(count + 1).padStart(6, '0')}`;
-    } else if (await Invoice.exists({ invoiceNumber })) {
+      invoiceNumber = await nextInvoiceNumber(companyId);
+    } else if (await Invoice.exists(numScope)) {
       invoiceNumber = `${invoiceNumber}-IMP-${Date.now().toString().slice(-4)}`;
     }
 
     const invoice = await Invoice.create({
+      company: companyId || null,
       invoiceNumber,
       client: clientDoc._id,
       issueDate: payload.issueDate ? new Date(payload.issueDate) : new Date(),
@@ -614,7 +896,10 @@ exports.importInvoicePDF = async (req, res) => {
 // @access  Private
 exports.generatePDF = async (req, res) => {
   try {
-    const invoice = await Invoice.findById(req.params.id)
+    if (!mongoose.isValidObjectId(req.params.id)) {
+      return res.status(400).json({ success: false, message: 'Invalid invoice id' });
+    }
+    const invoice = await Invoice.findOne(await applyTenantScope({ _id: req.params.id }, req.user, 'default'))
       .populate('client')
       .populate('createdBy', 'name email company');
 
@@ -649,11 +934,13 @@ exports.generatePDF = async (req, res) => {
 // @access  Private
 exports.sendEmail = async (req, res) => {
   try {
-    const invoice = await Invoice.findById(req.params.id);
+    if (!mongoose.isValidObjectId(req.params.id)) {
+      return res.status(400).json({ success: false, message: 'Invalid invoice id' });
+    }
+    const invoice = await Invoice.findOne(await applyTenantScope({ _id: req.params.id }, req.user, 'default'));
     if (!invoice) {
       return res.status(404).json({ success: false, message: 'Invoice not found' });
     }
-    // Placeholder for email logic
     res.status(200).json({
       success: true,
       message: 'Email sent successfully (simulation)'
@@ -668,9 +955,12 @@ exports.sendEmail = async (req, res) => {
 // @access  Private
 exports.updateStatus = async (req, res) => {
   try {
-    const { status } = req.body;
-    const invoice = await Invoice.findByIdAndUpdate(
-      req.params.id,
+    if (!mongoose.isValidObjectId(req.params.id)) {
+      return res.status(400).json({ success: false, message: 'Invalid invoice id' });
+    }
+    const { status } = req.body || {};
+    const invoice = await Invoice.findOneAndUpdate(
+      await applyTenantScope({ _id: req.params.id }, req.user, 'default'),
       { status },
       { new: true, runValidators: true }
     );

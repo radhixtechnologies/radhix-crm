@@ -10,6 +10,7 @@ const Expense = require('../models/Expense');
 const DailyUpdate = require('../models/DailyUpdate');
 const Employee = require('../models/Employee');
 const User = require('../models/User');
+const Company = require('../models/Company');
 const Project = require('../models/Project');
 
 // Controllers
@@ -37,6 +38,7 @@ const mockResponse = () => {
 describe('Approvals Hub & Announcements Test Suite', () => {
   let adminUser;
   let regularUser;
+  let testCompany;
   let testEmployee;
   let testAnnouncement;
   let testLeave;
@@ -55,6 +57,10 @@ describe('Approvals Hub & Announcements Test Suite', () => {
 
     if (mongoose.connection.readyState === 1) {
       const timestamp = Date.now();
+      testCompany = await Company.create({
+        name: `Approvals Test Company ${timestamp}`,
+        slug: `approvals-test-${timestamp}`,
+      });
 
       // 1. Admin
       adminUser = await User.create({
@@ -62,6 +68,7 @@ describe('Approvals Hub & Announcements Test Suite', () => {
         email: `exec_admin_${timestamp}@example.com`,
         password: 'password123',
         role: 'admin',
+        company: testCompany._id,
         isActive: true,
       });
 
@@ -71,11 +78,13 @@ describe('Approvals Hub & Announcements Test Suite', () => {
         email: `riley_staff_${timestamp}@example.com`,
         password: 'password123',
         role: 'employee',
+        company: testCompany._id,
         isActive: true,
       });
 
       testEmployee = await Employee.create({
         user: regularUser._id,
+        company: testCompany._id,
         employeeId: `EMP-APP-${timestamp}`,
         department: 'IT',
         designation: 'Software Engineer',
@@ -87,6 +96,7 @@ describe('Approvals Hub & Announcements Test Suite', () => {
         name: `Quantum CRM Suite ${timestamp}`,
         code: `PRJ-QNT-${timestamp}`,
         description: 'Next-gen enterprise software suite',
+        company: testCompany._id,
         createdBy: adminUser._id,
         status: 'active',
       });
@@ -102,6 +112,7 @@ describe('Approvals Hub & Announcements Test Suite', () => {
       if (testEmployee) await Employee.findByIdAndDelete(testEmployee._id);
       if (adminUser) await User.findByIdAndDelete(adminUser._id);
       if (regularUser) await User.findByIdAndDelete(regularUser._id);
+      if (testCompany) await Company.findByIdAndDelete(testCompany._id);
 
       await mongoose.disconnect();
     }

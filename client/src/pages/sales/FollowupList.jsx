@@ -96,12 +96,14 @@ const FollowupList = () => {
     if (canViewTeamTracker) {
       salesService.getFollowUpAssignees()
         .then((res) => {
-          if (res.data?.success) setEmployees(res.data.data || []);
+          const raw = res.data?.data;
+          if (res.data?.success) setEmployees(Array.isArray(raw) ? raw : (raw?.employees || []));
         })
         .catch(() => {
           employeeService.getEmployees({ limit: 200 })
             .then((res) => {
-              if (res.data?.success) setEmployees(res.data.data || []);
+              const raw = res.data?.data;
+              if (res.data?.success) setEmployees(Array.isArray(raw) ? raw : (raw?.employees || []));
             })
             .catch(() => {});
         });

@@ -77,7 +77,7 @@ const QuotationForm = ({ quotation, onSubmit, onCancel }) => {
         try {
             const res = await salesService.getContacts({ client: clientId });
             setContacts(Array.isArray(res.data.data) ? res.data.data : []);
-        } catch (error) { setContacts([]); }
+        } catch { setContacts([]); }
     };
 
     const handleClientChange = (e) => {
@@ -183,7 +183,7 @@ const QuotationForm = ({ quotation, onSubmit, onCancel }) => {
             });
             await onSubmit(payload);
         }
-        catch (error) { alert('Error saving quotation'); }
+        catch { alert('Error saving quotation'); }
         finally { setLoading(false); }
     };
 

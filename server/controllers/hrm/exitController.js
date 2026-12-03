@@ -1,3 +1,4 @@
+const mongoose = require('mongoose');
 const ExitRequest = require('../../models/ExitRequest');
 const ExitTask = require('../../models/ExitTask');
 const ExitInterview = require('../../models/ExitInterview');
@@ -6,14 +7,19 @@ const FnFSettlement = require('../../models/FnFSettlement');
 const ExitDocument = require('../../models/ExitDocument');
 const FinalSettlement = require('../../models/FinalSettlement');
 const Employee = require('../../models/Employee');
+const User = require('../../models/User');
 const LeaveBalance = require('../../models/LeaveBalance');
 const Payroll = require('../../models/Payroll');
 const logActivity = require('../../utils/activityLogger');
+const { applyTenantScope } = require('../../utils/tenantHelper');
 const PDFDocument = require('pdfkit');
 const fs = require('fs');
 const path = require('path');
 const { sendExitDocumentsEmail } = require('../../utils/emailService');
 const { generateExitDocumentPDF } = require('../../utils/exitDocumentGenerator');
+
+const getRoleSlug = (user) => (typeof user?.role === 'object' ? user.role?.slug : user?.role);
+const isExitAdmin = (user) => ['super_admin', 'admin', 'hrm_admin'].includes(getRoleSlug(user));
 
 // @desc    Submit exit request
 // @route   POST /api/hrm/exit
@@ -23,12 +29,15 @@ exports.submitExitRequest = async (req, res) => {
     const { resignationDate, lastWorkingDate, reason, reasonDetails, type, employeeId } = req.body;
 
     let employee;
-    const isIdsPending = (req.user.role === 'super_admin' || req.user.role === 'admin') && employeeId;
+    const isAdminInitiated = isExitAdmin(req.user) && employeeId;
 
-    if (isIdsPending) {
-      employee = await Employee.findById(employeeId);
+    if (isAdminInitiated) {
+      if (!mongoose.isValidObjectId(employeeId)) {
+        return res.status(400).json({ success: false, message: 'Invalid employee id' });
+      }
+      employee = await Employee.findOne(await applyTenantScope({ _id: employeeId, deletedAt: null }, req.user, 'employee'));
     } else {
-      employee = await Employee.findOne({ user: req.user._id });
+      employee = await Employee.findOne({ user: req.user._id, deletedAt: null });
     }
 
     if (!employee) {
@@ -54,17 +63,13 @@ exports.submitExitRequest = async (req, res) => {
     const exitType = type || 'resignation';
     let initialStatus = 'submitted';
 
-    // If Admin initiates Termination, it can be auto-approved or set to specific status.
-    // For now, let's keep it 'approved' if it is a Termination by Admin, or just 'submitted' and let them approve it.
-    // The requirements say "Initiate Exit -> Select Employee -> Set Exit Type".
-    // If it is Termination, it usually doesn't need approval flow from manager in the same way, but let's keep it consistent.
-    if (exitType === 'termination' && (req.user.role === 'super_admin' || req.user.role === 'admin')) {
-      initialStatus = 'approved'; // Terminations initiated by admin are effectively approved
+    if (exitType === 'termination' && isExitAdmin(req.user)) {
+      initialStatus = 'approved';
     }
 
     const exitRequest = await ExitRequest.create({
       employee: employee._id,
-      resignationDate: resignationDate || new Date(), // For termination, this might be effective date
+      resignationDate: resignationDate || new Date(),
       lastWorkingDate,
       reason,
       reasonDetails,
@@ -74,11 +79,6 @@ exports.submitExitRequest = async (req, res) => {
       initiatedBy: req.user._id
     });
 
-    // Update employee status if Termination (immediate effect usually, but depends on lastWorkingDate)
-    // If future date, maybe wait? For now, we update status to 'notice_period' or 'resigned' or 'terminated'?
-    // The original code set it to 'resigned'. Let's adhere to that or introduce 'notice_period'.
-    // Sticking to 'resigned' (or 'terminated' if added to enum) for now as per original code.
-    // Original code: employee.status = 'resigned';
     if (exitType === 'termination') {
       employee.status = 'terminated';
     } else {
@@ -106,22 +106,24 @@ exports.submitExitRequest = async (req, res) => {
 exports.getExitRequests = async (req, res) => {
   try {
     const { status, employeeId } = req.query;
-    const query = {};
+    let query = {};
 
     if (status) query.status = status;
-    if (employeeId) {
+    if (employeeId && isExitAdmin(req.user)) {
       query.employee = employeeId;
-    } else if (req.user.role !== 'super_admin' && req.user.role !== 'admin') {
-      // Employees can only see their own exit requests
-      const employee = await Employee.findOne({ user: req.user._id });
-      if (employee) {
-        query.employee = employee._id;
-      }
+    } else if (!isExitAdmin(req.user)) {
+      const employee = await Employee.findOne({ user: req.user._id, deletedAt: null });
+      query.employee = employee ? employee._id : new mongoose.Types.ObjectId();
     }
 
+    query = await applyTenantScope(query, req.user, 'attendance');
+
     const exitRequests = await ExitRequest.find(query)
-      .populate('employee', 'employeeId user')
-      .populate('employee.user', 'name email')
+      .populate({
+        path: 'employee',
+        select: 'employeeId user department designation',
+        populate: { path: 'user', select: 'name email' },
+      })
       .populate('approvalFlow.directManager.approvedBy', 'name email')
       .populate('approvalFlow.hrManager.approvedBy', 'name email')
       .populate('exitInterview.conductedBy', 'name email')
@@ -147,9 +149,15 @@ exports.getExitRequests = async (req, res) => {
 // @access  Private
 exports.getExitRequest = async (req, res) => {
   try {
-    const exitRequest = await ExitRequest.findById(req.params.id)
-      .populate('employee', 'employeeId user department designation')
-      .populate('employee.user', 'name email')
+    if (!mongoose.isValidObjectId(req.params.id)) {
+      return res.status(400).json({ success: false, message: 'Invalid exit request id' });
+    }
+    const exitRequest = await ExitRequest.findOne(await applyTenantScope({ _id: req.params.id }, req.user, 'attendance'))
+      .populate({
+        path: 'employee',
+        select: 'employeeId user department designation',
+        populate: { path: 'user', select: 'name email' },
+      })
       .populate('approvalFlow.directManager.approvedBy', 'name email')
       .populate('approvalFlow.hrManager.approvedBy', 'name email')
       .populate('exitInterview.conductedBy', 'name email')
@@ -160,6 +168,13 @@ exports.getExitRequest = async (req, res) => {
         success: false,
         message: 'Exit request not found',
       });
+    }
+
+    if (!isExitAdmin(req.user)) {
+      const ownEmp = await Employee.findOne({ user: req.user._id, deletedAt: null }).select('_id');
+      if (!ownEmp || String(exitRequest.employee?._id || exitRequest.employee) !== String(ownEmp._id)) {
+        return res.status(403).json({ success: false, message: 'Not authorized to view this exit request' });
+      }
     }
 
     res.status(200).json({
@@ -680,7 +695,10 @@ exports.generateExitDocuments = async (req, res) => {
 // @access  Private (Admin)
 exports.processSystemExit = async (req, res) => {
   try {
-    const exitRequest = await ExitRequest.findById(req.params.id)
+    if (!mongoose.isValidObjectId(req.params.id)) {
+      return res.status(400).json({ success: false, message: 'Invalid exit request id' });
+    }
+    const exitRequest = await ExitRequest.findOne(await applyTenantScope({ _id: req.params.id }, req.user, 'attendance'))
       .populate('employee', 'user employeeId');
 
     if (!exitRequest) {
@@ -695,6 +713,10 @@ exports.processSystemExit = async (req, res) => {
     if (employee) {
       employee.status = 'inactive'; // Set to inactive instead of 'exited'
       await employee.save();
+
+      if (employee.user) {
+        await User.findByIdAndUpdate(employee.user, { isActive: false });
+      }
     }
 
     exitRequest.closureStatus = {

@@ -23,9 +23,6 @@ const FilterDrawer = ({
     showRangeSliders = true,
     showStatusFilter = true,
     showPriorityFilter = false,
-    showSkillsFilter = false,
-    showLocationFilter = false,
-    showManagerFilter = false,
     customFilters = [],
   } = filterConfig;
 

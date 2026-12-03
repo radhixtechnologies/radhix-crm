@@ -1,6 +1,11 @@
+const mongoose = require('mongoose');
 const LifecycleEvent = require('../../models/LifecycleEvent');
 const Employee = require('../../models/Employee');
 const logActivity = require('../../utils/activityLogger');
+const { applyTenantScope } = require('../../utils/tenantHelper');
+
+const getRoleSlug = (user) => (typeof user?.role === 'object' ? user.role?.slug : user?.role);
+const isHrAdmin = (user) => ['super_admin', 'admin', 'hrm_admin'].includes(getRoleSlug(user));
 
 // @desc    Create lifecycle event
 // @route   POST /api/hrm/lifecycle
@@ -16,7 +21,10 @@ exports.createLifecycleEvent = async (req, res) => {
       details,
     } = req.body;
 
-    const employee = await Employee.findById(employeeId);
+    if (!mongoose.isValidObjectId(employeeId)) {
+      return res.status(400).json({ success: false, message: 'Invalid employee id' });
+    }
+    const employee = await Employee.findOne(await applyTenantScope({ _id: employeeId, deletedAt: null }, req.user, 'employee'));
     if (!employee) {
       return res.status(404).json({
         success: false,
@@ -25,7 +33,7 @@ exports.createLifecycleEvent = async (req, res) => {
     }
 
     const event = await LifecycleEvent.create({
-      employee: employeeId,
+      employee: employee._id,
       eventType,
       eventDate,
       title,
@@ -35,32 +43,19 @@ exports.createLifecycleEvent = async (req, res) => {
     });
 
     // Update employee record based on event type
-    if (eventType === 'promotion' && details.newDesignation) {
+    if (eventType === 'promotion' && details?.newDesignation) {
       employee.designation = details.newDesignation;
-      if (details.newDepartment) {
-        employee.department = details.newDepartment;
-      }
-      if (details.reportingManager?.new) {
-        employee.manager = details.reportingManager.new;
-      }
-    } else if (eventType === 'transfer' && details.newDepartment) {
+      if (details.newDepartment) employee.department = details.newDepartment;
+      if (details.reportingManager?.new) employee.manager = details.reportingManager.new;
+    } else if (eventType === 'transfer' && details?.newDepartment) {
       employee.department = details.newDepartment;
-      if (details.reportingManager?.new) {
-        employee.manager = details.reportingManager.new;
-      }
-    } else if (eventType === 'compensation_update' && details.newSalary) {
-      // Note: Salary updates typically go through payroll system
-      // This is just tracking the event
-    } else if (eventType === 'role_change' && details.newRole) {
+      if (details.reportingManager?.new) employee.manager = details.reportingManager.new;
+    } else if (eventType === 'role_change' && details?.newRole) {
       employee.designation = details.newRole;
-      if (details.reportingManager?.new) {
-        employee.manager = details.reportingManager.new;
-      }
-    } else if (eventType === 'department_change' && details.newDepartment) {
+      if (details.reportingManager?.new) employee.manager = details.reportingManager.new;
+    } else if (eventType === 'department_change' && details?.newDepartment) {
       employee.department = details.newDepartment;
-      if (details.reportingManager?.new) {
-        employee.manager = details.reportingManager.new;
-      }
+      if (details.reportingManager?.new) employee.manager = details.reportingManager.new;
     } else if (eventType === 'probation_complete') {
       employee.probationStatus = 'completed';
     }
@@ -87,23 +82,20 @@ exports.createLifecycleEvent = async (req, res) => {
 exports.getLifecycleEvents = async (req, res) => {
   try {
     const { employeeId, eventType } = req.query;
-    const query = {};
+    let query = {};
 
-    if (employeeId) {
+    if (employeeId && isHrAdmin(req.user)) {
       query.employee = employeeId;
-    } else if (req.user.role !== 'super_admin' && req.user.role !== 'admin') {
-      // Employees can only see their own events
-      const employee = await Employee.findOne({ user: req.user._id });
-      if (employee) {
-        query.employee = employee._id;
-      }
+    } else if (!isHrAdmin(req.user)) {
+      const employee = await Employee.findOne({ user: req.user._id, deletedAt: null });
+      query.employee = employee ? employee._id : new mongoose.Types.ObjectId();
     }
 
     if (eventType) query.eventType = eventType;
+    query = await applyTenantScope(query, req.user, 'attendance');
 
     const events = await LifecycleEvent.find(query)
-      .populate('employee', 'employeeId user')
-      .populate('employee.user', 'name email')
+      .populate({ path: 'employee', select: 'employeeId user', populate: { path: 'user', select: 'name email' } })
       .populate('approvedBy', 'name email')
       .populate('initiatedBy', 'name email')
       .sort({ eventDate: -1 })
@@ -127,29 +119,30 @@ exports.getLifecycleEvents = async (req, res) => {
 // @access  Private
 exports.getEmployeeTimeline = async (req, res) => {
   try {
-    const events = await LifecycleEvent.find({ employee: req.params.employeeId })
+    if (!mongoose.isValidObjectId(req.params.employeeId)) {
+      return res.status(400).json({ success: false, message: 'Invalid employee id' });
+    }
+    const employee = await Employee.findOne(await applyTenantScope({ _id: req.params.employeeId, deletedAt: null }, req.user, 'employee'));
+    if (!employee) {
+      return res.status(404).json({ success: false, message: 'Employee not found' });
+    }
+    if (!isHrAdmin(req.user) && String(employee.user) !== String(req.user._id)) {
+      return res.status(403).json({ success: false, message: 'Not authorized' });
+    }
+
+    const events = await LifecycleEvent.find({ employee: employee._id })
       .populate('approvedBy', 'name email')
       .populate('initiatedBy', 'name email')
       .sort({ eventDate: 1 })
       .lean();
 
-    // Get employee joining date
-    const employee = await Employee.findById(req.params.employeeId);
-    const timeline = [];
-
-    if (employee) {
-      timeline.push({
-        eventType: 'joining',
-        eventDate: employee.joiningDate,
-        title: 'Joined Organization',
-        description: `Started as ${employee.designation} in ${employee.department}`,
-        status: 'completed',
-      });
-    }
-
-    events.forEach(event => {
-      timeline.push(event);
-    });
+    const timeline = [{
+      eventType: 'joining',
+      eventDate: employee.joiningDate,
+      title: 'Joined Organization',
+      description: `Started as ${employee.designation} in ${employee.department}`,
+      status: 'completed',
+    }, ...events];
 
     res.status(200).json({
       success: true,
@@ -169,9 +162,11 @@ exports.getEmployeeTimeline = async (req, res) => {
 // @access  Private
 exports.getLifecycleEvent = async (req, res) => {
   try {
-    const event = await LifecycleEvent.findById(req.params.id)
-      .populate('employee', 'employeeId user')
-      .populate('employee.user', 'name email')
+    if (!mongoose.isValidObjectId(req.params.id)) {
+      return res.status(400).json({ success: false, message: 'Invalid lifecycle event id' });
+    }
+    const event = await LifecycleEvent.findOne(await applyTenantScope({ _id: req.params.id }, req.user, 'attendance'))
+      .populate({ path: 'employee', select: 'employeeId user', populate: { path: 'user', select: 'name email' } })
       .populate('approvedBy', 'name email')
       .populate('initiatedBy', 'name email');
 
@@ -199,7 +194,11 @@ exports.getLifecycleEvent = async (req, res) => {
 // @access  Private (Admin)
 exports.updateLifecycleEvent = async (req, res) => {
   try {
-    const event = await LifecycleEvent.findById(req.params.id);
+    if (!mongoose.isValidObjectId(req.params.id)) {
+      return res.status(400).json({ success: false, message: 'Invalid lifecycle event id' });
+    }
+    const filter = await applyTenantScope({ _id: req.params.id }, req.user, 'attendance');
+    const event = await LifecycleEvent.findOne(filter);
 
     if (!event) {
       return res.status(404).json({
@@ -208,9 +207,12 @@ exports.updateLifecycleEvent = async (req, res) => {
       });
     }
 
-    const updated = await LifecycleEvent.findByIdAndUpdate(
-      req.params.id,
-      req.body,
+    const updates = { ...(req.body || {}) };
+    delete updates._id;
+    delete updates.employee;
+    const updated = await LifecycleEvent.findOneAndUpdate(
+      filter,
+      updates,
       { new: true, runValidators: true }
     );
 
@@ -233,7 +235,10 @@ exports.updateLifecycleEvent = async (req, res) => {
 // @access  Private (Admin)
 exports.approveLifecycleEvent = async (req, res) => {
   try {
-    const event = await LifecycleEvent.findById(req.params.id);
+    if (!mongoose.isValidObjectId(req.params.id)) {
+      return res.status(400).json({ success: false, message: 'Invalid lifecycle event id' });
+    }
+    const event = await LifecycleEvent.findOne(await applyTenantScope({ _id: req.params.id }, req.user, 'attendance'));
 
     if (!event) {
       return res.status(404).json({

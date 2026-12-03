@@ -1,4 +1,5 @@
 const crypto = require('crypto');
+const mongoose = require('mongoose');
 const Company = require('../models/Company');
 const IndustryBooking = require('../models/IndustryBooking');
 const RealEstateProperty = require('../models/RealEstateProperty');
@@ -10,13 +11,36 @@ const Employee = require('../models/Employee');
 const Notification = require('../models/Notification');
 const { INDUSTRY_PRESETS, getIndustryPreset } = require('../utils/industryPresets');
 const { intakeLeadWithRouting } = require('../utils/leadIntake');
+const { getTenantCompanyId } = require('../utils/tenantHelper');
 const { persistAndSyncWhatsAppMessage } = require('./whatsappInboxController');
 const { getEffectiveAiConfig, initiateAiCallForLead } = require('../services/aiCallingService');
 const runIndustryRetentionReminders = require('../jobs/industryRetentionReminders');
 const { collectRetentionCandidates } = runIndustryRetentionReminders;
 
-const sendError = (res, err) =>
-  res.status(err.statusCode || 500).json({ success: false, message: err.message });
+const sendError = (res, err) => {
+  if (err?.name === 'ValidationError') {
+    const msg = Object.values(err.errors || {}).map((e) => e.message).join(', ') || err.message;
+    return res.status(400).json({ success: false, message: msg });
+  }
+  if (err?.name === 'CastError') {
+    return res.status(400).json({ success: false, message: 'Invalid ID format' });
+  }
+  return res.status(err.statusCode || 500).json({ success: false, message: err.message });
+};
+
+const resolvePublicCompany = async ({ companyId, slug } = {}) => {
+  if (companyId && mongoose.isValidObjectId(companyId)) {
+    const found = await Company.findById(companyId).select('name logo branding address phone email owner industry').lean();
+    if (found) return found;
+  }
+  if (slug) {
+    const found = await Company.findOne({ slug: String(slug).toLowerCase().trim() })
+      .select('name logo branding address phone email owner industry')
+      .lean();
+    if (found) return found;
+  }
+  return Company.findOne().sort({ createdAt: 1 }).select('name logo branding address phone email owner industry').lean();
+};
 
 exports.getIndustryPresets = (req, res) => {
   res.json({ success: true, data: INDUSTRY_PRESETS });
@@ -25,29 +49,30 @@ exports.getIndustryPresets = (req, res) => {
 exports.getPublicBookingConfig = async (req, res) => {
   try {
     const vertical = req.params.vertical ? String(req.params.vertical).toLowerCase() : '';
-    const company = await Company.findOne()
-      .sort({ createdAt: 1 })
-      .select('name logo branding address phone email')
-      .lean();
+    const company = await resolvePublicCompany({
+      companyId: req.query?.companyId,
+      slug: req.query?.slug,
+    });
 
     const preset = vertical ? getIndustryPreset(vertical) : null;
+    const companyScope = company?._id ? { company: company._id } : {};
     let liveOptions = [];
 
     if (vertical === 'real-estate') {
-      const props = await RealEstateProperty.find({ status: 'available' })
+      const props = await RealEstateProperty.find({ ...companyScope, status: 'available' })
         .sort({ createdAt: -1 })
         .limit(12)
         .select('title price city propertyType')
         .lean();
       liveOptions = props.map((p) => `${p.title} (${p.city} - ₹${Number(p.price || 0).toLocaleString('en-IN')})`);
     } else if (vertical === 'institute') {
-      const courses = await Course.find({ isActive: true }).limit(12).select('name baseFee').lean();
+      const courses = await Course.find({ ...companyScope, isActive: true }).limit(12).select('name baseFee').lean();
       liveOptions = courses.map((c) => `${c.name} Demo`);
     } else if (vertical === 'travel') {
-      const pkgs = await TravelPackage.find().limit(12).select('name destination durationDays').lean();
+      const pkgs = await TravelPackage.find({ ...companyScope, active: true }).limit(12).select('name destination durationDays').lean();
       liveOptions = pkgs.map((p) => `${p.name} (${p.destination})`);
     } else if (vertical === 'salon') {
-      const svcs = await SalonService.find({ active: true }).limit(15).select('name durationMinutes price').lean();
+      const svcs = await SalonService.find({ ...companyScope, active: true }).limit(15).select('name durationMinutes price').lean();
       liveOptions = svcs.map((s) => `${s.name} (₹${s.price})`);
     }
 
@@ -82,7 +107,9 @@ exports.createPublicBooking = async (req, res) => {
       customerPhone,
       customerEmail = '',
       notes = '',
-    } = req.body;
+      companyId,
+      slug,
+    } = req.body || {};
 
     if (!customerName?.trim() || !customerPhone?.trim() || !preferredDate || !timeSlot?.trim()) {
       return res.status(400).json({
@@ -91,7 +118,10 @@ exports.createPublicBooking = async (req, res) => {
       });
     }
 
-    const company = await Company.findOne().sort({ createdAt: 1 }).lean();
+    const company = await resolvePublicCompany({
+      companyId: companyId || req.query?.companyId,
+      slug: slug || req.query?.slug,
+    });
     const preset = getIndustryPreset(vertical);
     const cleanDate = new Date(preferredDate);
     if (Number.isNaN(cleanDate.getTime())) {
@@ -108,6 +138,7 @@ exports.createPublicBooking = async (req, res) => {
         industry: preset.name,
         source: 'website',
         leadTemperature: 'hot',
+        isInstituteInquiry: preset.id === 'institute',
         followUpDate: cleanDate,
         followUpTime: timeSlot,
         notes: [{ content: summaryText, addedBy: null }],
@@ -145,7 +176,8 @@ exports.createPublicBooking = async (req, res) => {
       typeOfFollowUp: vertical === 'real-estate' ? 'meeting' : 'call',
       status: 'pending',
       assignedTo: lead.assignedTo || null,
-      createdBy: lead.createdBy || company?.owner || lead._id,
+      company: company?._id || null,
+      createdBy: lead.createdBy || company?.owner || null,
     }).catch(() => {});
 
     // Send instant WhatsApp confirmation & log to Inbox thread
@@ -203,10 +235,25 @@ exports.createPublicBooking = async (req, res) => {
 
 exports.getIndustryAutomationDashboard = async (req, res) => {
   try {
-    const company = await Company.findOne().sort({ createdAt: 1 }).lean();
+    const companyId = await getTenantCompanyId(req.user);
+    const roleSlug = typeof req.user?.role === 'object' ? req.user.role?.slug : req.user?.role;
+    const isSuperAdmin = roleSlug === 'super_admin';
+
+    if (!isSuperAdmin && !companyId) {
+      return res.json({
+        success: true,
+        data: {
+          presets: INDUSTRY_PRESETS,
+          bookings: [],
+          retention: { expiringGymMembers: [], dueInstallments: [], serviceDueJobs: [], upcomingBookings: [] },
+        },
+      });
+    }
+
     const { vertical = '' } = req.query;
     const bookingQuery = {};
     if (vertical) bookingQuery.vertical = vertical;
+    if (!isSuperAdmin && companyId) bookingQuery.tenantCompany = companyId;
 
     const [bookings, retention] = await Promise.all([
       IndustryBooking.find(bookingQuery)
@@ -214,7 +261,7 @@ exports.getIndustryAutomationDashboard = async (req, res) => {
         .sort({ createdAt: -1 })
         .limit(50)
         .lean(),
-      collectRetentionCandidates(company?._id || null),
+      collectRetentionCandidates(isSuperAdmin ? null : companyId),
     ]);
 
     res.json({
@@ -232,12 +279,24 @@ exports.getIndustryAutomationDashboard = async (req, res) => {
 
 exports.updateBookingStatus = async (req, res) => {
   try {
-    const { status } = req.body;
+    if (!mongoose.isValidObjectId(req.params.id)) {
+      return res.status(400).json({ success: false, message: 'Invalid booking ID' });
+    }
+    const { status } = req.body || {};
     if (!['pending', 'confirmed', 'completed', 'cancelled'].includes(status)) {
       return res.status(400).json({ success: false, message: 'Invalid booking status' });
     }
-    const booking = await IndustryBooking.findByIdAndUpdate(
-      req.params.id,
+
+    const companyId = await getTenantCompanyId(req.user);
+    const roleSlug = typeof req.user?.role === 'object' ? req.user.role?.slug : req.user?.role;
+    const query = { _id: req.params.id };
+    if (roleSlug !== 'super_admin') {
+      if (!companyId) return res.status(403).json({ success: false, message: 'Tenant organization required' });
+      query.tenantCompany = companyId;
+    }
+
+    const booking = await IndustryBooking.findOneAndUpdate(
+      query,
       { status },
       { new: true }
     );
@@ -262,9 +321,16 @@ exports.updateBookingStatus = async (req, res) => {
 
 exports.triggerRetentionRemindersNow = async (req, res) => {
   try {
-    const company = await Company.findOne().sort({ createdAt: 1 }).lean();
+    const companyId = await getTenantCompanyId(req.user);
+    const roleSlug = typeof req.user?.role === 'object' ? req.user.role?.slug : req.user?.role;
+    if (roleSlug !== 'super_admin' && !companyId) {
+      return res.status(403).json({ success: false, message: 'Tenant organization required' });
+    }
+    const company = companyId
+      ? await Company.findById(companyId).select('name branding.companyDisplayName').lean()
+      : null;
     const result = await runIndustryRetentionReminders({
-      companyId: company?._id || null,
+      companyId: roleSlug === 'super_admin' && !companyId ? null : companyId,
       companyName: company?.branding?.companyDisplayName || company?.name || 'Radhix Technologies',
     });
     res.json({

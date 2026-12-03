@@ -10,9 +10,15 @@ import {
   FiZap,
 } from 'react-icons/fi';
 import { growthService } from '../../services/growthService';
+import { useAuth } from '../../context/AuthContext';
+import { useIndustrySuite } from '../../context/IndustrySuiteContext';
 import './IndustryAutomationHub.css';
 
 const IndustryAutomationHub = () => {
+  const { user, isSuperAdmin } = useAuth();
+  const { availableSuites } = useIndustrySuite();
+  const companyId = user?.company?._id || (typeof user?.company === 'string' ? user.company : '');
+  const companyQuery = companyId ? `?companyId=${encodeURIComponent(companyId)}` : '';
   const [loading, setLoading] = useState(true);
   const [runningRetention, setRunningRetention] = useState(false);
   const [copiedId, setCopiedId] = useState('');
@@ -50,7 +56,7 @@ const IndustryAutomationHub = () => {
   }, [loadData]);
 
   const handleCopyLink = async (id) => {
-    const url = `${window.location.origin}/book/${id}`;
+    const url = `${window.location.origin}/book/${id}${companyQuery}`;
     try {
       await navigator.clipboard.writeText(url);
       setCopiedId(id);
@@ -89,6 +95,10 @@ const IndustryAutomationHub = () => {
   };
 
   const ret = data.retention || {};
+  const allowedPresetIds = new Set((availableSuites || []).map((s) => s.id));
+  const visiblePresets = isSuperAdmin
+    ? (data.presets || [])
+    : (data.presets || []).filter((p) => allowedPresetIds.size === 0 || allowedPresetIds.has(p.id));
 
   return (
     <div className="ind-auto-page">
@@ -151,7 +161,7 @@ const IndustryAutomationHub = () => {
         </p>
 
         <div className="ind-links-grid">
-          {(data.presets || []).map((preset) => (
+          {visiblePresets.map((preset) => (
             <div key={preset.id} className="ind-link-card">
               <div style={{ fontWeight: 700, fontSize: '13.5px', color: '#0f172a' }}>
                 {preset.emoji} {preset.name}
@@ -168,7 +178,7 @@ const IndustryAutomationHub = () => {
                   {copiedId === preset.id ? 'Copied!' : 'Copy Link'}
                 </button>
                 <a
-                  href={`/book/${preset.id}`}
+                  href={`/book/${preset.id}${companyQuery}`}
                   target="_blank"
                   rel="noreferrer"
                   className="btn btn-sm btn-primary"
@@ -193,7 +203,7 @@ const IndustryAutomationHub = () => {
             style={{ padding: '7px 11px', borderRadius: '8px', border: '1px solid #cbd5e1', fontSize: '13px' }}
           >
             <option value="">All Industries</option>
-            {(data.presets || []).map((p) => (
+            {visiblePresets.map((p) => (
               <option key={p.id} value={p.id}>{p.name}</option>
             ))}
           </select>
@@ -231,11 +241,16 @@ const IndustryAutomationHub = () => {
                       <div style={{ fontSize: '12px', color: '#64748b' }}>{bk.customerPhone}</div>
                     </td>
                     <td>
-                      <div style={{ fontWeight: 600, textTransform: 'capitalize' }}>{bk.vertical.replace('-', ' ')}</div>
+                      <div style={{ fontWeight: 600, textTransform: 'capitalize' }}>
+                        {String(bk.vertical || 'general').replace(/-/g, ' ')}
+                      </div>
                       <div style={{ fontSize: '12px', color: '#475569' }}>{bk.serviceName}</div>
                     </td>
                     <td>
-                      {new Date(bk.preferredDate).toLocaleDateString('en-IN')} • <strong>{bk.timeSlot}</strong>
+                      {bk.preferredDate && !Number.isNaN(new Date(bk.preferredDate).getTime())
+                        ? new Date(bk.preferredDate).toLocaleDateString('en-IN')
+                        : '—'}{' '}
+                      • <strong>{bk.timeSlot || 'TBD'}</strong>
                     </td>
                     <td>
                       <span

@@ -2,6 +2,7 @@ import { useState, useEffect } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import { FiEdit, FiMail, FiFileText, FiDownload, FiDollarSign, FiPrinter, FiCalendar, FiUser, FiCheckCircle, FiXCircle, FiClock, FiTag } from 'react-icons/fi';
 import { salesService } from '../../services/salesService';
+import { SERVER_ORIGIN } from '../../services/api';
 import Loader from '../../components/common/Loader';
 import DigitalSignatureModal from '../../components/common/DigitalSignatureModal';
 import { triggerConfetti } from '../../utils/confetti';
@@ -77,7 +78,7 @@ const ProposalDetails = () => {
         return <div>Proposal not found</div>;
     }
 
-    const API_URL = import.meta.env.VITE_API_URL || 'http://localhost:5000/api';
+    const API_URL = SERVER_ORIGIN;
 
     const getStatusBadgeClass = (status) => {
         const statusMap = {

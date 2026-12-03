@@ -1,3 +1,4 @@
+const mongoose = require('mongoose');
 const FollowUp = require('../../models/FollowUp');
 const Lead = require('../../models/Lead');
 const Client = require('../../models/Client');
@@ -10,7 +11,7 @@ const {
   findEmployeeRecord,
   recordLeadRemarkAndFollowUp,
 } = require('../../utils/followUpSync');
-const { applyTenantScope } = require('../../utils/tenantHelper');
+const { applyTenantScope, getTenantCompanyId } = require('../../utils/tenantHelper');
 
 const sendError = (res, error) => res.status(error.statusCode || 500).json({ success: false, message: error.message });
 const getRoleSlug = (user) => (typeof user?.role === 'object' ? user.role?.slug : user?.role);
@@ -170,6 +171,7 @@ const syncMissingLeadFollowUps = async (user, relatedId = null) => {
     await Promise.all(
       missingLeads.map((lead) =>
         FollowUp.create({
+          company: lead.tenantCompany || null,
           type: 'lead',
           relatedId: lead._id,
           title: `Follow-up: ${lead.name || 'Lead'}`,
@@ -187,13 +189,17 @@ const syncMissingLeadFollowUps = async (user, relatedId = null) => {
   }
 };
 
-const getScopedEmployeeLeadIds = async (ownScope) => {
+const getScopedEmployeeLeadIds = async (ownScope, user = null) => {
   try {
     if (typeof Lead.find !== 'function') return [];
-    const leads = await Lead.find({
+    let leadQuery = {
       isDeleted: { $ne: true },
       assignedTo: { $in: ownScope },
-    })
+    };
+    if (user && typeof applyTenantScope === 'function') {
+      leadQuery = await applyTenantScope(leadQuery, user, 'lead').catch(() => leadQuery);
+    }
+    const leads = await Lead.find(leadQuery)
       .select('_id')
       .limit(500)
       .lean();
@@ -213,7 +219,7 @@ const buildFollowUpQuery = async ({ status, type, search, bucket, assignedTo, re
 
   if (user && !canManageSalesTeam(user)) {
     const ownScope = await getOwnEmployeeScope(user);
-    const ownLeadIds = await getScopedEmployeeLeadIds(ownScope);
+    const ownLeadIds = await getScopedEmployeeLeadIds(ownScope, user);
     if (ownLeadIds.length > 0) {
       andConditions.push({
         $or: [
@@ -230,17 +236,15 @@ const buildFollowUpQuery = async ({ status, type, search, bucket, assignedTo, re
 
   if (search && String(search).trim()) {
     const rx = new RegExp(escapeRegex(String(search).trim()), 'i');
+    const [leadSearchFilter, clientSearchFilter, dealSearchFilter] = await Promise.all([
+      user ? applyTenantScope({ isDeleted: { $ne: true }, $or: [{ name: rx }, { phone: rx }, { email: rx }, { company: rx }] }, user, 'lead') : { isDeleted: { $ne: true }, $or: [{ name: rx }, { phone: rx }, { email: rx }, { company: rx }] },
+      user ? applyTenantScope({ $or: [{ name: rx }, { phone: rx }, { email: rx }, { company: rx }] }, user, 'default') : { $or: [{ name: rx }, { phone: rx }, { email: rx }, { company: rx }] },
+      user ? applyTenantScope({ $or: [{ title: rx }, { name: rx }, { company: rx }] }, user, 'deal') : { $or: [{ title: rx }, { name: rx }, { company: rx }] },
+    ]);
     const [matchedLeads, matchedClients, matchedDeals] = await Promise.all([
-      Lead.find({
-        isDeleted: { $ne: true },
-        $or: [{ name: rx }, { phone: rx }, { email: rx }, { company: rx }],
-      }).select('_id').limit(100).lean(),
-      Client.find({
-        $or: [{ name: rx }, { phone: rx }, { email: rx }, { company: rx }],
-      }).select('_id').limit(100).lean(),
-      Deal.find({
-        $or: [{ title: rx }, { name: rx }, { company: rx }],
-      }).select('_id').limit(100).lean(),
+      Lead.find(leadSearchFilter).select('_id').limit(100).lean(),
+      Client.find(clientSearchFilter).select('_id').limit(100).lean(),
+      Deal.find(dealSearchFilter).select('_id').limit(100).lean(),
     ]);
 
     const matchedIds = [
@@ -278,7 +282,9 @@ const buildFollowUpQuery = async ({ status, type, search, bucket, assignedTo, re
     query.$and = andConditions;
   }
 
-  return query;
+  return user && typeof applyTenantScope === 'function'
+    ? applyTenantScope(query, user, 'default')
+    : query;
 };
 
 exports.getFollowUps = async (req, res) => {
@@ -324,12 +330,12 @@ exports.getFollowUpsSummary = async (req, res) => {
     if (!req.query.type || req.query.type === 'lead') {
       await syncMissingLeadFollowUps(req.user, null);
     }
-    const baseQuery = {};
+    let baseQuery = {};
     if (req.query.type) baseQuery.type = req.query.type;
 
     if (req.user && !canManageSalesTeam(req.user)) {
       const ownScope = await getOwnEmployeeScope(req.user);
-      const ownLeadIds = await getScopedEmployeeLeadIds(ownScope);
+      const ownLeadIds = await getScopedEmployeeLeadIds(ownScope, req.user);
       if (ownLeadIds.length > 0) {
         baseQuery.$or = [
           { assignedTo: { $in: ownScope } },
@@ -342,25 +348,27 @@ exports.getFollowUpsSummary = async (req, res) => {
       baseQuery.assignedTo = req.query.assignedTo;
     }
 
-    const pendingQuery = { ...baseQuery, status: 'pending' };
+    if (req.user && typeof applyTenantScope === 'function') {
+      baseQuery = await applyTenantScope(baseQuery, req.user, 'default');
+    }
+
+    const withBase = (extra) => (baseQuery.$and
+      ? { ...baseQuery, $and: [...baseQuery.$and, extra] }
+      : Object.keys(baseQuery).length > 0 ? { $and: [baseQuery, extra] } : extra);
 
     const [total, pending, completed, overdue, dueToday, upcoming, owners, byEmployeeAgg] = await Promise.all([
       FollowUp.countDocuments(baseQuery),
-      FollowUp.countDocuments({ ...pendingQuery, scheduledDate: { $gte: start } }),
-      FollowUp.countDocuments({ ...baseQuery, status: 'completed' }),
-      FollowUp.countDocuments({
-        ...baseQuery,
+      FollowUp.countDocuments(withBase({ status: 'pending', scheduledDate: { $gte: start } })),
+      FollowUp.countDocuments(withBase({ status: 'completed' })),
+      FollowUp.countDocuments(withBase({
         $or: [
           { status: 'overdue' },
           { status: 'pending', scheduledDate: { $lt: start } },
         ],
-      }),
-      FollowUp.countDocuments({ ...pendingQuery, scheduledDate: { $gte: start, $lt: next } }),
-      FollowUp.countDocuments({ ...pendingQuery, scheduledDate: { $gte: next, $lt: following } }),
-      FollowUp.distinct('assignedTo', {
-        ...baseQuery,
-        status: { $in: ['pending', 'overdue'] },
-      }),
+      })),
+      FollowUp.countDocuments(withBase({ status: 'pending', scheduledDate: { $gte: start, $lt: next } })),
+      FollowUp.countDocuments(withBase({ status: 'pending', scheduledDate: { $gte: next, $lt: following } })),
+      FollowUp.distinct('assignedTo', withBase({ status: { $in: ['pending', 'overdue'] } })),
       FollowUp.aggregate([
         { $match: baseQuery },
         {
@@ -415,34 +423,40 @@ exports.getFollowUpsSummary = async (req, res) => {
     ]);
 
     const empIds = byEmployeeAgg.map((row) => row._id).filter(Boolean);
+    const empFilter = empIds.length > 0 && req.user
+      ? await applyTenantScope({ _id: { $in: empIds } }, req.user, 'employee')
+      : { _id: { $in: empIds } };
     const employees = empIds.length > 0
-      ? await Employee.find({ _id: { $in: empIds } })
+      ? await Employee.find(empFilter)
           .select('user employeeId department designation')
           .populate('user', 'name email')
           .lean()
       : [];
     const empMap = new Map(employees.map((e) => [String(e._id), e]));
 
-    const byEmployee = byEmployeeAgg
-      .filter((row) => row._id)
-      .map((row) => {
-        const emp = empMap.get(String(row._id));
-        return {
-          employeeId: String(row._id),
-          name: emp?.user?.name || emp?.employeeId || 'Team Member',
-          code: emp?.employeeId || '',
-          department: emp?.department || '',
-          total: row.total,
-          pending: row.pending,
-          dueToday: row.dueToday,
-          overdue: row.overdue,
-          completed: row.completed,
-        };
-      });
+    const isManager = !req.user || canManageSalesTeam(req.user);
+    const byEmployee = isManager
+      ? byEmployeeAgg
+          .filter((row) => row._id)
+          .map((row) => {
+            const emp = empMap.get(String(row._id));
+            return {
+              employeeId: String(row._id),
+              name: emp?.user?.name || emp?.employeeId || 'Team Member',
+              code: emp?.employeeId || '',
+              department: emp?.department || '',
+              total: row.total,
+              pending: row.pending,
+              dueToday: row.dueToday,
+              overdue: row.overdue,
+              completed: row.completed,
+            };
+          })
+      : [];
 
     res.json({
       success: true,
-      data: { total, pending, completed, overdue, dueToday, upcoming, owners: owners.length, byEmployee },
+      data: { total, pending, completed, overdue, dueToday, upcoming, owners: isManager ? owners.length : (total > 0 ? 1 : 0), byEmployee },
     });
   } catch (error) {
     sendError(res, error);
@@ -451,8 +465,20 @@ exports.getFollowUpsSummary = async (req, res) => {
 
 exports.getFollowUp = async (req, res) => {
   try {
-    const raw = await populateAssignee(FollowUp.findById(req.params.id)).lean();
+    if (!mongoose.isValidObjectId(req.params.id)) {
+      return res.status(400).json({ success: false, message: 'Invalid follow-up id' });
+    }
+    const raw = await populateAssignee(
+      FollowUp.findOne(await applyTenantScope({ _id: req.params.id }, req.user, 'default'))
+    ).lean();
     if (!raw) return res.status(404).json({ success: false, message: 'Follow-up not found' });
+    if (!canManageSalesTeam(req.user)) {
+      const ownIds = (await getOwnEmployeeScope(req.user)).map((id) => String(id));
+      const rawAssigneeId = String(raw.assignedTo?._id || raw.assignedTo || '');
+      if (!ownIds.includes(rawAssigneeId)) {
+        return res.status(403).json({ success: false, message: 'Not authorized to view this follow-up' });
+      }
+    }
     const [hydrated] = await hydrateFollowUps([raw]);
     res.json({ success: true, data: hydrated });
   } catch (error) {
@@ -496,21 +522,29 @@ exports.scheduleFollowUp = async (req, res) => {
       return res.status(400).json({ success: false, message: 'Scheduled date is required' });
     }
 
+    const companyId = await getTenantCompanyId(req.user);
     let fallbackEmployeeId = assignedTo || null;
     let linkedLead = null;
     if (type === 'lead' && relatedId) {
-      linkedLead = await Lead.findById(relatedId);
+      if (!mongoose.isValidObjectId(relatedId)) {
+        return res.status(400).json({ success: false, message: 'Invalid lead id' });
+      }
+      linkedLead = await Lead.findOne(await applyTenantScope({ _id: relatedId, isDeleted: { $ne: true } }, req.user, 'lead'));
+      if (!linkedLead) {
+        return res.status(404).json({ success: false, message: 'Lead not found' });
+      }
       if (!fallbackEmployeeId && linkedLead?.assignedTo) {
         fallbackEmployeeId = linkedLead.assignedTo;
       }
     }
 
     const assignee = await findEmployeeRecord(fallbackEmployeeId, req.user?._id);
-    if (assignedTo && !assignee) {
+    if (assignedTo && (!assignee || (companyId && assignee.company && String(assignee.company) !== String(companyId)))) {
       return res.status(400).json({ success: false, message: 'Assigned employee record not found' });
     }
 
     const created = await FollowUp.create({
+      company: linkedLead?.tenantCompany || companyId || null,
       type,
       relatedId,
       title: String(title || '').trim() || `Follow-up${linkedLead ? `: ${linkedLead.name}` : ''}`,
@@ -550,7 +584,10 @@ exports.scheduleFollowUp = async (req, res) => {
 
 exports.updateFollowUp = async (req, res) => {
   try {
-    const followUp = await FollowUp.findById(req.params.id);
+    if (!mongoose.isValidObjectId(req.params.id)) {
+      return res.status(400).json({ success: false, message: 'Invalid follow-up id' });
+    }
+    const followUp = await FollowUp.findOne(await applyTenantScope({ _id: req.params.id }, req.user, 'default'));
     if (!followUp) return res.status(404).json({ success: false, message: 'Follow-up not found' });
 
     if (!canManageSalesTeam(req.user)) {
@@ -560,6 +597,7 @@ exports.updateFollowUp = async (req, res) => {
       }
     }
 
+    const companyId = await getTenantCompanyId(req.user);
     const wasCompleted = followUp.status === 'completed';
     const nextDate = req.body.nextFollowUp ? parseFollowUpDate(req.body.nextFollowUp) : null;
     const nextTime = String(req.body.nextFollowUpTime || '').trim();
@@ -570,7 +608,7 @@ exports.updateFollowUp = async (req, res) => {
 
     if (Object.prototype.hasOwnProperty.call(req.body, 'assignedTo') && req.body.assignedTo) {
       const assignee = await findEmployeeRecord(req.body.assignedTo, req.user._id);
-      if (!assignee) {
+      if (!assignee || (companyId && assignee.company && String(assignee.company) !== String(companyId))) {
         return res.status(400).json({ success: false, message: 'Assigned employee not found' });
       }
       followUp.assignedTo = assignee._id;
@@ -593,6 +631,7 @@ exports.updateFollowUp = async (req, res) => {
     let nextTask = null;
     if (!wasCompleted && req.body.status === 'completed' && nextDate) {
       nextTask = await FollowUp.create({
+        company: followUp.company || companyId || null,
         type: followUp.type,
         relatedId: followUp.relatedId,
         title: String(req.body.nextFollowUpTitle || '').trim() || `Follow-up: ${followUp.title.replace(/^Follow-up:\s*/i, '')}`,
@@ -638,7 +677,10 @@ exports.updateFollowUp = async (req, res) => {
 
 exports.deleteFollowUp = async (req, res) => {
   try {
-    const existing = await FollowUp.findById(req.params.id);
+    if (!mongoose.isValidObjectId(req.params.id)) {
+      return res.status(400).json({ success: false, message: 'Invalid follow-up id' });
+    }
+    const existing = await FollowUp.findOne(await applyTenantScope({ _id: req.params.id }, req.user, 'default'));
     if (!existing) return res.status(404).json({ success: false, message: 'Follow-up not found' });
 
     if (!canManageSalesTeam(req.user)) {

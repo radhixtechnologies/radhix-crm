@@ -2,6 +2,7 @@ import { useState, useEffect } from 'react';
 import { useParams } from 'react-router-dom';
 import { FiCheck, FiX, FiCalendar, FiDollarSign, FiBriefcase, FiClock, FiFileText, FiAlertCircle } from 'react-icons/fi';
 import axios from 'axios';
+import { API_URL } from '../services/api';
 
 const PublicOfferView = () => {
     const { token } = useParams();
@@ -19,7 +20,7 @@ const PublicOfferView = () => {
     const fetchOffer = async () => {
         try {
             setLoading(true);
-            const response = await axios.get(`${import.meta.env.VITE_API_URL || 'http://localhost:5000/api'}/hrm/offers/public/${token}`);
+            const response = await axios.get(`${API_URL}/hrm/offers/public/${token}`);
             if (response.data.success) {
                 setOffer(response.data.data);
             }
@@ -39,9 +40,10 @@ const PublicOfferView = () => {
         try {
             setResponding(true);
             const response = await axios.post(
-                `${import.meta.env.VITE_API_URL || 'http://localhost:5000/api'}/hrm/offers/public/${token}/respond`,
+                `${API_URL}/hrm/offers/public/${token}/respond`,
                 {
                     action,
+                    accepted: action === 'accept',
                     rejectionReason,
                     comments: ''
                 }

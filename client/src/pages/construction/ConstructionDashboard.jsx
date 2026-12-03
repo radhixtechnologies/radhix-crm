@@ -21,7 +21,7 @@ const titleCase = (value) => String(value || '').replaceAll('_', ' ').replace(/\
 const dateLabel = (value) => value ? new Date(value).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' }) : 'Not set';
 
 const emptyProject = { name: '', projectCode: '', projectType: 'residential', status: 'planning', priority: 'medium', location: '', description: '', client: '', projectManager: '', startDate: '', dueDate: '', budget: '', progress: '0' };
-const emptyItem = { name: '', category: 'material', unit: 'piece', quantity: '', unitCost: '', vendor: '', notes: '' };
+const emptyItem = { projectId: '', name: '', category: 'material', unit: 'piece', quantity: '', unitCost: '', vendor: '', notes: '' };
 const emptyVendor = { name: '', company: '', category: 'materials', phone: '', email: '', address: '', notes: '', status: 'active' };
 
 const ConstructionDashboard = () => {
@@ -36,6 +36,7 @@ const ConstructionDashboard = () => {
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
+  const [modalError, setModalError] = useState('');
   const [notice, setNotice] = useState('');
   const [search, setSearch] = useState('');
   const [projectModal, setProjectModal] = useState(null);
@@ -78,7 +79,7 @@ const ConstructionDashboard = () => {
 
   const stats = summary || { projects: 0, active: 0, delayed: 0, budget: 0, committed: 0, vendors: 0, openEstimates: 0, averageProgress: 0 };
   const pageTitle = { overview: 'Construction Overview', projects: 'Projects & Sites', estimates: 'Estimates & BOQ', vendors: 'Vendor Network' }[section] || 'Construction Overview';
-  const selected = projects.find((project) => project._id === selectedProject) || projects[0];
+  const selected = selectedProject ? projects.find((project) => project._id === selectedProject) || null : null;
   const estimateItems = useMemo(() => projects.flatMap((project) => (project.billItems || []).map((item) => ({ ...item, projectName: project.name, projectId: project._id }))), [projects]);
   const filteredVendors = useMemo(() => {
     const term = search.trim().toLowerCase();
@@ -92,6 +93,7 @@ const ConstructionDashboard = () => {
   };
 
   const openProject = (project = null) => {
+    setModalError('');
     setProjectForm(project ? {
       ...emptyProject,
       ...project,
@@ -108,6 +110,7 @@ const ConstructionDashboard = () => {
   const saveProject = async (event) => {
     event.preventDefault();
     setSaving(true);
+    setModalError('');
     try {
       const payload = {
         ...projectForm,
@@ -125,7 +128,7 @@ const ConstructionDashboard = () => {
       flash(projectModal?._id ? 'Project details updated.' : 'Construction project created.');
       await fetchData();
     } catch (requestError) {
-      setError(requestError.response?.data?.message || 'Could not save the construction project.');
+      setModalError(requestError.response?.data?.message || 'Could not save the construction project.');
     } finally {
       setSaving(false);
     }
@@ -142,31 +145,50 @@ const ConstructionDashboard = () => {
     }
   };
 
-  const openItem = (project = selected) => {
-    setSelectedProject(project?._id || '');
-    setItemForm(emptyItem);
-    setItemModal({});
+  const openItem = (project = selected, item = null) => {
+    setModalError('');
+    const targetProjectId = item?.projectId || project?._id || projects[0]?._id || '';
+    setItemForm(item ? {
+      projectId: targetProjectId,
+      name: item.name || '',
+      category: item.category || 'material',
+      unit: item.unit || 'piece',
+      quantity: String(item.quantity ?? ''),
+      unitCost: String(item.unitCost ?? ''),
+      vendor: item.vendor?._id || item.vendor || '',
+      notes: item.notes || '',
+    } : { ...emptyItem, projectId: targetProjectId });
+    setItemModal(item || {});
   };
 
   const saveItem = async (event) => {
     event.preventDefault();
-    if (!selectedProject) {
-      setError('Create or select a construction project first.');
+    if (!itemForm.projectId) {
+      setModalError('Create or select a construction project first.');
       return;
     }
     setSaving(true);
+    setModalError('');
     try {
-      await constructionService.addEstimateItem(selectedProject, {
-        ...itemForm,
+      const payload = {
+        name: itemForm.name,
+        category: itemForm.category,
+        unit: itemForm.unit,
         quantity: Number(itemForm.quantity),
         unitCost: Number(itemForm.unitCost),
         vendor: itemForm.vendor || null,
-      });
+        notes: itemForm.notes,
+      };
+      if (itemModal?._id) {
+        await constructionService.updateEstimateItem(itemForm.projectId, itemModal._id, payload);
+      } else {
+        await constructionService.addEstimateItem(itemForm.projectId, payload);
+      }
       setItemModal(null);
-      flash('BOQ / estimate item added.');
+      flash(itemModal?._id ? 'BOQ / estimate item updated.' : 'BOQ / estimate item added.');
       await fetchData();
     } catch (requestError) {
-      setError(requestError.response?.data?.message || 'Could not add this estimate item.');
+      setModalError(requestError.response?.data?.message || 'Could not save this estimate item.');
     } finally {
       setSaving(false);
     }
@@ -194,6 +216,7 @@ const ConstructionDashboard = () => {
   };
 
   const openVendor = (vendor = null) => {
+    setModalError('');
     setVendorForm(vendor ? { ...emptyVendor, ...vendor } : emptyVendor);
     setVendorModal(vendor || {});
   };
@@ -201,6 +224,7 @@ const ConstructionDashboard = () => {
   const saveVendor = async (event) => {
     event.preventDefault();
     setSaving(true);
+    setModalError('');
     try {
       if (vendorModal?._id) await constructionService.updateVendor(vendorModal._id, vendorForm);
       else await constructionService.createVendor(vendorForm);
@@ -208,7 +232,7 @@ const ConstructionDashboard = () => {
       flash(vendorModal?._id ? 'Vendor profile updated.' : 'Vendor added to network.');
       await fetchData();
     } catch (requestError) {
-      setError(requestError.response?.data?.message || 'Could not save this vendor.');
+      setModalError(requestError.response?.data?.message || 'Could not save this vendor.');
     } finally {
       setSaving(false);
     }
@@ -342,7 +366,7 @@ const ConstructionDashboard = () => {
             <section className="con-panel">
               <div className="con-panel__heading con-estimate-heading">
                 <div><span className="con-kicker">BILL OF QUANTITIES</span><h2>Material, labour & cost plan</h2><p>Track quantities, vendor assignments, and ordering progress per project.</p></div>
-                <div className="con-estimate-picker"><label htmlFor="estimate-project">Project</label><select id="estimate-project" value={selected?._id || ''} onChange={(event) => setSelectedProject(event.target.value)}><option value="">All project items</option>{projects.map((project) => <option key={project._id} value={project._id}>{project.name}</option>)}</select><button className="con-button con-button--primary" onClick={() => openItem(selected)}><FiPlus /> Add item</button></div>
+                <div className="con-estimate-picker"><label htmlFor="estimate-project">Project</label><select id="estimate-project" value={selectedProject} onChange={(event) => setSelectedProject(event.target.value)}><option value="">All project items</option>{projects.map((project) => <option key={project._id} value={project._id}>{project.name}</option>)}</select><button className="con-button con-button--primary" onClick={() => openItem(selected)}><FiPlus /> Add item</button></div>
               </div>
               <div className="con-estimate-summary">
                 <div><span>Line items</span><strong>{estimateItems.length}</strong></div>
@@ -360,7 +384,7 @@ const ConstructionDashboard = () => {
                       <td>{money(item.unitCost)}</td><td><strong>{money(item.quantity * item.unitCost)}</strong></td>
                       <td>{item.vendor?.name || 'Unassigned'}</td>
                       <td><select className={`con-status-select con-status-select--${item.status}`} value={item.status} onChange={(event) => updateItemStatus(item, event.target.value)} aria-label={`Update procurement status for ${item.name}`}>{billStatuses.map((status) => <option key={status} value={status}>{titleCase(status)}</option>)}</select></td>
-                      <td><button className="con-icon-action con-icon-action--danger" onClick={() => deleteItem(item)} title="Remove estimate item" aria-label={`Remove ${item.name}`}><FiTrash2 /></button></td>
+                      <td style={{ whiteSpace: 'nowrap' }}><button className="con-icon-action" onClick={() => openItem(null, item)} title="Edit estimate item" aria-label={`Edit ${item.name}`}><FiEdit2 /></button><button className="con-icon-action con-icon-action--danger" onClick={() => deleteItem(item)} title="Remove estimate item" aria-label={`Remove ${item.name}`}><FiTrash2 /></button></td>
                     </tr>)}</tbody>
                   </table></div>
                 ) : <EmptyState icon={FiFileText} title="No estimate items yet" description="Choose a project, then add the materials, labour, or work packages required." action="Add first item" onClick={() => openItem(selected)} />;
@@ -382,6 +406,7 @@ const ConstructionDashboard = () => {
 
       {projectModal !== null && <Dialog title={projectModal?._id ? 'Update construction project' : 'Create a construction project'} onClose={() => setProjectModal(null)}>
         <form className="con-form" onSubmit={saveProject}>
+          {modalError && <div className="con-alert con-alert--error" role="alert"><span>{modalError}</span></div>}
           <div className="con-form-grid">
             <Field label="Project / site name" required><input required maxLength="160" value={projectForm.name} onChange={(e) => setProjectForm({ ...projectForm, name: e.target.value })} placeholder="e.g. Greenview Residences" /></Field>
             <Field label="Project code"><input value={projectForm.projectCode} onChange={(e) => setProjectForm({ ...projectForm, projectCode: e.target.value })} placeholder="Optional unique code" /></Field>
@@ -400,10 +425,11 @@ const ConstructionDashboard = () => {
         </form>
       </Dialog>}
 
-      {itemModal !== null && <Dialog title="Add estimate / BOQ item" onClose={() => setItemModal(null)}>
+      {itemModal !== null && <Dialog title={itemModal?._id ? 'Update estimate / BOQ item' : 'Add estimate / BOQ item'} onClose={() => setItemModal(null)}>
         <form className="con-form" onSubmit={saveItem}>
+          {modalError && <div className="con-alert con-alert--error" role="alert"><span>{modalError}</span></div>}
           <div className="con-form-grid">
-            <Field label="Project" required wide><select required value={selectedProject} onChange={(e) => setSelectedProject(e.target.value)}><option value="">Choose project</option>{projects.map((project) => <option key={project._id} value={project._id}>{project.name}</option>)}</select></Field>
+            <Field label="Project" required wide><select required disabled={Boolean(itemModal?._id)} value={itemForm.projectId} onChange={(e) => setItemForm({ ...itemForm, projectId: e.target.value })}><option value="">Choose project</option>{projects.map((project) => <option key={project._id} value={project._id}>{project.name}</option>)}</select></Field>
             <Field label="Material or work package" required><input required value={itemForm.name} onChange={(e) => setItemForm({ ...itemForm, name: e.target.value })} placeholder="e.g. M25 ready-mix concrete" /></Field>
             <Field label="Category"><select value={itemForm.category} onChange={(e) => setItemForm({ ...itemForm, category: e.target.value })}>{categories.map((category) => <option key={category} value={category}>{titleCase(category)}</option>)}</select></Field>
             <Field label="Quantity" required><input required min="0.01" step="any" type="number" value={itemForm.quantity} onChange={(e) => setItemForm({ ...itemForm, quantity: e.target.value })} /></Field>
@@ -412,12 +438,13 @@ const ConstructionDashboard = () => {
             <Field label="Preferred vendor"><select value={itemForm.vendor} onChange={(e) => setItemForm({ ...itemForm, vendor: e.target.value })}><option value="">Not assigned</option>{vendors.map((vendor) => <option key={vendor._id} value={vendor._id}>{vendor.name}{vendor.company ? ` · ${vendor.company}` : ''}</option>)}</select></Field>
             <Field label="Notes" wide><textarea rows="3" value={itemForm.notes} onChange={(e) => setItemForm({ ...itemForm, notes: e.target.value })} placeholder="Specification or procurement note" /></Field>
           </div>
-          <FormActions onCancel={() => setItemModal(null)} saving={saving} label="Add BOQ item" />
+          <FormActions onCancel={() => setItemModal(null)} saving={saving} label={itemModal?._id ? 'Save BOQ item' : 'Add BOQ item'} />
         </form>
       </Dialog>}
 
       {vendorModal !== null && <Dialog title={vendorModal?._id ? 'Edit vendor profile' : 'Add trade partner'} onClose={() => setVendorModal(null)}>
         <form className="con-form" onSubmit={saveVendor}>
+          {modalError && <div className="con-alert con-alert--error" role="alert"><span>{modalError}</span></div>}
           <div className="con-form-grid">
             <Field label="Contact name" required><input required value={vendorForm.name} onChange={(e) => setVendorForm({ ...vendorForm, name: e.target.value })} placeholder="Contact person" /></Field>
             <Field label="Company"><input value={vendorForm.company} onChange={(e) => setVendorForm({ ...vendorForm, company: e.target.value })} placeholder="Business name" /></Field>

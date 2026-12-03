@@ -15,7 +15,7 @@ router.use(protect);
 
 router.get('/', authorize('super_admin', 'admin'), getUsers);
 router.get('/roles', authorize('super_admin', 'admin'), getRoles);
-router.get('/:id', getUser);
+router.get('/:id', authorize('super_admin', 'admin'), getUser);
 router.post('/admin', authorize('super_admin'), createAdmin);
 router.put('/:id/modules', authorize('super_admin'), updateAdminModules);
 router.put('/:id', authorize('super_admin', 'admin'), updateUser);

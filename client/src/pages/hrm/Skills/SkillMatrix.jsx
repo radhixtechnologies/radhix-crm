@@ -16,7 +16,7 @@ const SkillMatrix = () => {
   const [matrix, setMatrix] = useState({});
   const [initialLoading, setInitialLoading] = useState(true);
   const [loading, setLoading] = useState(false);
-  const [error, setError] = useState('');
+  const [, setError] = useState('');
   const [accessDenied, setAccessDenied] = useState(false);
 
   // Modal State

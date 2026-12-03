@@ -2,7 +2,7 @@ const mongoose = require('mongoose');
 
 const automotiveVehicleSchema = new mongoose.Schema({
   customer: { type: mongoose.Schema.Types.ObjectId, ref: 'AutomotiveCustomer', required: true, index: true },
-  registrationNumber: { type: String, required: true, trim: true, uppercase: true, unique: true, maxlength: 24 },
+  registrationNumber: { type: String, required: true, trim: true, uppercase: true, maxlength: 24 },
   make: { type: String, required: true, trim: true, maxlength: 80 },
   model: { type: String, required: true, trim: true, maxlength: 100 },
   year: { type: Number, min: 1900, max: 2100, default: null },
@@ -16,5 +16,6 @@ const automotiveVehicleSchema = new mongoose.Schema({
 }, { timestamps: true });
 
 automotiveVehicleSchema.index({ make: 1, model: 1 });
+automotiveVehicleSchema.index({ company: 1, registrationNumber: 1 }, { unique: true });
 
 module.exports = mongoose.model('AutomotiveVehicle', automotiveVehicleSchema);

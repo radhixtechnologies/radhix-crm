@@ -24,6 +24,7 @@ const collectRetentionCandidates = async (companyId = null) => {
 
   // 2. Coaching / Institute overdue or pending installments due by tomorrow
   const feeDocs = await InstituteFee.find({
+    ...compFilter,
     'installments.status': { $in: ['pending', 'partial', 'overdue'] },
   })
     .populate('student', 'name phone guardianPhone studentId')
@@ -69,10 +70,12 @@ const collectRetentionCandidates = async (companyId = null) => {
     .lean();
 
   // 4. Today & Tomorrow confirmed/pending Online Bookings
+  const todayStart = new Date(now);
+  todayStart.setHours(0, 0, 0, 0);
   const upcomingBookings = await IndustryBooking.find({
     ...(companyId ? { tenantCompany: companyId } : {}),
     status: { $in: ['pending', 'confirmed'] },
-    preferredDate: { $gte: new Date(now.setHours(0, 0, 0, 0)), $lte: tomorrow },
+    preferredDate: { $gte: todayStart, $lte: tomorrow },
   })
     .sort({ preferredDate: 1 })
     .limit(50)
@@ -86,7 +89,7 @@ const collectRetentionCandidates = async (companyId = null) => {
   };
 };
 
-const runIndustryRetentionReminders = async ({ companyId = null, companyName = 'Radhix Technologies' } = {}) => {
+const runForSingleCompany = async ({ companyId = null, companyName = 'Radhix Technologies' } = {}) => {
   const candidates = await collectRetentionCandidates(companyId);
   let sentCount = 0;
 
@@ -98,6 +101,7 @@ const runIndustryRetentionReminders = async ({ companyId = null, companyName = '
     const digits10 = normalizePhoneDigits10(phone);
     if (!digits10) return false;
     const alreadySentToday = await WhatsAppMessage.exists({
+      ...(companyId ? { tenantCompany: companyId } : {}),
       phoneDigits: digits10,
       direction: 'outbound',
       createdAt: { $gte: todayStart },
@@ -143,10 +147,8 @@ const runIndustryRetentionReminders = async ({ companyId = null, companyName = '
     await dispatchOnceToday(job.customer.phone, job.customer.name, msg);
   }
 
-  if (sentCount > 0) {
-    const companyDoc = companyId
-      ? await Company.findById(companyId).select('owner').lean()
-      : await Company.findOne().sort({ createdAt: 1 }).select('owner').lean();
+  if (sentCount > 0 && companyId) {
+    const companyDoc = await Company.findById(companyId).select('owner').lean();
     if (companyDoc?.owner) {
       Notification.create({
         user: companyDoc.owner,
@@ -167,6 +169,40 @@ const runIndustryRetentionReminders = async ({ companyId = null, companyName = '
     },
     sentCount,
   };
+};
+
+const runIndustryRetentionReminders = async ({ companyId = null, companyName = '' } = {}) => {
+  if (companyId) {
+    return runForSingleCompany({ companyId, companyName: companyName || 'Radhix Technologies' });
+  }
+
+  const companies = await Company.find({ 'subscription.status': { $in: ['trial', 'active'] } })
+    .select('name branding.companyDisplayName')
+    .lean();
+
+  if (!companies.length) {
+    return {
+      checked: { gymExpiring: 0, instituteFeesDue: 0, autoServiceDue: 0, upcomingBookings: 0 },
+      sentCount: 0,
+    };
+  }
+
+  const totals = {
+    checked: { gymExpiring: 0, instituteFeesDue: 0, autoServiceDue: 0, upcomingBookings: 0 },
+    sentCount: 0,
+  };
+
+  for (const comp of companies) {
+    const displayName = comp.branding?.companyDisplayName || comp.name || 'Radhix Technologies';
+    const res = await runForSingleCompany({ companyId: comp._id, companyName: displayName });
+    totals.checked.gymExpiring += res.checked.gymExpiring;
+    totals.checked.instituteFeesDue += res.checked.instituteFeesDue;
+    totals.checked.autoServiceDue += res.checked.autoServiceDue;
+    totals.checked.upcomingBookings += res.checked.upcomingBookings;
+    totals.sentCount += res.sentCount;
+  }
+
+  return totals;
 };
 
 module.exports = runIndustryRetentionReminders;

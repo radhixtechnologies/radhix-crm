@@ -4,6 +4,7 @@ const Course = require('../../models/Course');
 const Batch = require('../../models/Batch');
 const InstituteFee = require('../../models/InstituteFee');
 const FollowUp = require('../../models/FollowUp');
+const { applyTenantScope } = require('../../utils/tenantHelper');
 
 const sendError = (res, error) => res.status(error.statusCode || 500).json({ success: false, message: error.message });
 
@@ -15,16 +16,21 @@ exports.getOverviewReports = async (req, res) => {
     const dateFilter = {};
     if (startDate || endDate) {
       dateFilter.createdAt = {};
-      if (startDate) dateFilter.createdAt.$gte = new Date(startDate);
+      if (startDate) {
+        const s = new Date(startDate);
+        if (Number.isNaN(s.getTime())) return res.status(400).json({ success: false, message: 'Invalid startDate' });
+        dateFilter.createdAt.$gte = s;
+      }
       if (endDate) {
         const end = new Date(endDate);
+        if (Number.isNaN(end.getTime())) return res.status(400).json({ success: false, message: 'Invalid endDate' });
         end.setHours(23, 59, 59, 999);
         dateFilter.createdAt.$lte = end;
       }
     }
 
-    // Inquiries stats
-    const inquiryQuery = { isInstituteInquiry: true, isDeleted: { $ne: true }, ...dateFilter };
+    // Inquiries stats (tenant-scoped)
+    const inquiryQuery = await applyTenantScope({ isInstituteInquiry: true, isDeleted: { $ne: true }, ...dateFilter }, req.user, 'lead');
     const allInquiries = await Lead.find(inquiryQuery).select('status convertedToStudent course batch createdAt').lean();
 
     const stageBreakdown = {
@@ -61,11 +67,13 @@ exports.getOverviewReports = async (req, res) => {
       }).length,
     };
 
-    // Course admissions & popularity
-    const courses = await Course.find().select('name code baseFee duration').lean();
+    // Course admissions & popularity (tenant-scoped)
+    const courseQuery = await applyTenantScope({}, req.user);
+    const courses = await Course.find(courseQuery).select('name code baseFee duration').lean();
+    const studentBaseScope = await applyTenantScope({}, req.user);
     const courseStats = await Promise.all(
       courses.map(async (course) => {
-        const enrolledCount = await Student.countDocuments({ enrolledCourse: course._id });
+        const enrolledCount = await Student.countDocuments({ ...studentBaseScope, enrolledCourse: course._id });
         const courseInquiries = allInquiries.filter((i) => String(i.course) === String(course._id)).length;
         return {
           _id: course._id,
@@ -78,11 +86,13 @@ exports.getOverviewReports = async (req, res) => {
       })
     );
 
-    // Batch capacity & occupancy
-    const batches = await Batch.find().populate('course', 'name code').select('name course capacity status startDate endDate').lean();
+    // Batch capacity & occupancy (tenant-scoped)
+    const batchQuery = await applyTenantScope({}, req.user);
+    const batches = await Batch.find(batchQuery).populate('course', 'name code').select('name course capacity status startDate endDate').lean();
     const batchStats = await Promise.all(
       batches.map(async (batch) => {
         const enrolledCount = await Student.countDocuments({
+          ...studentBaseScope,
           enrolledBatch: batch._id,
           status: { $in: ['enrolled', 'active'] },
         });
@@ -99,8 +109,9 @@ exports.getOverviewReports = async (req, res) => {
       })
     );
 
-    // Financial totals
-    const fees = await InstituteFee.find().select('finalPayable paidAmount dueAmount status').lean();
+    // Financial totals (tenant-scoped)
+    const feeQuery = await applyTenantScope({}, req.user);
+    const fees = await InstituteFee.find(feeQuery).select('finalPayable paidAmount dueAmount status').lean();
     const feeStats = {
       totalBilled: fees.reduce((acc, f) => acc + (f.finalPayable || 0), 0),
       totalCollected: fees.reduce((acc, f) => acc + (f.paidAmount || 0), 0),
@@ -118,9 +129,11 @@ exports.getOverviewReports = async (req, res) => {
       unpaidCount: fees.filter((f) => f.status === 'unpaid').length,
     };
 
-    // Overall total students
-    const totalStudents = await Student.countDocuments();
-    const activeStudents = await Student.countDocuments({ status: { $in: ['enrolled', 'active'] } });
+    // Overall total students (tenant-scoped)
+    const totalStudents = await Student.countDocuments(studentBaseScope);
+    const activeStudents = await Student.countDocuments({
+      $and: [studentBaseScope, { status: { $in: ['enrolled', 'active'] } }],
+    });
 
     res.json({
       success: true,

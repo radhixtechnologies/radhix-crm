@@ -125,7 +125,8 @@ class AttendanceRepository {
       ]
     })
       .sort({ checkIn: -1, date: -1 })
-      .populate('employee', 'employeeId designation')
+      .limit(10)
+      .lean()
       .exec();
 
     if (!records || records.length === 0) {

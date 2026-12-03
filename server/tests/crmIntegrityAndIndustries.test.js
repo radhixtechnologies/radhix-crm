@@ -1,0 +1,1114 @@
+const fs = require('node:fs');
+const { test, describe } = require('node:test');
+const assert = require('node:assert/strict');
+const express = require('express');
+const mongoose = require('mongoose');
+
+const { protect, checkModuleAccess, requireIndustrySuite } = require('../middlewares/auth');
+const { applyTenantScope, invalidateTenantCache } = require('../utils/tenantHelper');
+const { generatePayrollPDF } = require('../utils/pdfGenerator');
+
+const User = require('../models/User');
+const ActivityLog = require('../models/ActivityLog');
+const Deal = require('../models/Deal');
+const DealActivity = require('../models/DealActivity');
+const Invoice = require('../models/Invoice');
+const Notification = require('../models/Notification');
+const Leave = require('../models/Leave');
+const JobPosting = require('../models/JobPosting');
+const JobApplication = require('../models/JobApplication');
+const OfferLetter = require('../models/OfferLetter');
+const Employee = require('../models/Employee');
+const SalaryStructure = require('../models/SalaryStructure');
+const OnboardingTask = require('../models/OnboardingTask');
+const Payroll = require('../models/Payroll');
+const PerformanceReview = require('../models/PerformanceReview');
+const Lead = require('../models/Lead');
+const Client = require('../models/Client');
+const Activity = require('../models/Activity');
+const FollowUp = require('../models/FollowUp');
+const Proposal = require('../models/Proposal');
+const Quotation = require('../models/Quotation');
+const Payment = require('../models/Payment');
+const Expense = require('../models/Expense');
+const Contact = require('../models/Contact');
+const Project = require('../models/Project');
+const AiCallLog = require('../models/AiCallLog');
+const WhatsAppMessage = require('../models/WhatsAppMessage');
+const RealEstateSiteVisit = require('../models/RealEstateSiteVisit');
+const RealEstateProperty = require('../models/RealEstateProperty');
+
+const dealController = require('../controllers/dealController');
+const pipelineStageController = require('../controllers/pipelineStageController');
+const reportController = require('../controllers/finance/reportController');
+const dashboardController = require('../controllers/dashboardController');
+const superAdminCashflowController = require('../controllers/superAdminCashflowController');
+const recruitmentController = require('../controllers/hrm/recruitmentController');
+const performanceController = require('../controllers/performanceController');
+const payrollController = require('../controllers/payrollController');
+const salesDashboardController = require('../controllers/sales/dashboardController');
+const salesClientController = require('../controllers/sales/clientController');
+const contactController = require('../controllers/contactController');
+const quotationController = require('../controllers/sales/quotationController');
+const proposalController = require('../controllers/sales/proposalController');
+const leadImportController = require('../controllers/sales/leadImportController');
+const searchController = require('../controllers/searchController');
+const reportsController = require('../controllers/reportsController');
+const leadRoutingController = require('../controllers/sales/leadRoutingController');
+const aiCallingController = require('../controllers/sales/aiCallingController');
+const whatsappInboxController = require('../controllers/whatsappInboxController');
+const realEstateController = require('../controllers/realEstateController');
+
+const createMockRes = () => ({
+  statusCode: 200,
+  body: null,
+  status(code) {
+    this.statusCode = code;
+    return this;
+  },
+  json(payload) {
+    this.body = payload;
+    return this;
+  },
+});
+
+const stubMethods = (stubs) => {
+  const originals = [];
+  for (const [obj, key, impl] of stubs) {
+    originals.push([obj, key, obj[key]]);
+    obj[key] = impl;
+  }
+  return () => {
+    for (const [obj, key, orig] of originals.reverse()) {
+      obj[key] = orig;
+    }
+  };
+};
+
+const makeChain = (value) => {
+  const chain = {
+    select: () => chain,
+    populate: () => chain,
+    sort: () => chain,
+    limit: () => chain,
+    skip: () => chain,
+    distinct: async () => (Array.isArray(value) ? value : []),
+    lean: async () => value,
+    then: (resolve, reject) => Promise.resolve(value).then(resolve, reject),
+  };
+  return chain;
+};
+
+describe('CRM & All 11 Industry Suites Integrity Tests (Offline)', () => {
+  const companyA = new mongoose.Types.ObjectId();
+  const companyB = new mongoose.Types.ObjectId();
+  const adminUser = {
+    _id: new mongoose.Types.ObjectId(),
+    role: { slug: 'admin' },
+    company: {
+      _id: companyA,
+      industry: 'all',
+      subscription: {
+        status: 'active',
+        currentPeriodEnd: new Date(Date.now() + 86400000),
+        plan: { allowedSuites: ['all'], maxSuites: 11 },
+        allowedSuites: ['all'],
+      },
+    },
+  };
+  const superAdminUser = {
+    _id: new mongoose.Types.ObjectId(),
+    role: { slug: 'super_admin' },
+  };
+
+  test('1. All 11 industry routers mount protect, checkModuleAccess, and requireIndustrySuite', () => {
+    const industryRouterFiles = [
+      'automotive',
+      'construction',
+      'gym',
+      'healthcare',
+      'institute',
+      'manufacturing',
+      'realEstate',
+      'restaurant',
+      'retail',
+      'salon',
+      'travel',
+    ];
+
+    for (const name of industryRouterFiles) {
+      const router = require(`../routes/${name}`);
+      const middlewareHandles = router.stack.filter((layer) => !layer.route).map((layer) => layer.handle);
+      assert.ok(middlewareHandles.includes(protect), `${name} router should use protect middleware`);
+      assert.ok(
+        middlewareHandles.some((fn) => typeof fn === 'function' && fn.length === 3),
+        `${name} router must register (req,res,next) middleware handlers`
+      );
+      assert.ok(
+        middlewareHandles.length >= 3,
+        `${name} router must include protect, checkModuleAccess, and requireIndustrySuite`
+      );
+    }
+  });
+
+  test('2. All 11 industry controllers & retention/automation modules require cleanly', () => {
+    const modules = [
+      '../controllers/automotiveController',
+      '../controllers/constructionController',
+      '../controllers/gymController',
+      '../controllers/healthcareController',
+      '../controllers/manufacturingController',
+      '../controllers/realEstateController',
+      '../controllers/restaurantController',
+      '../controllers/retailController',
+      '../controllers/salonController',
+      '../controllers/travelController',
+      '../controllers/institute/courseController',
+      '../controllers/institute/batchController',
+      '../controllers/institute/followupController',
+      '../controllers/institute/studentController',
+      '../controllers/institute/feeController',
+      '../controllers/institute/attendanceController',
+      '../controllers/institute/reportController',
+      '../controllers/industryAutomationController',
+      '../jobs/industryRetentionReminders',
+    ];
+
+    for (const modPath of modules) {
+      const loaded = require(modPath);
+      assert.ok(loaded && (typeof loaded === 'object' || typeof loaded === 'function'), `${modPath} should export handlers or function`);
+    }
+  });
+
+  test('3. requireIndustrySuite enforces workspace plan suites while allowing super_admin and matching suites', async (t) => {
+    const app = express();
+    let currentUser = null;
+    app.use((req, _res, next) => {
+      req.user = currentUser;
+      next();
+    });
+    app.get('/auto/summary', requireIndustrySuite('automotive'), (_req, res) => res.json({ success: true }));
+
+    const server = await new Promise((resolve) => {
+      const s = app.listen(0, '127.0.0.1', () => resolve(s));
+    });
+    t.after(() => server.close());
+    const baseUrl = `http://127.0.0.1:${server.address().port}`;
+
+    // Mismatched tenant suite -> 403
+    currentUser = {
+      role: 'admin',
+      company: {
+        industry: 'healthcare',
+        subscription: {
+          status: 'active',
+          currentPeriodEnd: new Date(Date.now() + 86400000),
+          plan: { allowedSuites: ['all'], maxSuites: 1 },
+          allowedSuites: ['healthcare'],
+        },
+      },
+    };
+    const deniedRes = await fetch(`${baseUrl}/auto/summary`);
+    assert.equal(deniedRes.status, 403);
+
+    // Matching suite in subscription -> 200
+    currentUser = {
+      role: 'admin',
+      company: {
+        industry: 'healthcare',
+        subscription: {
+          status: 'active',
+          currentPeriodEnd: new Date(Date.now() + 86400000),
+          plan: { allowedSuites: ['all'], maxSuites: 2 },
+          allowedSuites: ['healthcare', 'automotive'],
+        },
+      },
+    };
+    const allowedRes = await fetch(`${baseUrl}/auto/summary`);
+    assert.equal(allowedRes.status, 200);
+
+    // super_admin bypasses suite restriction -> 200
+    currentUser = {
+      role: { slug: 'super_admin' },
+      company: { industry: 'healthcare', subscription: { allowedSuites: ['healthcare'] } },
+    };
+    const superRes = await fetch(`${baseUrl}/auto/summary`);
+    assert.equal(superRes.status, 200);
+
+    // Missing workspace cannot bypass suite entitlements
+    currentUser = { role: 'admin' };
+    const noCompanyRes = await fetch(`${baseUrl}/auto/summary`);
+    assert.equal(noCompanyRes.status, 403);
+
+    // Expired subscriptions cannot access industry suites
+    currentUser = {
+      role: 'admin',
+      company: {
+        industry: 'automotive',
+        subscription: {
+          status: 'active',
+          currentPeriodEnd: new Date(Date.now() - 86400000),
+          plan: { allowedSuites: ['all'], maxSuites: 1 },
+          allowedSuites: ['automotive'],
+        },
+      },
+    };
+    const expiredRes = await fetch(`${baseUrl}/auto/summary`);
+    assert.equal(expiredRes.status, 403);
+  });
+
+  test('module access requires an active workspace subscription and a plan module entitlement', async (t) => {
+    const app = express();
+    let currentUser = null;
+    app.use((req, _res, next) => {
+      req.user = currentUser;
+      next();
+    });
+    app.get('/sales', checkModuleAccess('sales'), (_req, res) => res.json({ success: true }));
+
+    const server = await new Promise((resolve) => {
+      const s = app.listen(0, '127.0.0.1', () => resolve(s));
+    });
+    t.after(() => server.close());
+    const url = `http://127.0.0.1:${server.address().port}/sales`;
+
+    currentUser = {
+      role: 'admin',
+      modulesAccess: { all: true },
+      company: {
+        subscription: {
+          status: 'active',
+          currentPeriodEnd: new Date(Date.now() + 86400000),
+          plan: { allowedModules: ['sales'] },
+        },
+      },
+    };
+    assert.equal((await fetch(url)).status, 200);
+
+    currentUser.company.subscription.plan.allowedModules = ['finance'];
+    assert.equal((await fetch(url)).status, 403);
+
+    currentUser.company.subscription.plan.allowedModules = ['sales'];
+    currentUser.company.subscription.currentPeriodEnd = new Date(Date.now() - 86400000);
+    assert.equal((await fetch(url)).status, 403);
+
+    currentUser = { role: 'admin', modulesAccess: { all: true } };
+    assert.equal((await fetch(url)).status, 403);
+
+    currentUser = superAdminUser;
+    assert.equal((await fetch(url)).status, 200);
+  });
+
+  test('4. Express route ordering prevents dynamic :id routes from shadowing static paths', () => {
+    const empRouter = require('../routes/employees');
+    const empPaths = empRouter.stack.filter((l) => l.route).map((l) => `${Object.keys(l.route.methods).join(',')} ${l.route.path}`);
+    assert.ok(empPaths.indexOf('get /leaves/summary') < empPaths.indexOf('get /leaves/:id'));
+
+    const hrmRouter = require('../routes/hrm');
+    const hrmRoutes = hrmRouter.stack
+      .filter((l) => l.route)
+      .map((l) => ({ methods: Object.keys(l.route.methods), path: l.route.path }));
+    const findRouteIdx = (path, method) => hrmRoutes.findIndex((r) => r.path === path && (!method || r.methods.includes(method)));
+
+    const exitIdIdx = findRouteIdx('/exit/:id', 'get');
+    assert.ok(findRouteIdx('/exit/pending-approvals', 'get') < exitIdIdx);
+    assert.ok(findRouteIdx('/exit/my-tasks', 'get') < exitIdIdx);
+    assert.ok(findRouteIdx('/exit/interviews', 'get') < exitIdIdx);
+    assert.ok(findRouteIdx('/exit/tasks/:taskId', 'put') < exitIdIdx);
+
+    const skillGetIdIdx = findRouteIdx('/skills/:id', 'get');
+    const skillPutIdIdx = findRouteIdx('/skills/:id', 'put');
+    assert.ok(findRouteIdx('/skills/proficiency-levels', 'get') < skillGetIdIdx);
+    assert.ok(findRouteIdx('/skills/configuration', 'get') < skillGetIdIdx);
+    assert.ok(findRouteIdx('/skills/certifications/expiring', 'get') < skillGetIdIdx);
+    assert.ok(findRouteIdx('/skills/analytics/heatmap', 'get') < skillGetIdIdx);
+    assert.ok(findRouteIdx('/skills/configuration', 'put') < skillPutIdIdx);
+    assert.ok(findRouteIdx('/skills/configuration/reset', 'post') < skillPutIdIdx);
+
+    const perfRouter = require('../routes/performance');
+    const perfPaths = perfRouter.stack.filter((l) => l.route).map((l) => l.route.path);
+    assert.ok(perfPaths.includes('/self-review/:id'));
+    assert.ok(perfPaths.includes('/manager-review/:id'));
+  });
+
+  test('5. tenantHelper invalidateTenantCache & applyTenantScope handle quotations, proposals, and super_admin safely', async () => {
+    assert.doesNotThrow(() => invalidateTenantCache(companyA));
+
+    const restore = stubMethods([
+      [User, 'find', () => makeChain([{ _id: adminUser._id }])],
+      [Employee, 'find', () => makeChain([])],
+    ]);
+    try {
+      const qScope = await applyTenantScope({}, adminUser, 'quotation');
+      assert.ok(qScope.$or, 'quotation scope for tenant admin must restrict by tenantCompany/createdBy');
+
+      const pScope = await applyTenantScope({}, adminUser, 'proposal');
+      assert.ok(pScope.$or, 'proposal scope for tenant admin must restrict by tenantCompany/createdBy');
+
+      const saScope = await applyTenantScope({ existing: true }, superAdminUser, 'quotation');
+      assert.deepEqual(saScope, { existing: true });
+    } finally {
+      restore();
+    }
+  });
+
+  test('6. dealController validates ObjectId and strips protected tenant fields on update', async () => {
+    const badRes = createMockRes();
+    await dealController.updateDeal({ params: { id: 'not-an-id' }, user: adminUser, body: {} }, badRes);
+    assert.equal(badRes.statusCode, 400);
+
+    const dealId = new mongoose.Types.ObjectId();
+    let capturedUpdate = null;
+    const restore = stubMethods([
+      [User, 'find', () => makeChain([{ _id: adminUser._id }])],
+      [Employee, 'find', () => makeChain([])],
+      [Deal, 'findOne', async () => ({ _id: dealId, assignedTo: adminUser._id })],
+      [Deal, 'findOneAndUpdate', (_filter, update) => {
+        capturedUpdate = update;
+        return makeChain({ _id: dealId, ...update });
+      }],
+      [DealActivity, 'create', async () => ({})],
+    ]);
+
+    try {
+      const res = createMockRes();
+      await dealController.updateDeal({
+        params: { id: dealId.toString() },
+        user: adminUser,
+        body: {
+          title: 'Updated Deal',
+          tenantCompany: companyB,
+          createdBy: companyB,
+          isDeleted: true,
+          _id: companyB,
+        },
+      }, res);
+
+      assert.equal(res.statusCode, 200);
+      assert.equal(capturedUpdate.title, 'Updated Deal');
+      assert.equal(capturedUpdate.tenantCompany, undefined);
+      assert.equal(capturedUpdate.createdBy, undefined);
+      assert.equal(capturedUpdate.isDeleted, undefined);
+      assert.equal(capturedUpdate._id, undefined);
+    } finally {
+      restore();
+    }
+  });
+
+  test('7. pipelineStageController returns 400 cleanly when req.body or name is missing', async () => {
+    const res = createMockRes();
+    await pipelineStageController.createStage({ user: adminUser }, res);
+    assert.equal(res.statusCode, 400);
+    assert.equal(res.body.success, false);
+  });
+
+  test('8. finance/reportController blocks NoSQL query operator injection on exports', async () => {
+    let capturedFilter = null;
+    const restore = stubMethods([
+      [User, 'find', () => makeChain([])],
+      [Employee, 'find', () => makeChain([])],
+      [Invoice, 'find', (filter) => {
+        capturedFilter = filter;
+        return makeChain([]);
+      }],
+    ]);
+
+    try {
+      const res = createMockRes();
+      await reportController.exportInvoices({
+        user: adminUser,
+        query: { status: { $ne: 'draft' }, company: companyB.toString() },
+      }, res);
+      assert.equal(res.statusCode, 200);
+      assert.equal(capturedFilter.status, undefined, 'Object operator must be dropped');
+      assert.ok(JSON.stringify(capturedFilter).includes(String(companyA)), 'Filter must scope to requester company');
+      assert.ok(!JSON.stringify(capturedFilter).includes(String(companyB)), 'Tenant company must not be overridden by query');
+    } finally {
+      restore();
+    }
+  });
+
+  test('9. dashboardController.getNotifications uses valid Notification fields without StrictPopulateError', async () => {
+    let notifQuery = null;
+    const restore = stubMethods([
+      [User, 'find', () => makeChain([])],
+      [Employee, 'find', () => makeChain([])],
+      [Notification, 'find', (q) => {
+        notifQuery = q;
+        return makeChain([{ _id: 'n1', type: 'info', title: 'Hi', message: 'Test', createdAt: new Date() }]);
+      }],
+      [Leave, 'countDocuments', async () => 1],
+      [JobApplication, 'countDocuments', async () => 2],
+      [Invoice, 'countDocuments', async () => 3],
+      [Payroll, 'countDocuments', async () => 0],
+    ]);
+
+    try {
+      const res = createMockRes();
+      await dashboardController.getNotifications({ user: adminUser }, res);
+      assert.equal(res.statusCode, 200);
+      assert.equal(notifQuery.user, adminUser._id);
+      assert.equal(notifQuery.isRead, false);
+      assert.equal(res.body.data.systemAlerts.pendingLeaves, 1);
+      assert.equal(res.body.data.systemAlerts.overdueInvoices, 3);
+    } finally {
+      restore();
+    }
+  });
+
+  test('10. recruitmentController queries published public jobs and maps SalaryStructure & OnboardingTask correctly on hire', async () => {
+    let capturedPublicFilter = null;
+    let createdSalary = null;
+    let insertedTasks = null;
+    const applicantId = new mongoose.Types.ObjectId();
+    const userId = new mongoose.Types.ObjectId();
+    const empId = new mongoose.Types.ObjectId();
+
+    const restore = stubMethods([
+      [User, 'find', () => makeChain([])],
+      [Employee, 'find', () => makeChain([])],
+      [JobPosting, 'find', (filter) => {
+        capturedPublicFilter = filter;
+        return makeChain([]);
+      }],
+      [JobApplication, 'findOne', () => makeChain({
+        _id: applicantId,
+        applicantName: 'Asha Rao',
+        email: 'asha@example.com',
+        company: companyA,
+        jobPosting: { department: 'Engineering', title: 'Backend Dev', company: companyA },
+        save: async () => {},
+      })],
+      [OfferLetter, 'findOne', async () => ({
+        joiningDate: new Date('2026-12-10'),
+        salaryDetails: { basic: 40000, hra: 10000, allowances: 5000 },
+      })],
+      [User, 'findOne', async () => null],
+      [User, 'create', async (doc) => ({ _id: userId, ...doc })],
+      [Employee, 'findOne', async () => null],
+      [Employee, 'countDocuments', async () => 9],
+      [Employee, 'exists', async () => false],
+      [Employee, 'create', async (doc) => ({ _id: empId, ...doc })],
+      [SalaryStructure, 'create', async (doc) => {
+        createdSalary = doc;
+        return doc;
+      }],
+      [OnboardingTask, 'insertMany', async (docs) => {
+        insertedTasks = docs;
+        return docs;
+      }],
+      [ActivityLog, 'create', async () => ({})],
+    ]);
+
+    try {
+      const pubRes = createMockRes();
+      await recruitmentController.getPublicJobPostings({}, pubRes);
+      assert.equal(pubRes.statusCode, 200);
+      assert.ok(capturedPublicFilter.status.$in.includes('published'));
+
+      const badHire = createMockRes();
+      await recruitmentController.hireApplicant({ params: { id: 'bad' }, user: adminUser, body: {} }, badHire);
+      assert.equal(badHire.statusCode, 400);
+
+      const hireRes = createMockRes();
+      await recruitmentController.hireApplicant({
+        params: { id: applicantId.toString() },
+        user: adminUser,
+        body: {},
+        ip: '127.0.0.1',
+      }, hireRes);
+      assert.equal(hireRes.statusCode, 201);
+      assert.equal(createdSalary.basic, 40000);
+      assert.deepEqual(createdSalary.allowances, { hra: 10000, other: 5000 });
+      assert.equal(createdSalary.grossSalary, 55000);
+      assert.ok(createdSalary.effectiveFrom instanceof Date);
+      assert.equal(String(insertedTasks[0].assignedTo), String(userId));
+    } finally {
+      restore();
+    }
+  });
+
+  test('11. performanceController supports populated req.user.role object and overallRating/rating', async () => {
+    const reviewId = new mongoose.Types.ObjectId();
+    let updatedPayload = null;
+    const mockReviewDoc = {
+      _id: reviewId,
+      status: 'self_submitted',
+    };
+    const restore = stubMethods([
+      [User, 'find', () => makeChain([])],
+      [Employee, 'find', () => makeChain([])],
+      [PerformanceReview, 'findOne', async () => mockReviewDoc],
+      [PerformanceReview, 'findOneAndUpdate', async (_q, update) => {
+        updatedPayload = update;
+        return { _id: reviewId, ...update };
+      }],
+    ]);
+
+    try {
+      const res = createMockRes();
+      await performanceController.submitManagerReview({
+        params: { id: reviewId.toString() },
+        user: adminUser,
+        body: { rating: 4.5, feedback: 'Strong delivery' },
+      }, res);
+      assert.equal(res.statusCode, 200);
+      assert.equal(updatedPayload.finalRating, 4.5);
+      assert.equal(updatedPayload.status, 'completed');
+    } finally {
+      restore();
+    }
+  });
+
+  test('12. payrollController blocks employee IDOR and generatePayrollPDF survives missing nested subobjects', async () => {
+    const ownEmpId = new mongoose.Types.ObjectId();
+    const otherEmpId = new mongoose.Types.ObjectId();
+    const normalUser = { _id: new mongoose.Types.ObjectId(), role: { slug: 'employee' }, company: companyA };
+
+    const restore = stubMethods([
+      [Employee, 'findOne', () => makeChain({ _id: ownEmpId })],
+    ]);
+
+    try {
+      const res = createMockRes();
+      await payrollController.getSalarySlips({
+        user: normalUser,
+        query: { employeeId: otherEmpId.toString() },
+      }, res);
+      assert.equal(res.statusCode, 403);
+    } finally {
+      restore();
+    }
+
+    const pdfResult = await generatePayrollPDF(
+      {
+        _id: new mongoose.Types.ObjectId(),
+        month: 11,
+        year: 2026,
+        basicSalary: 50000,
+        grossSalary: 60000,
+        netSalary: 54000,
+        deductions: { pf: 1800, tds: 4200, total: 6000 },
+        paymentStatus: 'paid',
+      },
+      {
+        user: { name: 'Riya Verma', email: 'riya@example.com' },
+        department: 'Sales',
+        designation: 'Executive',
+      }
+    );
+    try {
+      assert.ok(pdfResult && pdfResult.filePath, 'generatePayrollPDF must return file metadata');
+      assert.ok(fs.existsSync(pdfResult.filePath), 'Generated payslip PDF file must exist on disk');
+      const header = fs.readFileSync(pdfResult.filePath).subarray(0, 5).toString('utf8');
+      assert.equal(header, '%PDF-');
+    } finally {
+      if (pdfResult?.filePath && fs.existsSync(pdfResult.filePath)) {
+        fs.unlinkSync(pdfResult.filePath);
+      }
+    }
+  });
+
+  test('13. sales/dashboardController scopes SLA follow-ups, employee queries, and aggregations by tenant', async () => {
+    const recordedFollowUpFilters = [];
+    const recordedLeadAggMatches = [];
+    const recordedFollowUpAggMatches = [];
+    let recordedEmployeeFilter = null;
+
+    const restore = stubMethods([
+      [User, 'find', () => makeChain([])],
+      [Employee, 'find', (filter) => {
+        if (filter && JSON.stringify(filter).includes('"status":"active"')) recordedEmployeeFilter = filter;
+        return makeChain([]);
+      }],
+      [Lead, 'countDocuments', async () => 0],
+      [Lead, 'find', () => makeChain([])],
+      [Lead, 'aggregate', async (pipeline) => {
+        recordedLeadAggMatches.push(pipeline?.[0]?.$match || {});
+        return [];
+      }],
+      [Client, 'countDocuments', async () => 0],
+      [Deal, 'countDocuments', async () => 0],
+      [Deal, 'find', () => makeChain([])],
+      [Deal, 'aggregate', async () => []],
+      [Activity, 'find', () => makeChain([])],
+      [Activity, 'countDocuments', async () => 0],
+      [FollowUp, 'countDocuments', async (filter) => {
+        recordedFollowUpFilters.push(filter);
+        return 0;
+      }],
+      [FollowUp, 'aggregate', async (pipeline) => {
+        recordedFollowUpAggMatches.push(pipeline?.[0]?.$match || {});
+        return [];
+      }],
+      [Proposal, 'countDocuments', async () => 0],
+      [Quotation, 'countDocuments', async () => 0],
+    ]);
+
+    try {
+      const res = createMockRes();
+      await salesDashboardController.getDashboardStats({ user: adminUser, query: {} }, res);
+      assert.equal(res.statusCode, 200);
+      assert.ok(recordedEmployeeFilter, 'Employee.find should be invoked');
+      assert.ok(JSON.stringify(recordedEmployeeFilter).includes(String(companyA)), 'Employee.find must be tenant scoped');
+      assert.ok(recordedFollowUpFilters.length >= 4);
+      for (const f of recordedFollowUpFilters) {
+        assert.ok(JSON.stringify(f).includes(String(companyA)), 'Every FollowUp countDocuments must be tenant scoped');
+      }
+      for (const m of recordedLeadAggMatches) {
+        assert.ok(JSON.stringify(m).includes(String(companyA)), 'Every Lead.aggregate must be tenant scoped');
+      }
+      for (const m of recordedFollowUpAggMatches) {
+        assert.ok(JSON.stringify(m).includes(String(companyA)), 'Every FollowUp.aggregate must be tenant scoped');
+      }
+    } finally {
+      restore();
+    }
+  });
+
+  test('14. Super Admin cashflow routes are registered and calculate deal collections vs expenses without double-counting', async () => {
+    const dashRouter = require('../routes/dashboard');
+    const paths = dashRouter.stack.filter((l) => l.route).map((l) => `${Object.keys(l.route.methods).join(',')} ${l.route.path}`);
+    assert.ok(paths.includes('get /superadmin/cashflow'));
+    assert.ok(paths.includes('post /superadmin/cashflow/deal-payment'));
+    assert.ok(paths.includes('delete /superadmin/cashflow/deal-payment/:id'));
+    assert.ok(paths.includes('post /superadmin/cashflow/expenses'));
+    assert.ok(paths.includes('post /superadmin/cashflow/expenses/:id/repeat'));
+    assert.ok(paths.includes('put /superadmin/cashflow/expenses/:id'));
+    assert.ok(paths.includes('patch /superadmin/cashflow/expenses/:id/status'));
+    assert.ok(paths.includes('delete /superadmin/cashflow/expenses/:id'));
+
+    const dealId = new mongoose.Types.ObjectId();
+    const invId = new mongoose.Types.ObjectId();
+
+    const restore = stubMethods([
+      [Deal, 'find', () => makeChain([{ _id: dealId, title: 'Enterprise ERP Deal', value: 100000, stage: 'closed-won', status: 'won', wonDate: new Date() }])],
+      [Invoice, 'find', () => makeChain([{ _id: invId, relatedDeal: dealId, invoiceNumber: 'INV-100', total: 60000, amountPaid: 40000, status: 'partially-paid' }])],
+      [Payment, 'find', () => makeChain([
+        { _id: new mongoose.Types.ObjectId(), invoice: { _id: invId, relatedDeal: dealId }, relatedDeal: dealId, amount: 40000, refundedAmount: 0, status: 'completed', paidAt: new Date() },
+        { _id: new mongoose.Types.ObjectId(), invoice: null, relatedDeal: { _id: dealId, title: 'Enterprise ERP Deal' }, amount: 20000, refundedAmount: 0, status: 'completed', paidAt: new Date() },
+      ])],
+      [Expense, 'find', () => makeChain([
+        { _id: new mongoose.Types.ObjectId(), title: 'Setup Vendor', category: 'vendor-payout', vendor: 'Vendor A', amount: 10000, tax: 1800, total: 11800, status: 'approved', relatedDeal: { _id: dealId, title: 'Enterprise ERP Deal' }, date: new Date() },
+        { _id: new mongoose.Types.ObjectId(), title: 'Office Rent', category: 'office-rent', expenseType: 'office', isRecurring: true, recurringFrequency: 'monthly', vendor: 'Landlord', amount: 5000, tax: 0, total: 5000, status: 'paid', relatedDeal: null, date: new Date() },
+        { _id: new mongoose.Types.ObjectId(), title: 'Pending Tool', category: 'tools', vendor: 'SaaS Co', amount: 3000, tax: 0, total: 3000, status: 'pending', relatedDeal: null, date: new Date() },
+      ])],
+      [Payroll, 'find', () => makeChain([
+        { _id: new mongoose.Types.ObjectId(), netSalary: 8000, status: 'paid', paidAt: new Date() },
+      ])],
+    ]);
+
+    try {
+      const res = createMockRes();
+      await superAdminCashflowController.getSuperAdminCashflow({ user: superAdminUser, query: {} }, res);
+      assert.equal(res.statusCode, 200);
+      assert.equal(res.body.data.closedDeals.length, 1);
+      const row = res.body.data.closedDeals[0];
+      assert.equal(row.receivedAmount, 60000, 'Must sum invoice payment + direct advance without double counting');
+      assert.equal(row.pendingAmount, 40000);
+      assert.equal(row.expenseAmount, 11800);
+      assert.equal(row.netProfit, 48200);
+      assert.equal(row.paymentStatus, 'partial');
+      assert.equal(res.body.data.summary.totalReceived, 60000);
+      assert.equal(res.body.data.summary.totalSpent, 16800);
+      assert.equal(res.body.data.summary.officeOverheadTotal, 5000);
+      assert.equal(res.body.data.summary.dealExpensesTotal, 11800);
+      assert.equal(res.body.data.summary.payrollPaidTotal, 8000);
+      assert.equal(res.body.data.summary.pendingExpensesTotal, 3000);
+      assert.equal(res.body.data.summary.netBalance, 43200);
+      assert.equal(res.body.data.summary.netAfterPayroll, 35200);
+      assert.ok(res.body.data.categoryBreakdown.some((c) => c.category === 'office-rent' && c.total === 5000));
+    } finally {
+      restore();
+    }
+  });
+
+  test('15. Super Admin cashflow records direct deal payments, prevents invoice overpayment, and manages office/recurring expenses', async () => {
+    const dealId = new mongoose.Types.ObjectId();
+    const invId = new mongoose.Types.ObjectId();
+    let savedExpense = null;
+
+    const restore = stubMethods([
+      [Deal, 'findOne', () => makeChain({ _id: dealId, title: 'Closed Deal', tenantCompany: companyA, client: null })],
+      [Invoice, 'findOne', async () => ({ _id: invId, total: 5000, amountPaid: 4000 })],
+      [Payment, 'create', async (doc) => ({ _id: new mongoose.Types.ObjectId(), ...doc })],
+      [Expense, 'create', async (doc) => ({ _id: new mongoose.Types.ObjectId(), ...doc, total: Number(doc.amount) + (Number(doc.amount) * Number(doc.taxRate || 0)) / 100 })],
+      [Expense, 'findOne', async () => ({
+        _id: new mongoose.Types.ObjectId(),
+        title: 'Office Rent',
+        category: 'office-rent',
+        expenseType: 'office',
+        vendor: 'Landlord',
+        amount: 25000,
+        taxRate: 0,
+        isRecurring: true,
+        recurringFrequency: 'monthly',
+        status: 'pending',
+        save: async function save() {
+          savedExpense = this;
+          return this;
+        },
+      })],
+      [ActivityLog, 'create', async () => ({})],
+    ]);
+
+    try {
+      const overPayRes = createMockRes();
+      await superAdminCashflowController.recordDealPayment({
+        user: superAdminUser,
+        body: { dealId: dealId.toString(), invoiceId: invId.toString(), amount: 2500 },
+      }, overPayRes);
+      assert.equal(overPayRes.statusCode, 400, 'Overpayment beyond invoice balance due must return 400');
+
+      const directPayRes = createMockRes();
+      await superAdminCashflowController.recordDealPayment({
+        user: superAdminUser,
+        body: { dealId: dealId.toString(), amount: 15000, method: 'UPI', reference: 'UTR123' },
+        ip: '127.0.0.1',
+      }, directPayRes);
+      assert.equal(directPayRes.statusCode, 201);
+      assert.equal(String(directPayRes.body.data.relatedDeal), String(dealId));
+      assert.equal(directPayRes.body.data.invoice, null);
+
+      const expRes = createMockRes();
+      await superAdminCashflowController.createSuperAdminExpense({
+        user: superAdminUser,
+        body: { title: 'Deal Commission', category: 'vendor-payout', vendor: 'Partner X', amount: 1000, taxRate: 18, relatedDeal: dealId.toString() },
+        ip: '127.0.0.1',
+      }, expRes);
+      assert.equal(expRes.statusCode, 201);
+      assert.equal(expRes.body.data.total, 1180);
+      assert.equal(expRes.body.data.expenseType, 'deal');
+
+      const officeExpRes = createMockRes();
+      await superAdminCashflowController.createSuperAdminExpense({
+        user: superAdminUser,
+        body: { title: 'Monthly Bijli Bill', category: 'electricity-utilities', vendor: 'DHBVN', amount: 4500, isRecurring: true },
+        ip: '127.0.0.1',
+      }, officeExpRes);
+      assert.equal(officeExpRes.statusCode, 201);
+      assert.equal(officeExpRes.body.data.expenseType, 'office');
+      assert.equal(officeExpRes.body.data.recurringFrequency, 'monthly');
+
+      const repeatRes = createMockRes();
+      await superAdminCashflowController.repeatSuperAdminExpense({
+        params: { id: new mongoose.Types.ObjectId().toString() },
+        user: superAdminUser,
+        body: {},
+        ip: '127.0.0.1',
+      }, repeatRes);
+      assert.equal(repeatRes.statusCode, 201);
+      assert.equal(repeatRes.body.data.category, 'office-rent');
+      assert.equal(repeatRes.body.data.amount, 25000);
+
+      const statusRes = createMockRes();
+      await superAdminCashflowController.updateSuperAdminExpenseStatus({
+        params: { id: new mongoose.Types.ObjectId().toString() },
+        user: superAdminUser,
+        body: { status: 'paid' },
+        ip: '127.0.0.1',
+      }, statusRes);
+      assert.equal(statusRes.statusCode, 200);
+      assert.equal(savedExpense.status, 'paid');
+    } finally {
+      restore();
+    }
+  });
+
+  test('16. sales/dashboardController isolates individual salesperson view and omits leaderboard/calling stats', async () => {
+    const repEmpId = new mongoose.Types.ObjectId();
+    const repUserId = new mongoose.Types.ObjectId();
+    const salesRepUser = {
+      _id: repUserId,
+      role: { slug: 'sales_employee' },
+      company: companyA,
+    };
+
+    const recordedLeadCounts = [];
+    const recordedDealCounts = [];
+    let teamEmployeesQueried = false;
+
+    const restore = stubMethods([
+      [User, 'find', () => makeChain([{ _id: repUserId }])],
+      [Employee, 'findOne', () => makeChain({ _id: repEmpId })],
+      [Employee, 'find', (filter) => {
+        if (JSON.stringify(filter || {}).toLowerCase().includes('sales')) {
+          teamEmployeesQueried = true;
+        }
+        return makeChain([]);
+      }],
+      [Deal, 'find', () => makeChain([])],
+      [Deal, 'countDocuments', async (filter) => {
+        recordedDealCounts.push(filter);
+        return 0;
+      }],
+      [Deal, 'aggregate', async () => []],
+      [Lead, 'countDocuments', async (filter) => {
+        recordedLeadCounts.push(filter);
+        return 0;
+      }],
+      [Lead, 'find', () => makeChain([])],
+      [Lead, 'aggregate', async () => []],
+      [Client, 'countDocuments', async () => 0],
+      [Activity, 'countDocuments', async () => 0],
+      [Activity, 'find', () => makeChain([])],
+      [FollowUp, 'countDocuments', async () => 0],
+      [FollowUp, 'aggregate', async () => []],
+      [Proposal, 'countDocuments', async () => 0],
+      [Quotation, 'countDocuments', async () => 0],
+    ]);
+
+    try {
+      invalidateTenantCache(companyA);
+      const res = createMockRes();
+      await salesDashboardController.getDashboardStats({ user: salesRepUser, query: { period: '30' } }, res);
+      assert.equal(res.statusCode, 200);
+      assert.equal(res.body.data.isPersonalView, true);
+      assert.deepEqual(res.body.data.employeeCallingStats, []);
+      assert.deepEqual(res.body.data.leaderboard, []);
+      assert.equal(teamEmployeesQueried, false, 'Sales rep view must not query peer sales employees');
+      assert.ok(recordedLeadCounts.length > 0);
+      assert.ok(recordedDealCounts.length > 0);
+      assert.ok(JSON.stringify(recordedLeadCounts[0]).includes(String(repEmpId)), 'Lead counts must filter by own employee ID');
+      assert.ok(JSON.stringify(recordedDealCounts[0]).includes(String(repUserId)), 'Deal counts must filter by own user ID');
+    } finally {
+      restore();
+    }
+  });
+
+  test('17. client, deal, contact, quotation, proposal, and lead export enforce per-salesperson ownership', async () => {
+    const repEmpId = new mongoose.Types.ObjectId();
+    const repUserId = new mongoose.Types.ObjectId();
+    const otherUserId = new mongoose.Types.ObjectId();
+    const otherEmpId = new mongoose.Types.ObjectId();
+    const salesRepUser = {
+      _id: repUserId,
+      role: { slug: 'sales_rep' }, // custom non-manager role slug
+      company: companyA,
+    };
+
+    let clientFilter = null;
+    let dealListFilter = null;
+    let contactListFilter = null;
+    let quotationFilter = null;
+    let proposalFilter = null;
+    let exportLeadFilter = null;
+
+    const restore = stubMethods([
+      [User, 'find', () => makeChain([{ _id: repUserId }, { _id: otherUserId }])],
+      [Employee, 'findOne', () => makeChain({ _id: repEmpId })],
+      [Employee, 'find', () => makeChain([{ _id: repEmpId }, { _id: otherEmpId }])],
+      [Client, 'find', (filter) => {
+        clientFilter = filter;
+        return makeChain([]);
+      }],
+      [Client, 'countDocuments', async () => 0],
+      [Deal, 'find', (filter) => {
+        dealListFilter = filter;
+        return makeChain([]);
+      }],
+      [Deal, 'countDocuments', async () => 0],
+      [Deal, 'findOne', () => makeChain({ _id: new mongoose.Types.ObjectId(), assignedTo: { _id: otherUserId }, createdBy: otherUserId, isDeleted: false })],
+      [Contact, 'find', (filter) => {
+        contactListFilter = filter;
+        return makeChain([]);
+      }],
+      [Contact, 'countDocuments', async () => 0],
+      [Quotation, 'find', (filter) => {
+        quotationFilter = filter;
+        return makeChain([]);
+      }],
+      [Quotation, 'countDocuments', async () => 0],
+      [Proposal, 'find', (filter) => {
+        proposalFilter = filter;
+        return makeChain([]);
+      }],
+      [Proposal, 'countDocuments', async () => 0],
+      [Lead, 'find', (filter) => {
+        exportLeadFilter = filter;
+        return makeChain([]);
+      }],
+    ]);
+
+    try {
+      invalidateTenantCache(companyA);
+
+      // Clients scoped for custom sales role
+      const clientRes = createMockRes();
+      await salesClientController.getClients({ user: salesRepUser, query: {} }, clientRes);
+      assert.equal(clientRes.statusCode, 200);
+      assert.ok(JSON.stringify(clientFilter).includes(String(repEmpId)));
+
+      // Deals ignore ?assignedTo=colleague and block colleague's deal by ID
+      const dealListRes = createMockRes();
+      await dealController.getDeals({ user: salesRepUser, query: { assignedTo: otherUserId.toString() } }, dealListRes);
+      assert.equal(dealListRes.statusCode, 200);
+      assert.ok(
+        !dealListFilter.$and?.some((clause) => String(clause?.assignedTo) === String(otherUserId)),
+        'Non-manager must not override assignedTo via query'
+      );
+      assert.ok(JSON.stringify(dealListFilter).includes(String(repUserId)));
+
+      const dealOneRes = createMockRes();
+      await dealController.getDealById({ user: salesRepUser, params: { id: new mongoose.Types.ObjectId().toString() } }, dealOneRes);
+      assert.equal(dealOneRes.statusCode, 403);
+
+      // Contacts remain isolated even when query specifies colleague or employee profile is present
+      const contactRes = createMockRes();
+      await contactController.getAllContacts({ user: salesRepUser, query: { assignedTo: otherEmpId.toString() } }, contactRes);
+      assert.equal(contactRes.statusCode, 200);
+      assert.ok(!JSON.stringify(contactListFilter).includes(String(otherEmpId)));
+
+      // Quotations & Proposals scoped to rep
+      const qRes = createMockRes();
+      await quotationController.getQuotations({ user: salesRepUser, query: {} }, qRes);
+      assert.equal(qRes.statusCode, 200);
+      assert.ok(JSON.stringify(quotationFilter).includes(String(repUserId)));
+
+      const pRes = createMockRes();
+      await proposalController.getProposals({ user: salesRepUser, query: {} }, pRes);
+      assert.equal(pRes.statusCode, 200);
+      assert.ok(JSON.stringify(proposalFilter).includes(String(repUserId)));
+
+      // Lead export CSV filtered to rep's own leads
+      await new Promise((resolve, reject) => {
+        const csvRes = {
+          headers: {},
+          setHeader(k, v) { this.headers[k] = v; },
+          write() { return true; },
+          end() {
+            this.ended = true;
+            resolve();
+          },
+          on() {},
+          once() {},
+          emit() {},
+        };
+        leadImportController.exportLeads({ user: salesRepUser }, csvRes, (err) => {
+          if (err) reject(err);
+        });
+      });
+      assert.ok(JSON.stringify(exportLeadFilter).includes(String(repEmpId)));
+    } finally {
+      restore();
+    }
+  });
+
+  test('18. search, reports, routing, aiCalling, whatsappInbox, and realEstate enforce per-salesperson isolation', async () => {
+    const repEmpId = new mongoose.Types.ObjectId();
+    const repUserId = new mongoose.Types.ObjectId();
+    const otherLeadId = new mongoose.Types.ObjectId();
+    const salesRepUser = {
+      _id: repUserId,
+      role: {
+        slug: 'sales_employee',
+        modules: ['sales'],
+      },
+      company: companyA,
+    };
+
+    let searchLeadQuery = null;
+    let leadReportMatch = null;
+    let salesReportMatch = null;
+    let aiCallFindQuery = null;
+    let aiCallAggPipeline = null;
+    let waAggPipeline = null;
+    let reVisitQuery = null;
+
+    const restore = stubMethods([
+      [User, 'find', () => makeChain([{ _id: repUserId }])],
+      [Employee, 'findOne', () => makeChain({ _id: repEmpId })],
+      [Employee, 'find', () => makeChain([{ _id: repEmpId }])],
+      [Lead, 'find', (q) => {
+        searchLeadQuery = q;
+        return makeChain([]);
+      }],
+      [Lead, 'findOne', () => makeChain(null)],
+      [Lead, 'aggregate', async (pipeline) => {
+        leadReportMatch = pipeline[0]?.$match || null;
+        return [];
+      }],
+      [Contact, 'find', () => makeChain([])],
+      [Deal, 'find', () => makeChain([])],
+      [Deal, 'aggregate', async (pipeline) => {
+        salesReportMatch = pipeline[0]?.$match || null;
+        return [];
+      }],
+      [Project, 'find', () => makeChain([])],
+      [AiCallLog, 'find', (q) => {
+        aiCallFindQuery = q;
+        return makeChain([]);
+      }],
+      [AiCallLog, 'countDocuments', async () => 0],
+      [AiCallLog, 'aggregate', async (pipeline) => {
+        aiCallAggPipeline = pipeline;
+        return [];
+      }],
+      [WhatsAppMessage, 'aggregate', async (pipeline) => {
+        waAggPipeline = pipeline;
+        return [];
+      }],
+      [RealEstateSiteVisit, 'find', (q) => {
+        reVisitQuery = q;
+        return makeChain([]);
+      }],
+    ]);
+
+    try {
+      invalidateTenantCache(companyA);
+
+      // Global search keeps both search $or and personal owner $or
+      const searchRes = createMockRes();
+      await searchController.globalSearch({ user: salesRepUser, query: { q: 'acme' } }, searchRes);
+      assert.equal(searchRes.statusCode, 200);
+      assert.ok(Array.isArray(searchLeadQuery?.$and), 'globalSearch must use $and to preserve personal filter alongside search regex');
+      assert.ok(JSON.stringify(searchLeadQuery).includes(String(repEmpId)));
+      assert.deepEqual(searchRes.body.data.employees, []);
+
+      // Reports enforce tenant + personal scope; marketing ROI returns 403
+      const convRes = createMockRes();
+      await reportsController.getLeadConversionReport({ user: salesRepUser, query: {} }, convRes);
+      assert.equal(convRes.statusCode, 200);
+      assert.ok(JSON.stringify(leadReportMatch).includes(String(repEmpId)));
+
+      const perfRes = createMockRes();
+      await reportsController.getSalesPerformanceReport({ user: salesRepUser, query: {} }, perfRes);
+      assert.equal(perfRes.statusCode, 200);
+      assert.ok(JSON.stringify(salesReportMatch).includes(String(repUserId)));
+
+      const mktRes = createMockRes();
+      await reportsController.getMarketingROIReport({ user: salesRepUser, query: {} }, mktRes);
+      assert.equal(mktRes.statusCode, 403);
+
+      // Lead routing settings blocked for individual salesperson
+      const routingRes = createMockRes();
+      await leadRoutingController.getLeadRoutingConfig({ user: salesRepUser }, routingRes);
+      assert.equal(routingRes.statusCode, 403);
+
+      // AI Calling logs & trigger scoped
+      const aiRes = createMockRes();
+      await aiCallingController.getAiCallLogs({ user: salesRepUser, query: {} }, aiRes);
+      assert.equal(aiRes.statusCode, 200);
+      assert.ok(JSON.stringify(aiCallFindQuery).includes(String(repUserId)));
+      assert.ok(JSON.stringify(aiCallAggPipeline[0]).includes(String(repUserId)));
+
+      const callBlockRes = createMockRes();
+      await aiCallingController.triggerLeadAiCall({ user: salesRepUser, params: { id: otherLeadId.toString() }, body: {} }, callBlockRes);
+      assert.equal(callBlockRes.statusCode, 404);
+
+      // WhatsApp inbox threads scoped
+      const waRes = createMockRes();
+      await whatsappInboxController.getInboxThreads({ user: salesRepUser, query: {} }, waRes);
+      assert.equal(waRes.statusCode, 200);
+      assert.ok(JSON.stringify(waAggPipeline[0]).includes(String(repEmpId)));
+
+      // Real Estate site visits scoped to agent
+      const reRes = createMockRes();
+      await realEstateController.getSiteVisits({ user: salesRepUser, query: {} }, reRes);
+      assert.equal(reRes.statusCode, 200);
+      assert.ok(JSON.stringify(reVisitQuery).includes(String(repEmpId)));
+    } finally {
+      restore();
+    }
+  });
+});

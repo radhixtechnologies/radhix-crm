@@ -1,9 +1,11 @@
 import { Navigate } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext';
+import { useIndustrySuite } from '../../context/IndustrySuiteContext';
 import Loader from './Loader';
 
-const ProtectedRoute = ({ children, requiredRole, allowedRoles, requiredModule, allowedModules }) => {
+const ProtectedRoute = ({ children, requiredRole, allowedRoles, requiredModule, allowedModules, requiredSuite }) => {
   const { user, loading, hasModuleAccess } = useAuth();
+  const { availableSuites } = useIndustrySuite();
 
   if (loading) {
     return <Loader />;
@@ -35,6 +37,13 @@ const ProtectedRoute = ({ children, requiredRole, allowedRoles, requiredModule, 
     !allowedModules.some((mod) => hasModuleAccess(mod))
   ) {
     return <Navigate to="/dashboard" replace />;
+  }
+
+  if (requiredSuite && !isSuperAdmin) {
+    const canUseSuite = (availableSuites || []).some((s) => s.id === requiredSuite);
+    if (!canUseSuite) {
+      return <Navigate to="/dashboard" replace />;
+    }
   }
 
   return children;

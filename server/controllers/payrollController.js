@@ -1,21 +1,57 @@
+const mongoose = require('mongoose');
 const Payroll = require('../models/Payroll');
 const Employee = require('../models/Employee');
 const SalaryStructure = require('../models/SalaryStructure');
+const { applyTenantScope, getTenantCompanyId } = require('../utils/tenantHelper');
+
+const getRoleSlug = (user) => (typeof user?.role === 'object' ? user.role?.slug : user?.role);
+const isPayrollAdmin = (user) => {
+	const role = getRoleSlug(user) || '';
+	return role === 'super_admin' || role === 'admin' || role === 'hrm_admin' || role === 'finance_admin';
+};
+
+const resolveEmployeeForUser = async (req, requestedEmployeeId) => {
+	const empQuery = requestedEmployeeId
+		? { _id: requestedEmployeeId, deletedAt: null }
+		: { user: req.user._id, deletedAt: null };
+	return Employee.findOne(await applyTenantScope(empQuery, req.user, 'employee'));
+};
 
 const list = async (req, res) => {
 	try {
-		let employeeId = req.query.employeeId;
-		const userRole = typeof req.user?.role === 'object' ? req.user?.role?.slug : req.user?.role;
-		const isAdmin = userRole === 'admin' || userRole === 'super_admin';
+		const isAdmin = isPayrollAdmin(req.user);
+		let employeeId = isAdmin ? req.query.employeeId : null;
 
-		if (!employeeId && !isAdmin && req.user?._id) {
-			const emp = await Employee.findOne({ user: req.user._id, deletedAt: null });
-			if (emp) {
-				employeeId = emp._id.toString();
+		if (employeeId && !mongoose.isValidObjectId(employeeId)) {
+			return res.status(400).json({ success: false, message: 'Invalid employee id' });
+		}
+
+		if (!isAdmin) {
+			if (!req.user?._id) {
+				return res.status(403).json({ success: false, message: 'Not authorized' });
+			}
+			const ownEmp = await Employee.findOne({ user: req.user._id, deletedAt: null }).select('_id');
+			if (!ownEmp) {
+				return res.json({ success: true, data: [] });
+			}
+			if (req.query.employeeId && String(req.query.employeeId) !== String(ownEmp._id)) {
+				return res.status(403).json({ success: false, message: 'You can only view your own salary slips' });
+			}
+			employeeId = ownEmp._id.toString();
+		} else if (employeeId) {
+			const scopedEmp = await resolveEmployeeForUser(req, employeeId);
+			if (!scopedEmp) {
+				return res.status(404).json({ success: false, message: 'Employee not found' });
 			}
 		}
 
-		let slips = await Payroll.find(employeeId ? { employee: employeeId } : {})
+		const payrollFilter = await applyTenantScope(
+			employeeId ? { employee: employeeId } : {},
+			req.user,
+			'attendance'
+		);
+
+		let slips = await Payroll.find(payrollFilter)
 			.populate({
 				path: 'employee',
 				select: 'employeeId department designation employmentType salary salaryStructure user',
@@ -25,19 +61,19 @@ const list = async (req, res) => {
 
 		// If no slips exist yet for this employee, create recent slips using employee work details/salary
 		if ((!slips || slips.length === 0) && employeeId) {
-			const emp = await Employee.findById(employeeId).populate('user', 'name email');
+			const emp = await Employee.findOne(
+				await applyTenantScope({ _id: employeeId, deletedAt: null }, req.user, 'employee')
+			).populate('user', 'name email');
 			if (emp && emp.salary) {
 				const monthlyGross = Math.round(emp.salary / 12);
 				const basic = Math.round(monthlyGross * 0.5);
-				const hra = Math.round(monthlyGross * 0.3);
-				const allowances = monthlyGross - basic - hra;
 				const pf = Math.round(basic * 0.12);
 				const deductions = pf;
 				const netSalary = monthlyGross - deductions;
 
 				const now = new Date();
 				const currentYear = now.getFullYear();
-				const currentMonth = now.getMonth() + 1; // 1-12
+				const currentMonth = now.getMonth() + 1;
 				const prevMonth = currentMonth === 1 ? 12 : currentMonth - 1;
 				const prevYear = currentMonth === 1 ? currentYear - 1 : currentYear;
 
@@ -72,7 +108,7 @@ const list = async (req, res) => {
 					{ upsert: true, new: true }
 				);
 
-				slips = await Payroll.find({ employee: employeeId })
+				slips = await Payroll.find({ employee: emp._id })
 					.populate({
 						path: 'employee',
 						select: 'employeeId department designation employmentType salary salaryStructure user',
@@ -89,16 +125,40 @@ const list = async (req, res) => {
 };
 
 exports.getSalarySlips = list;
-exports.getSalarySlip = async (req, res) => res.json({ success: true, data: await Payroll.findById(req.params.id).populate('employee') });
+exports.getSalarySlip = async (req, res) => {
+	try {
+		if (!mongoose.isValidObjectId(req.params.id)) {
+			return res.status(400).json({ success: false, message: 'Invalid salary slip id' });
+		}
+		const filter = await applyTenantScope({ _id: req.params.id }, req.user, 'attendance');
+		const slip = await Payroll.findOne(filter).populate('employee');
+		if (!slip) return res.status(404).json({ success: false, message: 'Salary slip not found' });
+		if (!isPayrollAdmin(req.user)) {
+			const ownEmp = await Employee.findOne({ user: req.user._id, deletedAt: null }).select('_id');
+			if (!ownEmp || String(slip.employee?._id || slip.employee) !== String(ownEmp._id)) {
+				return res.status(403).json({ success: false, message: 'You can only view your own salary slip' });
+			}
+		}
+		res.json({ success: true, data: slip });
+	} catch (error) {
+		res.status(500).json({ success: false, message: error.message });
+	}
+};
 exports.createSalarySlip = async (req, res) => {
 	try {
+		if (!isPayrollAdmin(req.user)) {
+			return res.status(403).json({ success: false, message: 'Not authorized to create salary slips' });
+		}
 		const employeeId = req.body.employee || req.body.employeeId;
-		const employee = await Employee.findById(employeeId);
+		if (!mongoose.isValidObjectId(employeeId)) {
+			return res.status(400).json({ success: false, message: 'Invalid employee id' });
+		}
+		const employee = await resolveEmployeeForUser(req, employeeId);
 		if (!employee) return res.status(404).json({ success: false, message: 'Employee not found' });
 
 		const month = Number(req.body.month);
 		const year = Number(req.body.year);
-		const structure = await SalaryStructure.findOne({ employee: employeeId, isActive: true }).sort({ effectiveFrom: -1 });
+		const structure = await SalaryStructure.findOne({ employee: employee._id, isActive: true }).sort({ effectiveFrom: -1 });
 		const earnings = req.body.earnings;
 		const submittedDeductions = req.body.deductions;
 		const basicSalary = Number(earnings?.basic ?? structure?.basic ?? employee.salary ?? 0);
@@ -110,8 +170,8 @@ exports.createSalarySlip = async (req, res) => {
 			: Number(structure?.deductions || 0);
 
 		const slip = await Payroll.findOneAndUpdate(
-			{ employee: employeeId, month, year },
-			{ employee: employeeId, month, year, basicSalary, grossSalary, deductions, netSalary: grossSalary - deductions, status: 'processed' },
+			{ employee: employee._id, month, year },
+			{ employee: employee._id, month, year, basicSalary, grossSalary, deductions, netSalary: grossSalary - deductions, status: 'processed' },
 			{ upsert: true, new: true, runValidators: true }
 		);
 		res.status(201).json({ success: true, data: slip });
@@ -125,11 +185,28 @@ exports.createReimbursement = async (req, res) => res.status(201).json({ success
 exports.updateReimbursement = async (req, res) => res.json({ success: true, data: { ...req.body, _id: req.params.id } });
 exports.deleteReimbursement = async (req, res) => res.json({ success: true });
 
-exports.getPayrollEmployees = async (req, res) => res.json({ success: true, data: await Employee.find({ status: 'active' }).select('employeeId user salary salaryStructure').populate('user', 'name email') });
+exports.getPayrollEmployees = async (req, res) => {
+	try {
+		const filter = await applyTenantScope({ status: 'active', deletedAt: null }, req.user, 'employee');
+		const data = await Employee.find(filter).select('employeeId user salary salaryStructure').populate('user', 'name email');
+		res.json({ success: true, data });
+	} catch (error) {
+		res.status(500).json({ success: false, message: error.message });
+	}
+};
 exports.getAllSalarySlips = list;
 exports.getSalarySlipCalculation = async (req, res) => {
 	try {
-		const employee = await Employee.findById(req.params.employeeId);
+		if (!mongoose.isValidObjectId(req.params.employeeId)) {
+			return res.status(400).json({ success: false, message: 'Invalid employee id' });
+		}
+		if (!isPayrollAdmin(req.user)) {
+			const ownEmp = await Employee.findOne({ user: req.user._id, deletedAt: null }).select('_id');
+			if (!ownEmp || String(ownEmp._id) !== String(req.params.employeeId)) {
+				return res.status(403).json({ success: false, message: 'Not authorized to calculate salary slip for this employee' });
+			}
+		}
+		const employee = await resolveEmployeeForUser(req, req.params.employeeId);
 		if (!employee) return res.status(404).json({ success: false, message: 'Employee not found' });
 
 		const structure = await SalaryStructure.findOne({ employee: employee._id, isActive: true }).sort({ effectiveFrom: -1 });
@@ -162,6 +239,45 @@ exports.getSalarySlipCalculation = async (req, res) => {
 		res.status(500).json({ success: false, message: error.message });
 	}
 };
-exports.deleteSalarySlip = async (req, res) => { await Payroll.findByIdAndDelete(req.params.id); res.json({ success: true }); };
-exports.updateSalarySlipStatus = async (req, res) => res.json({ success: true, data: await Payroll.findByIdAndUpdate(req.params.id, { status: req.body.status }, { new: true }) });
-exports.sendSalarySlipEmail = async (req, res) => res.json({ success: true, message: 'Salary slip email queued' });
+exports.deleteSalarySlip = async (req, res) => {
+	try {
+		if (!isPayrollAdmin(req.user)) {
+			return res.status(403).json({ success: false, message: 'Not authorized to delete salary slips' });
+		}
+		if (!mongoose.isValidObjectId(req.params.id)) {
+			return res.status(400).json({ success: false, message: 'Invalid salary slip id' });
+		}
+		const filter = await applyTenantScope({ _id: req.params.id }, req.user, 'attendance');
+		const deleted = await Payroll.findOneAndDelete(filter);
+		if (!deleted) return res.status(404).json({ success: false, message: 'Salary slip not found' });
+		res.json({ success: true });
+	} catch (error) {
+		res.status(500).json({ success: false, message: error.message });
+	}
+};
+exports.updateSalarySlipStatus = async (req, res) => {
+	try {
+		if (!isPayrollAdmin(req.user)) {
+			return res.status(403).json({ success: false, message: 'Not authorized to update salary slips' });
+		}
+		if (!mongoose.isValidObjectId(req.params.id)) {
+			return res.status(400).json({ success: false, message: 'Invalid salary slip id' });
+		}
+		const filter = await applyTenantScope({ _id: req.params.id }, req.user, 'attendance');
+		const updated = await Payroll.findOneAndUpdate(filter, { status: req.body?.status }, { new: true, runValidators: true });
+		if (!updated) return res.status(404).json({ success: false, message: 'Salary slip not found' });
+		res.json({ success: true, data: updated });
+	} catch (error) {
+		res.status(400).json({ success: false, message: error.message });
+	}
+};
+exports.sendSalarySlipEmail = async (req, res) => {
+	try {
+		if (!isPayrollAdmin(req.user)) {
+			return res.status(403).json({ success: false, message: 'Not authorized' });
+		}
+		res.json({ success: true, message: 'Salary slip email queued' });
+	} catch (error) {
+		res.status(500).json({ success: false, message: error.message });
+	}
+};

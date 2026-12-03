@@ -5,8 +5,7 @@ import axios from 'axios';
 import Loader from '../../components/common/Loader';
 import '../../styles/finance/invoice-form-modern.css';
 import '../../styles/finance/record-payment-modern.css';
-
-const API_URL = import.meta.env.VITE_API_URL || 'http://localhost:5000/api';
+import { API_URL } from '../../services/api';
 
 const RecordPayment = () => {
     const navigate = useNavigate();

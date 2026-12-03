@@ -19,7 +19,7 @@ const HRMAttendance = () => {
     const [checkingIn, setCheckingIn] = useState(false);
     const [checkingOut, setCheckingOut] = useState(false);
     const [employeeId, setEmployeeId] = useState(null);
-    const [viewMode, setViewMode] = useState('all'); // Default to 'all' for HRM Command Center
+    const [viewMode] = useState('all'); // Default to 'all' for HRM Command Center
 
     // Split state for Search (Instant/Debounced) vs Filters (Manual Apply)
     const [searchQuery, setSearchQuery] = useState('');

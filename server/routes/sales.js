@@ -103,16 +103,30 @@ const {
 // Multer configuration for file uploads
 const multer = require('multer');
 const fs = require('fs');
-const tempUploadDir = 'uploads/temp/';
-if (!fs.existsSync(tempUploadDir)) {
-  fs.mkdirSync(tempUploadDir, { recursive: true });
-}
+const path = require('path');
+const crypto = require('crypto');
+const { getCompanyId, getTenantUploadDirectory, withTenantStorageQuota } = require('../utils/tenantStorage');
 const upload = multer({
-  dest: tempUploadDir,
+  storage: multer.diskStorage({
+    destination: (req, file, callback) => {
+      try {
+        const directory = getTenantUploadDirectory(getCompanyId(req), 'imports');
+        fs.mkdirSync(directory, { recursive: true });
+        callback(null, directory);
+      } catch (error) {
+        callback(error);
+      }
+    },
+    filename: (req, file, callback) => {
+      const extension = path.extname(file.originalname).toLowerCase();
+      callback(null, `${Date.now()}-${crypto.randomBytes(12).toString('hex')}${extension}`);
+    },
+  }),
   limits: {
     fileSize: 50 * 1024 * 1024, // 50MB max file size
   }
 });
+const uploadLeadImport = withTenantStorageQuota(upload.single('file'));
 
 // Protect all routes - require authentication
 router.use(protect);
@@ -121,8 +135,8 @@ router.use(protect);
 // Lead Import routes - Must come BEFORE /leads/:id to avoid route conflicts
 router.get('/leads/import/template', checkModuleAccess('sales'), downloadLeadTemplate);
 router.get('/leads/export/csv', checkModuleAccess('sales'), exportLeads);
-router.post('/leads/import/preview', checkModuleAccess('sales'), upload.single('file'), previewLeads);
-router.post('/leads/import', checkModuleAccess('sales'), upload.single('file'), importLeads);
+router.post('/leads/import/preview', checkModuleAccess('sales'), uploadLeadImport, previewLeads);
+router.post('/leads/import', checkModuleAccess('sales'), uploadLeadImport, importLeads);
 router.get('/lead-owners', checkModuleAccess('sales'), getLeadOwners);
 
 // Meta Ads Integration routes

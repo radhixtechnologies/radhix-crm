@@ -16,10 +16,10 @@ const runLeadSlaEscalation = async () => {
       const cutoff = new Date(Date.now() - slaHours * 3600000);
 
       const salesPool = await Employee.find({
+        company: company._id,
         status: 'active',
         deletedAt: null,
         department: { $regex: /sales/i },
-        $or: [{ tenantCompany: company._id }, { tenantCompany: null }],
       })
         .sort({ employeeId: 1, createdAt: 1 })
         .select('_id user employeeId')

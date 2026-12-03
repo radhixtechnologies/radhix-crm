@@ -1,3 +1,4 @@
+const mongoose = require('mongoose');
 const JobPosting = require('../../models/JobPosting');
 const JobApplication = require('../../models/JobApplication');
 const Interview = require('../../models/Interview');
@@ -7,13 +8,16 @@ const logActivity = require('../../utils/activityLogger');
 const { asyncHandler } = require('../../utils/asyncHandler');
 const AppError = require('../../utils/AppError');
 const { sendEmail } = require('../../utils/emailService');
+const { applyTenantScope, getTenantCompanyId } = require('../../utils/tenantHelper');
+
+const escapeRegex = (val) => String(val || '').replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
 // @desc    Get all job postings
 // @route   GET /api/hrm/jobs
 // @access  Private
 exports.getJobPostings = asyncHandler(async (req, res) => {
-  const page = parseInt(req.query.page) || 1;
-  const limit = parseInt(req.query.limit) || 10;
+  const page = Math.max(1, parseInt(req.query.page, 10) || 1);
+  const limit = Math.min(100, Math.max(1, parseInt(req.query.limit, 10) || 10));
   const skip = (page - 1) * limit;
   const { status, department, type, search } = req.query;
 
@@ -24,11 +28,14 @@ exports.getJobPostings = asyncHandler(async (req, res) => {
   if (type) query.type = type;
 
   if (search) {
+    const rx = escapeRegex(String(search).trim());
     query.$or = [
-      { title: { $regex: search, $options: 'i' } },
-      { description: { $regex: search, $options: 'i' } },
+      { title: { $regex: rx, $options: 'i' } },
+      { description: { $regex: rx, $options: 'i' } },
     ];
   }
+
+  query = await applyTenantScope(query, req.user, 'default');
 
   const jobs = await JobPosting.find(query)
     .populate('postedBy', 'name email')
@@ -52,8 +59,11 @@ exports.getJobPostings = asyncHandler(async (req, res) => {
 // @route   GET /api/hrm/jobs/public
 // @access  Public
 exports.getPublicJobPostings = asyncHandler(async (req, res) => {
-  const jobs = await JobPosting.find({ status: 'open' })
-    .select('title department location type description requirements postedDate closingDate')
+  const jobs = await JobPosting.find({
+    status: { $in: ['published', 'open'] },
+    $or: [{ visibility: { $in: ['external', 'both'] } }, { visibility: { $exists: false } }],
+  })
+    .select('title department location type description requirements postedDate closingDate company')
     .sort({ postedDate: -1 });
 
   res.status(200).json({
@@ -68,10 +78,12 @@ exports.getPublicJobPostings = asyncHandler(async (req, res) => {
 // @route   GET /api/hrm/jobs/internal
 // @access  Private (Employee)
 exports.getInternalJobPostings = asyncHandler(async (req, res) => {
-  const jobs = await JobPosting.find({
-    status: 'published',
+  const query = await applyTenantScope({
+    status: { $in: ['published', 'open'] },
     visibility: { $in: ['internal', 'both'] }
-  })
+  }, req.user, 'default');
+
+  const jobs = await JobPosting.find(query)
     .select('title department location type description requirements postedDate closingDate role visibility')
     .populate('postedBy', 'name email')
     .sort({ postedDate: -1 });
@@ -87,7 +99,10 @@ exports.getInternalJobPostings = asyncHandler(async (req, res) => {
 // @route   GET /api/hrm/jobs/:id
 // @access  Private
 exports.getJobPosting = asyncHandler(async (req, res) => {
-  const job = await JobPosting.findById(req.params.id)
+  if (!mongoose.isValidObjectId(req.params.id)) {
+    throw new AppError('Invalid job posting id', 400);
+  }
+  const job = await JobPosting.findOne(await applyTenantScope({ _id: req.params.id }, req.user, 'default'))
     .populate('postedBy', 'name email')
     .populate({
       path: 'applications',
@@ -108,12 +123,17 @@ exports.getJobPosting = asyncHandler(async (req, res) => {
 // @route   POST /api/hrm/jobs
 // @access  Private (Admin)
 exports.createJobPosting = asyncHandler(async (req, res) => {
+  const companyId = await getTenantCompanyId(req.user);
+  const payload = { ...(req.body || {}) };
+  delete payload._id;
+  delete payload.company;
   const job = await JobPosting.create({
-    ...req.body,
+    ...payload,
+    company: companyId || null,
     postedBy: req.user._id,
   });
 
-  await logActivity(req.user._id, 'create', 'hrm', 'JobPosting', job._id, req.body, req.ip).catch(console.error);
+  await logActivity(req.user._id, 'create', 'hrm', 'JobPosting', job._id, payload, req.ip).catch(console.error);
 
   res.status(201).json({
     success: true,
@@ -125,9 +145,16 @@ exports.createJobPosting = asyncHandler(async (req, res) => {
 // @route   PUT /api/hrm/jobs/:id
 // @access  Private (Admin)
 exports.updateJobPosting = asyncHandler(async (req, res) => {
-  const job = await JobPosting.findByIdAndUpdate(
-    req.params.id,
-    req.body,
+  if (!mongoose.isValidObjectId(req.params.id)) {
+    throw new AppError('Invalid job posting id', 400);
+  }
+  const updates = { ...(req.body || {}) };
+  delete updates._id;
+  delete updates.company;
+  delete updates.postedBy;
+  const job = await JobPosting.findOneAndUpdate(
+    await applyTenantScope({ _id: req.params.id }, req.user, 'default'),
+    updates,
     { new: true, runValidators: true }
   );
 
@@ -135,7 +162,7 @@ exports.updateJobPosting = asyncHandler(async (req, res) => {
     throw new AppError('Job posting not found', 404);
   }
 
-  await logActivity(req.user._id, 'update', 'hrm', 'JobPosting', job._id, req.body, req.ip).catch(console.error);
+  await logActivity(req.user._id, 'update', 'hrm', 'JobPosting', job._id, updates, req.ip).catch(console.error);
 
   res.status(200).json({
     success: true,
@@ -147,7 +174,10 @@ exports.updateJobPosting = asyncHandler(async (req, res) => {
 // @route   PUT /api/hrm/jobs/:id/publish
 // @access  Private (Admin)
 exports.publishJobPosting = asyncHandler(async (req, res) => {
-  const job = await JobPosting.findById(req.params.id);
+  if (!mongoose.isValidObjectId(req.params.id)) {
+    throw new AppError('Invalid job posting id', 400);
+  }
+  const job = await JobPosting.findOne(await applyTenantScope({ _id: req.params.id }, req.user, 'default'));
 
   if (!job) {
     throw new AppError('Job posting not found', 404);
@@ -169,7 +199,10 @@ exports.publishJobPosting = asyncHandler(async (req, res) => {
 // @route   PUT /api/hrm/jobs/:id/archive
 // @access  Private (Admin)
 exports.archiveJobPosting = asyncHandler(async (req, res) => {
-  const job = await JobPosting.findById(req.params.id);
+  if (!mongoose.isValidObjectId(req.params.id)) {
+    throw new AppError('Invalid job posting id', 400);
+  }
+  const job = await JobPosting.findOne(await applyTenantScope({ _id: req.params.id }, req.user, 'default'));
 
   if (!job) {
     throw new AppError('Job posting not found', 404);
@@ -190,32 +223,28 @@ exports.archiveJobPosting = asyncHandler(async (req, res) => {
 // @desc    Delete job posting
 // @route   DELETE /api/hrm/jobs/:id
 // @access  Private (Admin)
-exports.deleteJobPosting = async (req, res) => {
-  try {
-    const job = await JobPosting.findById(req.params.id);
+exports.deleteJobPosting = asyncHandler(async (req, res) => {
+  if (!mongoose.isValidObjectId(req.params.id)) {
+    throw new AppError('Invalid job posting id', 400);
+  }
+  const job = await JobPosting.findOne(await applyTenantScope({ _id: req.params.id }, req.user, 'default'));
 
-    if (!job) {
-      return res.status(404).json({
-        success: false,
-        message: 'Job posting not found',
-      });
-    }
-
-    await job.deleteOne();
-
-    await logActivity(req.user._id, 'delete', 'hrm', 'JobPosting', job._id, null, req.ip);
-
-    res.status(200).json({
-      success: true,
-      data: {},
-    });
-  } catch (error) {
-    res.status(500).json({
+  if (!job) {
+    return res.status(404).json({
       success: false,
-      message: error.message,
+      message: 'Job posting not found',
     });
   }
-};
+
+  await job.deleteOne();
+
+  await logActivity(req.user._id, 'delete', 'hrm', 'JobPosting', job._id, null, req.ip);
+
+  res.status(200).json({
+    success: true,
+    data: {},
+  });
+});
 
 // @desc    Apply for job (public)
 // @route   POST /api/hrm/jobs/:id/apply
@@ -224,16 +253,18 @@ exports.applyForJob = async (req, res) => {
   try {
     const { name, email, phone, coverLetter, resumeUrl } = req.body;
     const jobId = req.params.id;
+    if (!mongoose.isValidObjectId(jobId)) {
+      return res.status(400).json({ success: false, message: 'Invalid job posting id' });
+    }
 
     const job = await JobPosting.findById(jobId);
-    if (!job || job.status !== 'open') {
+    if (!job || !['published', 'open'].includes(job.status)) {
       return res.status(400).json({
         success: false,
         message: 'Job posting is not open for applications',
       });
     }
 
-    // Check if already applied
     const existingApplication = await JobApplication.findOne({
       jobPosting: jobId,
       email: email,
@@ -247,6 +278,7 @@ exports.applyForJob = async (req, res) => {
     }
 
     const application = await JobApplication.create({
+      company: job.company || null,
       jobPosting: jobId,
       applicantName: name,
       email,
@@ -283,7 +315,7 @@ exports.applyInternal = async (req, res) => {
 
     // Handle file upload
     if (req.file) {
-      resumeUrl = `/uploads/resumes/${req.file.filename}`;
+      resumeUrl = req.file.publicUrl;
     }
     const jobId = req.params.id;
 
@@ -361,23 +393,26 @@ exports.applyInternal = async (req, res) => {
 // @access  Private
 exports.getApplicants = async (req, res) => {
   try {
-    const page = parseInt(req.query.page) || 1;
-    const limit = parseInt(req.query.limit) || 10;
+    const page = Math.max(1, parseInt(req.query.page, 10) || 1);
+    const limit = Math.min(100, Math.max(1, parseInt(req.query.limit, 10) || 10));
     const skip = (page - 1) * limit;
     const { jobId, status, search, applicantType } = req.query;
 
     let query = {};
 
-    if (jobId) query.jobPosting = jobId;
+    if (jobId && mongoose.isValidObjectId(jobId)) query.jobPosting = jobId;
     if (status) query.status = status;
     if (applicantType) query.applicantType = applicantType;
 
     if (search) {
+      const rx = escapeRegex(String(search).trim());
       query.$or = [
-        { applicantName: { $regex: search, $options: 'i' } },
-        { email: { $regex: search, $options: 'i' } },
+        { applicantName: { $regex: rx, $options: 'i' } },
+        { email: { $regex: rx, $options: 'i' } },
       ];
     }
+
+    query = await applyTenantScope(query, req.user, 'default');
 
     const applicants = await JobApplication.find(query)
       .populate('jobPosting', 'title department')
@@ -409,7 +444,10 @@ exports.getApplicants = async (req, res) => {
 // @access  Private
 exports.getApplicant = async (req, res) => {
   try {
-    const applicant = await JobApplication.findById(req.params.id)
+    if (!mongoose.isValidObjectId(req.params.id)) {
+      return res.status(400).json({ success: false, message: 'Invalid applicant id' });
+    }
+    const applicant = await JobApplication.findOne(await applyTenantScope({ _id: req.params.id }, req.user, 'default'))
       .populate('jobPosting')
       .populate('reviewedBy', 'name email');
 
@@ -437,8 +475,12 @@ exports.getApplicant = async (req, res) => {
 // @access  Private (Admin)
 exports.updateApplicantStatus = async (req, res) => {
   try {
+    if (!mongoose.isValidObjectId(req.params.id)) {
+      return res.status(400).json({ success: false, message: 'Invalid applicant id' });
+    }
     const { status, atsStage, notes } = req.body;
-    const applicant = await JobApplication.findById(req.params.id);
+    const applicant = await JobApplication.findOne(await applyTenantScope({ _id: req.params.id }, req.user, 'default'))
+      .populate('jobPosting', 'title');
 
     if (!applicant) {
       return res.status(404).json({
@@ -447,6 +489,7 @@ exports.updateApplicantStatus = async (req, res) => {
       });
     }
 
+    const previousStatus = applicant.status;
     if (status) applicant.status = status;
     if (atsStage) applicant.atsStage = atsStage;
     if (notes) applicant.notes = notes;
@@ -457,7 +500,7 @@ exports.updateApplicantStatus = async (req, res) => {
     await logActivity(req.user._id, 'update', 'hrm', 'JobApplication', applicant._id, { status, atsStage }, req.ip);
 
     // Send email notification if status changed
-    if (status && status !== applicant.status) {
+    if (status && status !== previousStatus) {
       try {
         const emailSubject = `Application Status Update: ${applicant.jobPosting?.title || 'Job Application'}`;
         let emailBody = `
@@ -723,7 +766,12 @@ exports.generateOffer = async (req, res) => {
 // @access  Private (Admin)
 exports.hireApplicant = async (req, res) => {
   try {
-    const applicant = await JobApplication.findById(req.params.id)
+    if (!mongoose.isValidObjectId(req.params.id)) {
+      return res.status(400).json({ success: false, message: 'Invalid applicant ID' });
+    }
+
+    const applicantScope = await applyTenantScope({ _id: req.params.id }, req.user, 'default');
+    const applicant = await JobApplication.findOne(applicantScope)
       .populate('jobPosting');
 
     if (!applicant) {
@@ -733,6 +781,8 @@ exports.hireApplicant = async (req, res) => {
       });
     }
 
+    const targetCompany = applicant.company || applicant.jobPosting?.company || await getTenantCompanyId(req.user) || undefined;
+
     // Check if there is an accepted offer
     const OfferLetter = require('../../models/OfferLetter');
     const acceptedOffer = await OfferLetter.findOne({
@@ -740,66 +790,79 @@ exports.hireApplicant = async (req, res) => {
       status: 'accepted'
     });
 
-    if (!acceptedOffer) {
-      // Optional: you can enforce that they MUST have an offer
-      // return res.status(400).json({ success: false, message: 'No accepted offer found for this applicant' });
-    }
-
     // Check if user already exists
-    let user = await User.findOne({ email: applicant.email });
+    let user = await User.findOne({ email: String(applicant.email || '').toLowerCase().trim() });
 
     if (!user) {
       // Create user account
       const password = require('crypto').randomBytes(8).toString('hex');
       user = await User.create({
         name: applicant.applicantName,
-        email: applicant.email,
+        email: String(applicant.email || '').toLowerCase().trim(),
         password,
         role: 'employee',
+        company: targetCompany,
+        department: applicant.jobPosting?.department || '',
         isActive: true,
       });
     } else {
-      // If user exists (e.g. was a candidate), update role to employee
-      // Only if not already an employee (internal applicants)
+      if (targetCompany && user.company && String(user.company) !== String(targetCompany)) {
+        return res.status(409).json({
+          success: false,
+          message: 'A user with this email already belongs to another company',
+        });
+      }
+      let dirty = false;
+      if (!user.company && targetCompany) {
+        user.company = targetCompany;
+        dirty = true;
+      }
       if (user.role !== 'employee') {
         user.role = 'employee';
-        await user.save();
+        dirty = true;
       }
+      if (dirty) await user.save();
     }
 
-    // Generate employee ID
-    const employeeCount = await Employee.countDocuments();
-    const employeeId = `EMP${String(employeeCount + 1).padStart(5, '0')}`;
+    // Reuse existing employee for this user if already created
+    let employee = await Employee.findOne({ user: user._id });
+    if (!employee) {
+      const baseCount = await Employee.countDocuments();
+      let seq = baseCount + 1;
+      let employeeId = `EMP${String(seq).padStart(5, '0')}`;
+      while (await Employee.exists({ employeeId })) {
+        seq += 1;
+        employeeId = `EMP${String(seq).padStart(5, '0')}`;
+      }
 
-    // Create employee record
-    const employee = await Employee.create({
-      user: user._id,
-      employeeId,
-      department: applicant.jobPosting.department,
-      designation: applicant.jobPosting.title,
-      status: 'onboarding',
-      joiningDate: acceptedOffer ? acceptedOffer.joiningDate : (req.body.joiningDate || new Date()),
-    });
+      employee = await Employee.create({
+        user: user._id,
+        company: targetCompany,
+        employeeId,
+        department: applicant.jobPosting?.department || 'General',
+        designation: applicant.jobPosting?.title || 'Employee',
+        status: 'onboarding',
+        joiningDate: acceptedOffer ? acceptedOffer.joiningDate : (req.body?.joiningDate || new Date()),
+      });
+    }
 
     // Create Salary Structure if offer exists
     if (acceptedOffer && acceptedOffer.salaryDetails) {
       const SalaryStructure = require('../../models/SalaryStructure');
+      const basic = Number(acceptedOffer.salaryDetails.basic) || 0;
+      const hra = Number(acceptedOffer.salaryDetails.hra) || 0;
+      const otherAllowances = Number(acceptedOffer.salaryDetails.allowances) || 0;
       await SalaryStructure.create({
         employee: employee._id,
-        basicSalary: acceptedOffer.salaryDetails.basic,
-        hra: acceptedOffer.salaryDetails.hra,
-        totalAllowances: acceptedOffer.salaryDetails.allowances,
+        basic,
+        allowances: { hra, other: otherAllowances },
+        grossSalary: basic + hra + otherAllowances,
         isActive: true,
-        effectiveDate: acceptedOffer.joiningDate
-        // Add other fields as necessary from salaryDetails
+        effectiveFrom: acceptedOffer.joiningDate || new Date(),
       });
     }
 
-    // Trigger Onboarding (Create checklist)
-    const { createOnboardingTask } = require('./onboardingController');
-    // Assuming a helper or controller function exists, or we invoke the logic here.
-    // For now, we'll assume the onboarding module listens to 'create' activity or we can explicitly call it.
-    // Let's explicitly create a default onboarding checklist.
+    // Explicitly create default onboarding checklist
     const OnboardingTask = require('../../models/OnboardingTask');
     const defaultTasks = [
       { title: 'Submit ID Proof', category: 'Documentation' },
@@ -810,10 +873,9 @@ exports.hireApplicant = async (req, res) => {
     await OnboardingTask.insertMany(defaultTasks.map(t => ({
       employee: employee._id,
       title: t.title,
-      category: t.category,
-      description: t.title,
+      description: `[${t.category}] ${t.title}`,
       status: 'pending',
-      assignedTo: employee._id,
+      assignedTo: user._id,
       dueDate: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000)
     })));
 
@@ -845,8 +907,11 @@ exports.hireApplicant = async (req, res) => {
 // @access  Private (Admin)
 exports.updateApplicantNotes = async (req, res) => {
   try {
-    const { notes, internalNotes } = req.body;
-    const applicant = await JobApplication.findById(req.params.id);
+    if (!mongoose.isValidObjectId(req.params.id)) {
+      return res.status(400).json({ success: false, message: 'Invalid applicant ID' });
+    }
+    const { notes, internalNotes } = req.body || {};
+    const applicant = await JobApplication.findOne(await applyTenantScope({ _id: req.params.id }, req.user, 'default'));
 
     if (!applicant) {
       return res.status(404).json({
@@ -879,8 +944,11 @@ exports.updateApplicantNotes = async (req, res) => {
 // @access  Private (Admin)
 exports.uploadApplicantDocument = async (req, res) => {
   try {
-    const { name, type, url } = req.body;
-    const applicant = await JobApplication.findById(req.params.id);
+    if (!mongoose.isValidObjectId(req.params.id)) {
+      return res.status(400).json({ success: false, message: 'Invalid applicant ID' });
+    }
+    const { name, type, url } = req.body || {};
+    const applicant = await JobApplication.findOne(await applyTenantScope({ _id: req.params.id }, req.user, 'default'));
 
     if (!applicant) {
       return res.status(404).json({
@@ -921,8 +989,11 @@ exports.uploadApplicantDocument = async (req, res) => {
 // @access  Private (Admin)
 exports.updateApplicantEvaluation = async (req, res) => {
   try {
-    const { evaluation } = req.body;
-    const applicant = await JobApplication.findById(req.params.id);
+    if (!mongoose.isValidObjectId(req.params.id)) {
+      return res.status(400).json({ success: false, message: 'Invalid applicant ID' });
+    }
+    const { evaluation } = req.body || {};
+    const applicant = await JobApplication.findOne(await applyTenantScope({ _id: req.params.id }, req.user, 'default'));
 
     if (!applicant) {
       return res.status(404).json({
@@ -990,6 +1061,9 @@ exports.getCandidateApplications = async (req, res) => {
 // @access  Private (Candidate)
 exports.withdrawApplication = async (req, res) => {
   try {
+    if (!mongoose.isValidObjectId(req.params.id)) {
+      return res.status(400).json({ success: false, message: 'Invalid application ID' });
+    }
     const applicant = await JobApplication.findById(req.params.id);
 
     if (!applicant) {
@@ -1000,7 +1074,7 @@ exports.withdrawApplication = async (req, res) => {
     }
 
     // Check if the application belongs to the logged-in user
-    if (applicant.email !== req.user.email) {
+    if (String(applicant.email || '').trim().toLowerCase() !== String(req.user.email || '').trim().toLowerCase()) {
       return res.status(403).json({
         success: false,
         message: 'You are not authorized to withdraw this application',

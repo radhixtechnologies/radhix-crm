@@ -1,5 +1,5 @@
-import { useState, useRef } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useState, useRef, useEffect } from 'react';
+import { useNavigate, useParams } from 'react-router-dom';
 import {
   FiUpload,
   FiX,
@@ -18,26 +18,77 @@ import {
 import { financeService } from '../../services/financeService';
 import Loader from '../../components/common/Loader';
 import api from '../../services/api';
+import { EXPENSE_CATEGORY_ITEMS, inferExpenseType } from '../../constants/expenseCategories';
 import '../../styles/finance/invoice-form-modern.css';
 import '../../styles/finance/add-expense-modern.css';
 
 const AddExpense = () => {
   const navigate = useNavigate();
+  const { id } = useParams();
+  const isEditing = Boolean(id);
   const fileInputRef = useRef(null);
-  const [loading, setLoading] = useState(false);
+  const [loading, setLoading] = useState(isEditing);
   const [uploading, setUploading] = useState(false);
   const [formData, setFormData] = useState({
     title: '',
     category: '',
+    expenseType: 'office',
     amount: '',
     taxRate: '',
     date: new Date().toISOString().split('T')[0],
     description: '',
     vendor: '',
+    reference: '',
     paymentMethod: 'Bank Transfer',
     status: 'pending',
+    isRecurring: false,
+    recurringFrequency: 'none',
     receipt: null,
   });
+
+  useEffect(() => {
+    if (!id) return undefined;
+    let active = true;
+    const loadExpense = async () => {
+      try {
+        setLoading(true);
+        const res = await financeService.getExpense(id);
+        if (!res.data?.success || !res.data.data) {
+          throw new Error('Expense not found');
+        }
+        if (!active) return;
+        const expense = res.data.data;
+        setFormData({
+          title: expense.title || '',
+          category: expense.category || '',
+          expenseType: inferExpenseType(expense.category, expense.relatedDeal, expense.expenseType),
+          amount: String(expense.amount ?? ''),
+          taxRate: String(expense.taxRate ?? 0),
+          date: expense.date ? new Date(expense.date).toISOString().split('T')[0] : new Date().toISOString().split('T')[0],
+          description: expense.description || '',
+          vendor: expense.vendor || '',
+          reference: expense.reference || '',
+          paymentMethod: expense.paymentMethod || 'Bank Transfer',
+          status: expense.status || 'pending',
+          isRecurring: Boolean(expense.isRecurring),
+          recurringFrequency: expense.recurringFrequency || 'none',
+          receipt: expense.receipt || null,
+        });
+      } catch (error) {
+        console.error('Error loading expense:', error);
+        if (active) {
+          alert(error.response?.data?.message || error.message || 'Failed to load expense');
+          navigate('/finance/expenses');
+        }
+      } finally {
+        if (active) setLoading(false);
+      }
+    };
+    loadExpense();
+    return () => {
+      active = false;
+    };
+  }, [id, navigate]);
 
   const handleFileChange = async (e) => {
     const file = e.target.files[0];
@@ -58,23 +109,23 @@ const AddExpense = () => {
 
     try {
       setUploading(true);
-      const formData = new FormData();
-      formData.append('receipt', file);
+      const uploadPayload = new FormData();
+      uploadPayload.append('receipt', file);
 
-      const res = await api.post('/finance/expenses/upload-receipt', formData, {
+      const res = await api.post('/finance/expenses/upload-receipt', uploadPayload, {
         headers: {
           'Content-Type': 'multipart/form-data',
         },
       });
 
       if (res.data.success) {
-        setFormData({
-          ...formData,
+        setFormData((prev) => ({
+          ...prev,
           receipt: {
             name: res.data.data.name,
             url: res.data.data.url,
           },
-        });
+        }));
       } else {
         alert('Failed to upload receipt');
       }
@@ -104,8 +155,10 @@ const AddExpense = () => {
         ...formData,
         amount: parseFloat(formData.amount) || 0,
         taxRate: parseFloat(formData.taxRate) || 0,
+        recurringFrequency: formData.isRecurring ? formData.recurringFrequency : 'none',
       };
-      await financeService.createExpense(expenseData);
+      if (isEditing) await financeService.updateExpense(id, expenseData);
+      else await financeService.createExpense(expenseData);
       navigate('/finance/expenses');
     } catch (error) {
       console.error('Error creating expense:', error);
@@ -139,7 +192,7 @@ const AddExpense = () => {
               <FiArrowLeft />
             </button>
             <div className="header-info">
-              <h1 className="page-title-modern">Add New Expense</h1>
+              <h1 className="page-title-modern">{isEditing ? 'Edit Expense' : 'Add New Expense'}</h1>
               <p className="page-subtitle-modern">
                 Track and manage company expenses
               </p>
@@ -168,7 +221,7 @@ const AddExpense = () => {
                 value={formData.title}
                 onChange={(e) => setFormData({ ...formData, title: e.target.value })}
                 required
-                placeholder="e.g., Domain Purchase, Hosting Subscription"
+                placeholder="e.g., Office Rent, Electricity Bill, Pantry Supplies"
               />
             </div>
 
@@ -182,21 +235,24 @@ const AddExpense = () => {
                   <select
                     className="form-select-modern"
                     value={formData.category}
-                    onChange={(e) => setFormData({ ...formData, category: e.target.value })}
+                    onChange={(e) => {
+                      const category = e.target.value;
+                      const item = EXPENSE_CATEGORY_ITEMS.find((entry) => entry.value === category);
+                      setFormData((previous) => ({
+                        ...previous,
+                        category,
+                        expenseType: item?.expenseType || 'office',
+                        isRecurring: Boolean(item?.defaultRecurring),
+                        recurringFrequency: item?.defaultRecurring ? 'monthly' : 'none',
+                        title: previous.title || item?.presetTitle || '',
+                      }));
+                    }}
                     required
                   >
                     <option value="">Select Category</option>
-                    <option value="hosting">Hosting</option>
-                    <option value="domain">Domain</option>
-                    <option value="travel">Travel</option>
-                    <option value="tools">Tools & Software</option>
-                    <option value="training">Training</option>
-                    <option value="hardware">Hardware</option>
-                    <option value="internet">Internet</option>
-                    <option value="server">Server Charges</option>
-                    <option value="marketing">Marketing</option>
-                    <option value="office">Office Supplies</option>
-                    <option value="other">Misc</option>
+                    {EXPENSE_CATEGORY_ITEMS.map((item) => (
+                      <option key={item.value} value={item.value}>{item.label}</option>
+                    ))}
                   </select>
                 </div>
               </div>
@@ -217,6 +273,20 @@ const AddExpense = () => {
             </div>
 
             <div className="form-grid-modern">
+              <div className="form-group">
+                <label className="form-label">Expense Scope</label>
+                <div className="select-wrapper">
+                  <select
+                    className="form-select-modern"
+                    value={formData.expenseType}
+                    onChange={(e) => setFormData({ ...formData, expenseType: e.target.value })}
+                  >
+                    <option value="office">Office Cost / Overhead</option>
+                    <option value="operational">Business Operations</option>
+                    <option value="deal">Deal Expense</option>
+                  </select>
+                </div>
+              </div>
               <div className="form-group">
                 <label className="form-label">
                   <FiShoppingBag className="label-icon" />
@@ -248,9 +318,22 @@ const AddExpense = () => {
                     <option value="Bank Transfer">Bank Transfer</option>
                     <option value="Credit Card">Credit Card</option>
                     <option value="Cash">Cash</option>
+                    <option value="Cheque">Cheque</option>
+                    <option value="Petty Cash">Petty Cash</option>
                   </select>
                 </div>
               </div>
+            </div>
+
+            <div className="form-group">
+              <label className="form-label">Bill / Invoice / UTR Reference</label>
+              <input
+                type="text"
+                className="form-input-modern"
+                value={formData.reference}
+                onChange={(e) => setFormData({ ...formData, reference: e.target.value })}
+                placeholder="Bill number, invoice number, or transaction reference"
+              />
             </div>
           </div>
 
@@ -268,14 +351,14 @@ const AddExpense = () => {
                   Amount <span className="required">*</span>
                 </label>
                 <div className="input-with-prefix">
-                  <span className="input-prefix">$</span>
+                  <span className="input-prefix">₹</span>
                   <input
                     type="number"
                     className="form-input-modern"
                     value={formData.amount}
                     onChange={(e) => setFormData({ ...formData, amount: e.target.value })}
                     required
-                    min="0"
+                    min="0.01"
                     step="0.01"
                     placeholder="0.00"
                   />
@@ -307,15 +390,15 @@ const AddExpense = () => {
             <div className="financial-summary-card">
               <div className="summary-row">
                 <span className="summary-label">Subtotal:</span>
-                <span className="summary-value">${(parseFloat(formData.amount) || 0).toFixed(2)}</span>
+                <span className="summary-value">₹{(parseFloat(formData.amount) || 0).toFixed(2)}</span>
               </div>
               <div className="summary-row">
                 <span className="summary-label">Tax Amount:</span>
-                <span className="summary-value">${getTaxAmount()}</span>
+                <span className="summary-value">₹{getTaxAmount()}</span>
               </div>
               <div className="summary-row summary-total">
                 <span className="summary-label">Total Amount:</span>
-                <span className="summary-value-total">${getTotalAmount()}</span>
+                <span className="summary-value-total">₹{getTotalAmount()}</span>
               </div>
             </div>
           </div>
@@ -327,20 +410,44 @@ const AddExpense = () => {
               <h2 className="section-title">Additional Information</h2>
             </div>
 
-            <div className="form-group">
-              <label className="form-label">
-                Status <span className="required">*</span>
-              </label>
-              <div className="select-wrapper">
-                <select
-                  className="form-select-modern"
-                  value={formData.status}
-                  onChange={(e) => setFormData({ ...formData, status: e.target.value })}
-                  required
-                >
-                  <option value="pending">Pending</option>
-                  <option value="paid">Paid</option>
-                </select>
+            <div className="form-grid-modern">
+              <div className="form-group">
+                <label className="form-label">Recurring Cycle</label>
+                <div className="select-wrapper">
+                  <select
+                    className="form-select-modern"
+                    value={formData.isRecurring ? formData.recurringFrequency : 'none'}
+                    onChange={(e) => setFormData({
+                      ...formData,
+                      isRecurring: e.target.value !== 'none',
+                      recurringFrequency: e.target.value,
+                    })}
+                  >
+                    <option value="none">One-time expense</option>
+                    <option value="monthly">Monthly</option>
+                    <option value="quarterly">Quarterly</option>
+                    <option value="yearly">Yearly</option>
+                  </select>
+                </div>
+                <small>Future bills are created as pending expenses for approval.</small>
+              </div>
+              <div className="form-group">
+                <label className="form-label">
+                  Status <span className="required">*</span>
+                </label>
+                <div className="select-wrapper">
+                  <select
+                    className="form-select-modern"
+                    value={formData.status}
+                    onChange={(e) => setFormData({ ...formData, status: e.target.value })}
+                    required
+                  >
+                    <option value="pending">Pending</option>
+                    <option value="approved">Approved</option>
+                    <option value="paid">Paid</option>
+                    <option value="rejected">Rejected</option>
+                  </select>
+                </div>
               </div>
             </div>
 
@@ -436,10 +543,10 @@ const AddExpense = () => {
               {loading ? (
                 <>
                   <span className="spinner"></span>
-                  Creating...
+                  {isEditing ? 'Updating...' : 'Creating...'}
                 </>
               ) : (
-                'Create Expense'
+                isEditing ? 'Update Expense' : 'Create Expense'
               )}
             </button>
           </div>

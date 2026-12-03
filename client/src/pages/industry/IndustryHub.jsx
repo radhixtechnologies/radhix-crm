@@ -10,17 +10,19 @@ import {
   FiGlobe,
   FiCheck,
 } from 'react-icons/fi';
+import { useAuth } from '../../context/AuthContext';
 import { useIndustrySuite } from '../../context/IndustrySuiteContext';
 import { INDUSTRY_SUITES } from '../../constants/industrySuites';
 import './IndustryHub.css';
 
 const IndustryHub = () => {
-  const { activeSuiteId, setSuite, isAllSuites } = useIndustrySuite();
+  const { isSuperAdmin } = useAuth();
+  const { activeSuiteId, availableSuites, setSuite, isAllSuites } = useIndustrySuite();
   const [search, setSearch] = useState('');
   const navigate = useNavigate();
 
   const filteredSuites = useMemo(() => {
-    let list = INDUSTRY_SUITES;
+    let list = isSuperAdmin ? INDUSTRY_SUITES : (availableSuites || []);
     if (search.trim()) {
       const q = search.trim().toLowerCase();
       list = list.filter(
@@ -32,9 +34,12 @@ const IndustryHub = () => {
       );
     }
     return list;
-  }, [search]);
+  }, [search, isSuperAdmin, availableSuites]);
 
   const handleLaunch = (suiteId, path) => {
+    if (!isSuperAdmin && !(availableSuites || []).some((s) => s.id === suiteId)) {
+      return;
+    }
     setSuite(suiteId, false);
     navigate(path);
   };
@@ -108,7 +113,7 @@ const IndustryHub = () => {
               ? 'All 11 industry suites and core CRM/HRM modules are currently unlocked.'
               : 'Your workspace and sidebar are streamlined to focus on this vertical.'}
           </p>
-          {!isAllSuites && (
+          {!isAllSuites && isSuperAdmin && (
             <button
               type="button"
               className="reset-mode-btn"

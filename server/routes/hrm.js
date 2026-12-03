@@ -303,6 +303,10 @@ router.route('/exit')
   .post(submitExitRequest);
 
 router.get('/exit/pending-approvals', authorize('super_admin', 'admin'), getPendingApprovals);
+router.get('/exit/my-tasks', getMyExitTasks);
+router.get('/exit/interviews', authorize('super_admin', 'admin'), getAllExitInterviews);
+router.put('/exit/tasks/:taskId', updateExitTask);
+router.post('/exit/tasks/:taskId/complete', completeExitTask);
 
 router.route('/exit/:id')
   .get(getExitRequest);
@@ -317,9 +321,6 @@ router.post('/exit/:id/system-exit', authorize('super_admin', 'admin'), processS
 // Exit Tasks
 router.get('/exit/:id/tasks', getExitTasks);
 router.post('/exit/:id/tasks', authorize('super_admin', 'admin'), createExitTask);
-router.put('/exit/tasks/:taskId', updateExitTask);
-router.post('/exit/tasks/:taskId/complete', completeExitTask);
-router.get('/exit/my-tasks', getMyExitTasks);
 
 // Asset Recovery
 router.get('/exit/:id/assets', getAssetRecovery);
@@ -329,7 +330,6 @@ router.post('/exit/:id/assets/clearance', authorize('super_admin', 'admin'), giv
 // Exit Interview (Enhanced)
 router.post('/exit/:id/interview', authorize('super_admin', 'admin'), submitExitInterview);
 router.get('/exit/:id/interview', getExitInterview);
-router.get('/exit/interviews', authorize('super_admin', 'admin'), getAllExitInterviews);
 
 // Legacy routes (keep for compatibility)
 router.post('/exit/:id/interview-legacy', authorize('super_admin', 'admin'), conductExitInterview);
@@ -340,6 +340,17 @@ router.post('/exit/:id/settlement', authorize('super_admin', 'admin'), calculate
 router.get('/exit/:id/settlement', getFinalSettlement);
 router.put('/settlement/:id/approve', authorize('super_admin', 'admin'), approveSettlement);
 router.put('/settlement/:id/process', authorize('super_admin', 'admin'), processSettlement);
+
+// Static /skills/* routes must precede /skills/:id
+router.get('/skills/proficiency-levels', getProficiencyLevels);
+router.get('/skills/configuration', checkModuleAccess('hrm'), authorize('super_admin', 'admin'), getConfiguration);
+router.get('/skills/certifications/expiring', checkModuleAccess('hrm'), getCertificationsExpiring);
+router.get('/skills/recommendations/:employeeId', checkModuleAccess('hrm'), getSkillRecommendations);
+router.get('/skills/analytics/heatmap', checkModuleAccess('hrm'), authorize('super_admin'), getSkillHeatmap);
+router.get('/skills/analytics/trends', checkModuleAccess('hrm'), authorize('super_admin'), getSkillTrends);
+router.get('/skills/analytics/compliance', checkModuleAccess('hrm'), authorize('super_admin'), getComplianceDashboard);
+router.get('/skills/analytics/roi', checkModuleAccess('hrm'), authorize('super_admin'), getTrainingROI);
+router.get('/skills/analytics/gaps', checkModuleAccess('hrm'), authorize('super_admin'), getGapStatistics);
 router.get('/skills/:id', getSkill); // View single skill details
 
 // ========== POLICY SELF-SERVICE ROUTES (Employee) ==========
@@ -489,14 +500,11 @@ router.put('/trainings/:id', authorize('super_admin', 'admin'), updateTraining);
 router.put('/trainings/:id/enrollments/:enrollmentId', updateEnrollment);
 
 
+// ========== SKILL CONFIGURATION ROUTES (must be before /skills/:id) ==========
+router.put('/skills/configuration', authorize('super_admin'), updateConfiguration);
+router.post('/skills/configuration/reset', authorize('super_admin'), resetToDefaults);
+
 // ========== SKILL ROUTES ==========
-// Specific routes first (before parameterized routes)
-
-// Admin routes - all skills
-router.get('/skills/matrix', authorize('super_admin', 'admin'), getSkillMatrix);
-router.get('/skills/certifications/expiring', getCertificationsExpiring);
-router.get('/skills/recommendations/:employeeId', getSkillRecommendations);
-
 router.route('/skills')
   .get(getSkills)
   .post(createSkill);
@@ -504,8 +512,6 @@ router.route('/skills')
 router.route('/skills/:id')
   .put(updateSkill)
   .delete(deleteSkill);
-
-router.get('/skills/:id', getSkill); // Moved to allow employee access (will be added above)
 
 router.put('/skills/:id/verify', authorize('super_admin', 'admin'), verifySkill);
 router.post('/skills/:id/assess', authorize('super_admin', 'admin'), assessSkill);
@@ -522,19 +528,6 @@ router.put('/skill-requests/:id/review', authorize('super_admin', 'admin'), revi
 router.put('/skill-requests/:id/verify-evidence', authorize('super_admin', 'admin'), verifyEvidence);
 
 router.get('/skill-requests/:id', getSkillRequest); // Moved to allow employee access (will be added above)
-
-// ========== SKILL CONFIGURATION ROUTES (Super Admin only) ==========
-router.get('/skills/configuration', authorize('super_admin', 'admin'), getConfiguration);
-router.put('/skills/configuration', authorize('super_admin'), updateConfiguration);
-router.post('/skills/configuration/reset', authorize('super_admin'), resetToDefaults);
-router.get('/skills/proficiency-levels', getProficiencyLevels);
-
-// ========== SKILL ANALYTICS ROUTES (Super Admin only) ==========
-router.get('/skills/analytics/heatmap', authorize('super_admin'), getSkillHeatmap);
-router.get('/skills/analytics/trends', authorize('super_admin'), getSkillTrends);
-router.get('/skills/analytics/compliance', authorize('super_admin'), getComplianceDashboard);
-router.get('/skills/analytics/roi', authorize('super_admin'), getTrainingROI);
-router.get('/skills/analytics/gaps', authorize('super_admin'), getGapStatistics);
 
 // ========== SKILL LIBRARY ROUTES ==========
 router.route('/skill-library')

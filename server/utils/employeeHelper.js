@@ -51,6 +51,7 @@ async function ensureEmployeeForUser(user) {
 
   employee = await Employee.create({
     user: user._id,
+    company: user.company?._id || user.company || null,
     employeeId: await generateEmployeeId(department),
     department,
     designation,

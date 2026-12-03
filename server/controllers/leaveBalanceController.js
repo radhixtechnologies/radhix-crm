@@ -162,8 +162,12 @@ exports.getLeaveReports = async (req, res) => {
       };
     }
 
-    if (req.user.role === 'employee') {
-      const employee = await Employee.findOne({ user: req.user._id });
+    const roleSlug = typeof req.user?.role === 'object' ? req.user.role?.slug : req.user?.role;
+    const isEmployeeOnly = roleSlug === 'employee' || (typeof roleSlug === 'string' && roleSlug.endsWith('_employee'));
+    const { applyTenantScope } = require('../utils/tenantHelper');
+
+    if (isEmployeeOnly) {
+      const employee = await Employee.findOne({ user: req.user._id, deletedAt: null });
       if (!employee) {
         return res.status(404).json({
           success: false,
@@ -176,15 +180,17 @@ exports.getLeaveReports = async (req, res) => {
         query.employee = employeeId;
       }
       if (department) {
-        const employees = await Employee.find({ department }).select('_id');
+        const empFilter = await applyTenantScope({ department, deletedAt: null }, req.user, 'employee');
+        const employees = await Employee.find(empFilter).select('_id');
         const employeeIds = employees.map(e => e._id);
         query.employee = { $in: employeeIds };
       }
     }
 
+    query = await applyTenantScope(query, req.user, 'leave');
+
     const leaves = await Leave.find(query)
-      .populate('employee', 'employeeId department designation user')
-      .populate('employee.user', 'name email')
+      .populate({ path: 'employee', select: 'employeeId department designation user', populate: { path: 'user', select: 'name email' } })
       .populate('approvedBy', 'name email')
       .sort({ startDate: -1 });
 
@@ -207,14 +213,15 @@ exports.getLeaveReports = async (req, res) => {
 
     // Team overview (only for admins)
     let teamOverview = null;
-    if ((req.user.role === 'admin' || req.user.role === 'super_admin') && !employeeId) {
-      const allEmployees = await Employee.find({ status: 'active' })
+    if (['admin', 'super_admin', 'hrm_admin'].includes(roleSlug) && !employeeId) {
+      const empScope = await applyTenantScope({ status: 'active', deletedAt: null }, req.user, 'employee');
+      const allEmployees = await Employee.find(empScope)
         .populate('user', 'name email');
 
       teamOverview = await Promise.all(
         allEmployees.map(async (emp) => {
           const empBalance = await LeaveBalance.findOne({ employee: emp._id, year: reportYear });
-          const empLeaves = leaves.filter(l => l.employee._id.toString() === emp._id.toString());
+          const empLeaves = leaves.filter(l => String(l.employee?._id || l.employee) === String(emp._id));
 
           return {
             employee: {

@@ -45,7 +45,7 @@ import './Sidebar.css';
 
 const Sidebar = () => {
   const { user, hasModuleAccess, isAdmin, isSuperAdmin, roleSlug } = useAuth();
-  const { currentSuite, isAllSuites, availableSuites } = useIndustrySuite();
+  const { currentSuite, activeSuiteId, isAllSuites, availableSuites } = useIndustrySuite();
   const { branding } = useBranding();
   const { isOpen, toggleSidebar, activeModule, setActiveModule, closeSidebar, openSidebar } = useSidebar();
   const location = useLocation();
@@ -77,7 +77,7 @@ const Sidebar = () => {
   // Determine active module based on path
   useEffect(() => {
     const path = location.pathname;
-    if (path === '/' || path === '/dashboard') {
+    if (path === '/' || path === '/dashboard' || path.startsWith('/super-admin/cashflow')) {
       setActiveModule('dashboard');
       return;
     }
@@ -205,14 +205,11 @@ const Sidebar = () => {
   // Dynamically configured according to the active SaaS industry suite & user permissions
   const primaryModules = useMemo(() => {
     const isCompanyAdmin = isSuperAdmin || roleSlug === 'admin';
-    const isManagerOrAdmin = isAdmin || isSuperAdmin;
+    const isManagerOrAdmin = isAdmin || isSuperAdmin || roleSlug?.endsWith('_manager');
     const canManageSalesAutomation = isCompanyAdmin || roleSlug === 'sales_manager';
     const canViewReports =
-      isSuperAdmin ||
-      hasModuleAccess('reports_analytics') ||
-      hasModuleAccess('sales') ||
-      hasModuleAccess('marketing') ||
-      hasModuleAccess('hrm');
+      isManagerOrAdmin ||
+      hasModuleAccess('reports_analytics');
 
     // Determine the active industry module(s) only for users with Sales vertical access
     let industryRailModules = [];
@@ -228,7 +225,7 @@ const Sidebar = () => {
           subItems: currentSuite.subItems,
         },
       ];
-    } else if (isAllSuites && isSuperAdmin) {
+    } else if (isAllSuites || (activeSuiteId === 'all' && availableSuites.length > 1 && hasModuleAccess('sales'))) {
       // In all-suites mode, check if user is currently browsing an industry
       const browsingSuite = INDUSTRY_SUITES.find((s) => s.id === activeModule);
       if (browsingSuite) {
@@ -253,6 +250,7 @@ const Sidebar = () => {
         access: true,
         subItems: [
           { path: '/dashboard', label: 'Overview', icon: FiLayout },
+          ...(isSuperAdmin ? [{ path: '/super-admin/cashflow', label: 'Deal Cashflow & Expenses', icon: FiCreditCard }] : []),
           ...(isSuperAdmin ? [{ path: '/industry-hub', label: 'Suites Hub', icon: FiLayers }] : []),
           ...(canViewReports ? [{ path: '/reports', label: 'Reports & Analytics', icon: FiBarChart2 }] : []),
           ...(isCompanyAdmin ? [
@@ -300,7 +298,7 @@ const Sidebar = () => {
           { path: '/sales/leads/tracking', label: 'Tracking', icon: FiTrendingUp },
           { path: '/sales/followups', label: 'Follow-ups', icon: FiClock },
           { path: '/sales/ai-calling', label: 'AI Calling', icon: FiCpu },
-          { path: '/sales/routing', label: 'Routing & Portals', icon: FiRepeat },
+          ...(isManagerOrAdmin ? [{ path: '/sales/routing', label: 'Routing & Portals', icon: FiRepeat }] : []),
           { path: '/sales/whatsapp-inbox', label: 'WhatsApp Inbox', icon: FaWhatsapp },
           { path: '/calendar', label: 'Calendar', icon: FiCalendar },
           { path: '/sales/pipeline', label: 'Pipeline', icon: FiBarChart2 },
@@ -451,7 +449,7 @@ const Sidebar = () => {
         ],
       },
     ];
-  }, [isAllSuites, currentSuite, availableSuites, activeModule, hasModuleAccess, isAdmin, isSuperAdmin, roleSlug, user]);
+  }, [isAllSuites, activeSuiteId, currentSuite, availableSuites, activeModule, hasModuleAccess, isAdmin, isSuperAdmin, roleSlug, user]);
 
   // Toggle function for mobile menus
   const toggleMobileMenu = (key) => {

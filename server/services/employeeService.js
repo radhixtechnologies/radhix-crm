@@ -64,37 +64,36 @@ class EmployeeService {
       query = await addSuperAdminFilter(query, user);
     }
 
-    // Add search functionality for user.name and user.email (search parameter)
-    // The query builder only searches in direct fields (employeeId, designation)
-    // We need to add search for populated fields (user.name, user.email)
+    // Search user.name and user.email cleanly without breaking tenant $and/$or isolation
+    const User = require('../models/User');
     if (filterFields.search && filterFields.search.trim()) {
       const searchTerm = filterFields.search.trim();
       const searchRegex = { $regex: searchTerm, $options: 'i' };
+      const matchingUsers = await User.find({
+        $or: [{ name: searchRegex }, { email: searchRegex }],
+      }).select('_id').lean();
+      const matchingUserIds = matchingUsers.map((u) => u._id);
 
-      // Merge with existing $or query if present
-      if (query.$or && Array.isArray(query.$or)) {
-        // Add user.name and user.email search to existing $or
-        query.$or = query.$or.concat([
-          { 'user.name': searchRegex },
-          { 'user.email': searchRegex }
-        ]);
-      } else {
-        // Create new $or query with user.name and user.email
-        query.$or = [
-          { 'user.name': searchRegex },
-          { 'user.email': searchRegex }
-        ];
-      }
+      const searchClause = {
+        $or: [
+          { employeeId: searchRegex },
+          { designation: searchRegex },
+          ...(matchingUserIds.length ? [{ user: { $in: matchingUserIds } }] : []),
+        ],
+      };
+      query = query && Object.keys(query).length > 0 ? { $and: [query, searchClause] } : searchClause;
     }
 
-    // Add custom name/email search (these are handled by query builder, but adding as fallback)
     if (filterFields.name) {
-      query.$or = query.$or || [];
-      query.$or.push({ 'user.name': { $regex: filterFields.name, $options: 'i' } });
+      const matchingUsers = await User.find({ name: { $regex: filterFields.name, $options: 'i' } }).select('_id').lean();
+      const nameClause = { user: { $in: matchingUsers.map((u) => u._id) } };
+      query = query && Object.keys(query).length > 0 ? { $and: [query, nameClause] } : nameClause;
     }
 
     if (filterFields.email) {
-      query['user.email'] = { $regex: filterFields.email, $options: 'i' };
+      const matchingUsers = await User.find({ email: { $regex: filterFields.email, $options: 'i' } }).select('_id').lean();
+      const emailClause = { user: { $in: matchingUsers.map((u) => u._id) } };
+      query = query && Object.keys(query).length > 0 ? { $and: [query, emailClause] } : emailClause;
     }
 
     // Handle skills multi-select
@@ -452,17 +451,30 @@ class EmployeeService {
     // Get role slug
     const roleSlug = typeof user.role === 'object' ? user.role?.slug : user.role;
 
-    // Check access
-    if (roleSlug === 'employee' || roleSlug === 'sales_employee' ||
-      roleSlug === 'hrm_employee' || roleSlug === 'finance_employee' ||
-      roleSlug === 'operations_employee' || roleSlug === 'management_employee') {
+    // Check access & enforce field restrictions for non-admin self-updates
+    const isAdminOrHr = ['super_admin', 'admin', 'hrm_admin'].includes(roleSlug);
+    if (!isAdminOrHr) {
       const currentEmployee = await employeeRepository.findByUserId(user._id);
       if (!currentEmployee || currentEmployee._id.toString() !== id) {
         throw new AppError('Not authorized to update this employee', 403);
       }
+      // Strip privileged fields so employees cannot escalate roles or alter salary/company
+      const sanitized = { ...data };
+      delete sanitized.role;
+      delete sanitized.department;
+      delete sanitized.designation;
+      delete sanitized.salary;
+      delete sanitized.salaryStructure;
+      delete sanitized.salaryChangeReason;
+      delete sanitized.company;
+      delete sanitized.status;
+      delete sanitized.employeeId;
+      delete sanitized.manager;
+      delete sanitized.joiningDate;
+      data = sanitized;
     }
 
-    // Check if Admin is trying to update Super Admin employee
+    // Check if Admin is trying to update Super Admin employee or cross-tenant employee
     const canAccess = await canAccessEmployeeResource(existingEmployee, user);
     if (!canAccess) {
       throw new AppError('Not authorized to update this employee', 403);
@@ -476,8 +488,8 @@ class EmployeeService {
       }
     }
 
-    // Handle salary history if salary is being updated
-    if (data.salary && data.salary !== existingEmployee.salary) {
+    // Handle salary history if salary is being updated (admin only)
+    if (isAdminOrHr && data.salary && data.salary !== existingEmployee.salary) {
       const salaryHistoryEntry = {
         effectiveDate: new Date(),
         salary: data.salary,
@@ -493,7 +505,7 @@ class EmployeeService {
       populate: 'user manager',
     });
 
-    if (employee.user && (data.role || data.department)) {
+    if (isAdminOrHr && employee.user && (data.role || data.department)) {
       await syncEmployeeUserRole(employee.user._id || employee.user, data.department, data.role);
     }
 

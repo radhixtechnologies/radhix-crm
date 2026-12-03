@@ -22,6 +22,10 @@ const money = (amount) => new Intl.NumberFormat('en-IN', {
 const dateTime = (value) => value
   ? new Date(value).toLocaleString('en-IN', { dateStyle: 'medium', timeStyle: 'short' })
   : 'Not scheduled';
+const localNowInput = () => {
+  const now = new Date();
+  return new Date(now.getTime() - now.getTimezoneOffset() * 60000).toISOString().slice(0, 16);
+};
 
 const RealEstateDashboard = () => {
   const location = useLocation();
@@ -36,6 +40,7 @@ const RealEstateDashboard = () => {
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
+  const [modalError, setModalError] = useState('');
   const [notice, setNotice] = useState('');
   const [search, setSearch] = useState('');
   const [propertyModal, setPropertyModal] = useState(null);
@@ -102,6 +107,7 @@ const RealEstateDashboard = () => {
   };
 
   const openProperty = (property = null) => {
+    setModalError('');
     setPropertyForm(property ? {
       ...emptyProperty,
       ...property,
@@ -114,9 +120,14 @@ const RealEstateDashboard = () => {
     setPropertyModal(property || {});
   };
 
+  const openBuyerModal = () => { setModalError(''); setBuyerModal(true); };
+  const openVisitModal = () => { setModalError(''); setVisitModal(true); };
+  const openOfferModal = () => { setModalError(''); setOfferModal(true); };
+
   const saveProperty = async (event) => {
     event.preventDefault();
     setSaving(true);
+    setModalError('');
     try {
       const payload = {
         ...propertyForm,
@@ -133,7 +144,7 @@ const RealEstateDashboard = () => {
       flashNotice(propertyModal?._id ? 'Property listing updated.' : 'Property listing added.');
       await fetchData();
     } catch (saveError) {
-      setError(saveError.response?.data?.message || 'Could not save this property.');
+      setModalError(saveError.response?.data?.message || 'Could not save this property.');
     } finally {
       setSaving(false);
     }
@@ -153,6 +164,7 @@ const RealEstateDashboard = () => {
   const saveBuyer = async (event) => {
     event.preventDefault();
     setSaving(true);
+    setModalError('');
     try {
       await salesService.createLead({
         ...buyerForm,
@@ -168,7 +180,7 @@ const RealEstateDashboard = () => {
       flashNotice('Buyer inquiry added to CRM.');
       await fetchData();
     } catch (saveError) {
-      setError(saveError.response?.data?.message || 'Could not add this buyer inquiry.');
+      setModalError(saveError.response?.data?.message || 'Could not add this buyer inquiry.');
     } finally {
       setSaving(false);
     }
@@ -177,6 +189,7 @@ const RealEstateDashboard = () => {
   const saveVisit = async (event) => {
     event.preventDefault();
     setSaving(true);
+    setModalError('');
     try {
       await realEstateService.createSiteVisit({
         ...visitForm,
@@ -187,7 +200,7 @@ const RealEstateDashboard = () => {
       flashNotice('Site visit scheduled.');
       await fetchData();
     } catch (saveError) {
-      setError(saveError.response?.data?.message || 'Could not schedule this site visit.');
+      setModalError(saveError.response?.data?.message || 'Could not schedule this site visit.');
     } finally {
       setSaving(false);
     }
@@ -196,6 +209,7 @@ const RealEstateDashboard = () => {
   const saveOffer = async (event) => {
     event.preventDefault();
     setSaving(true);
+    setModalError('');
     try {
       await realEstateService.createOffer({ ...offerForm, offerAmount: Number(offerForm.offerAmount) });
       setOfferModal(false);
@@ -203,7 +217,7 @@ const RealEstateDashboard = () => {
       flashNotice('Buyer offer recorded.');
       await fetchData();
     } catch (saveError) {
-      setError(saveError.response?.data?.message || 'Could not record this offer.');
+      setModalError(saveError.response?.data?.message || 'Could not record this offer.');
     } finally {
       setSaving(false);
     }
@@ -243,6 +257,17 @@ const RealEstateDashboard = () => {
     }
   };
 
+  const deleteVisit = async (visit) => {
+    if (!window.confirm('Delete this site visit record?')) return;
+    try {
+      await realEstateService.deleteSiteVisit(visit._id);
+      flashNotice('Site visit deleted.');
+      await fetchData();
+    } catch (deleteError) {
+      setError(deleteError.response?.data?.message || 'Could not delete this site visit.');
+    }
+  };
+
   const updateBuyerStatus = async (buyer, status) => {
     try {
       await salesService.changeLeadStatus(buyer._id, status);
@@ -256,9 +281,9 @@ const RealEstateDashboard = () => {
   const pageActions = (
     <div className="re-page-actions">
       {section === 'properties' && <button className="re-button re-button--primary" onClick={() => openProperty()}><FiPlus /> Add property</button>}
-      {section === 'buyers' && <button className="re-button re-button--primary" onClick={() => setBuyerModal(true)}><FiPlus /> Add buyer lead</button>}
-      {section === 'site-visits' && <button className="re-button re-button--primary" onClick={() => setVisitModal(true)}><FiCalendar /> Schedule visit</button>}
-      {section === 'offers' && <button className="re-button re-button--primary" onClick={() => setOfferModal(true)}><FiPlus /> Record offer</button>}
+      {section === 'buyers' && <button className="re-button re-button--primary" onClick={openBuyerModal}><FiPlus /> Add buyer lead</button>}
+      {section === 'site-visits' && <button className="re-button re-button--primary" onClick={openVisitModal}><FiCalendar /> Schedule visit</button>}
+      {section === 'offers' && <button className="re-button re-button--primary" onClick={openOfferModal}><FiPlus /> Record offer</button>}
     </div>
   );
 
@@ -301,7 +326,7 @@ const RealEstateDashboard = () => {
                   <p>Keep inventory moving, stay close to your buyers, and make every property visit count.</p>
                   <div className="re-hero__actions">
                     <button className="re-button re-button--light" onClick={() => openProperty()}><FiPlus /> Add a property</button>
-                    <button className="re-button re-button--outline" onClick={() => setBuyerModal(true)}><FiUsers /> Add buyer lead</button>
+                    <button className="re-button re-button--outline" onClick={openBuyerModal}><FiUsers /> Add buyer lead</button>
                   </div>
                 </div>
                 <div className="re-hero__art" aria-hidden="true">
@@ -331,7 +356,7 @@ const RealEstateDashboard = () => {
                     <div><span className="re-section-kicker">ON THE CALENDAR</span><h2>Upcoming site visits</h2></div>
                     <Link className="re-icon-link" to="/real-estate/site-visits" aria-label="View all site visits"><FiChevronRight /></Link>
                   </div>
-                  <VisitList visits={filteredVisits.slice(0, 4)} emptyAction={() => setVisitModal(true)} />
+                  <VisitList visits={filteredVisits.slice(0, 4)} emptyAction={openVisitModal} />
                 </section>
               </div>
             </section>
@@ -363,7 +388,7 @@ const RealEstateDashboard = () => {
                       Available: {properties.filter((p) => (p.status || 'available') === 'available').length}
                     </span>
                     <span style={{ fontSize: '12px', fontWeight: 600, padding: '4px 10px', borderRadius: '999px', background: '#fef3c7', color: '#92400e' }}>
-                      Reserved: {properties.filter((p) => ['reserved', 'under_offer'].includes(p.status)).length}
+                      Reserved: {properties.filter((p) => p.status === 'reserved').length}
                     </span>
                     <span style={{ fontSize: '12px', fontWeight: 600, padding: '4px 10px', borderRadius: '999px', background: '#fee2e2', color: '#991b1b' }}>
                       Sold / Rented: {properties.filter((p) => ['sold', 'rented'].includes(p.status)).length}
@@ -420,12 +445,12 @@ const RealEstateDashboard = () => {
                       const palette =
                         status === 'sold' || status === 'rented'
                           ? { bg: '#fee2e2', border: '#fca5a5', text: '#991b1b' }
-                          : status === 'reserved' || status === 'under_offer'
+                          : status === 'reserved'
                             ? { bg: '#fef3c7', border: '#fcd34d', text: '#92400e' }
                             : { bg: '#dcfce7', border: '#86efac', text: '#166534' };
                       return (
                         <button
-                          key={prop._id || prop.code || prop.title}
+                          key={prop._id || prop.propertyCode || prop.title}
                           type="button"
                           onClick={() => openProperty(prop)}
                           title={`${prop.title} — ${status.toUpperCase()}`}
@@ -443,7 +468,7 @@ const RealEstateDashboard = () => {
                             gap: '6px',
                           }}
                         >
-                          <span>{prop.code || prop.unitNumber || prop.title?.slice(0, 14) || 'Unit'}</span>
+                          <span>{prop.propertyCode || prop.title?.slice(0, 14) || 'Unit'}</span>
                           <span style={{ opacity: 0.78, fontSize: '11px', textTransform: 'capitalize' }}>
                             • {status.replace('_', ' ')}
                           </span>
@@ -493,7 +518,7 @@ const RealEstateDashboard = () => {
             <section className="re-panel">
               <div className="re-toolbar">
                 <div><span className="re-section-kicker">PROPERTY EXPERIENCES</span><h2 className="re-toolbar-title">Scheduled and completed visits</h2></div>
-                <button className="re-button re-button--primary" onClick={() => setVisitModal(true)}><FiPlus /> Schedule visit</button>
+                <button className="re-button re-button--primary" onClick={openVisitModal}><FiPlus /> Schedule visit</button>
               </div>
               {visits.length ? (
                 <div className="re-table-wrap">
@@ -506,12 +531,12 @@ const RealEstateDashboard = () => {
                         <td>{visit.buyer?.name || 'Buyer removed'}<small>{visit.buyer?.phone || visit.buyer?.email || ''}</small></td>
                         <td>{visit.assignedAgent?.user?.name || visit.assignedAgent?.employeeId || 'Unassigned'}</td>
                         <td><span className={`re-pill re-pill--${visit.status}`}>{visit.status}</span></td>
-                        <td className="re-actions-cell">{visit.status === 'scheduled' && <><button className="re-small-action re-small-action--complete" onClick={() => updateVisitStatus(visit, 'completed')} title="Mark visit completed"><FiCheck /></button><button className="re-small-action re-small-action--cancel" onClick={() => updateVisitStatus(visit, 'cancelled')} title="Cancel visit"><FiX /></button></>}</td>
+                        <td className="re-actions-cell">{visit.status === 'scheduled' && <><button className="re-small-action re-small-action--complete" onClick={() => updateVisitStatus(visit, 'completed')} title="Mark visit completed"><FiCheck /></button><button className="re-small-action re-small-action--cancel" onClick={() => updateVisitStatus(visit, 'cancelled')} title="Cancel visit"><FiX /></button></>}<button className="re-small-action re-small-action--cancel" onClick={() => deleteVisit(visit)} title="Delete site visit"><FiTrash2 /></button></td>
                       </tr>
                     ))}</tbody>
                   </table>
                 </div>
-              ) : <EmptyState icon={FiMapPin} title="No site visits scheduled" description="Arrange a guided property visit and keep the buyer, listing, and agent in sync." actionLabel="Schedule a visit" onAction={() => setVisitModal(true)} />}
+              ) : <EmptyState icon={FiMapPin} title="No site visits scheduled" description="Arrange a guided property visit and keep the buyer, listing, and agent in sync." actionLabel="Schedule a visit" onAction={openVisitModal} />}
             </section>
           )}
 
@@ -568,6 +593,7 @@ const RealEstateDashboard = () => {
       {propertyModal !== null && (
         <Dialog title={propertyModal?._id ? 'Edit property listing' : 'Add a property'} onClose={() => setPropertyModal(null)}>
           <form className="re-form" onSubmit={saveProperty}>
+            {modalError && <div className="re-alert re-alert--error" role="alert"><span>{modalError}</span></div>}
             <div className="re-form-grid">
               <Field label="Listing title" required><input required maxLength="160" value={propertyForm.title} onChange={(e) => setPropertyForm({ ...propertyForm, title: e.target.value })} placeholder="e.g. Sunlit 3 BHK residence" /></Field>
               <Field label="Property code"><input value={propertyForm.propertyCode} onChange={(e) => setPropertyForm({ ...propertyForm, propertyCode: e.target.value })} placeholder="Auto or enter a unique code" /></Field>
@@ -592,6 +618,7 @@ const RealEstateDashboard = () => {
         <Dialog title="Add a buyer inquiry" onClose={() => setBuyerModal(false)}>
           <form className="re-form" onSubmit={saveBuyer}>
             <p className="re-form-intro">This buyer will be saved as a Real Estate lead in your CRM pipeline.</p>
+            {modalError && <div className="re-alert re-alert--error" role="alert"><span>{modalError}</span></div>}
             <div className="re-form-grid">
               <Field label="Buyer name" required><input required value={buyerForm.name} onChange={(e) => setBuyerForm({ ...buyerForm, name: e.target.value })} placeholder="Full name" /></Field>
               <Field label="Phone number" required><input required value={buyerForm.phone} onChange={(e) => setBuyerForm({ ...buyerForm, phone: e.target.value })} placeholder="+91 ..." /></Field>
@@ -608,10 +635,11 @@ const RealEstateDashboard = () => {
       {visitModal && (
         <Dialog title="Schedule a site visit" onClose={() => setVisitModal(false)}>
           <form className="re-form" onSubmit={saveVisit}>
+            {modalError && <div className="re-alert re-alert--error" role="alert"><span>{modalError}</span></div>}
             <div className="re-form-grid">
               <Field label="Property" required wide><select required value={visitForm.property} onChange={(e) => setVisitForm({ ...visitForm, property: e.target.value })}><option value="">Choose a listing</option>{properties.filter((property) => !['sold', 'rented'].includes(property.status)).map((property) => <option key={property._id} value={property._id}>{property.title} — {property.city}</option>)}</select></Field>
               <Field label="Buyer lead" required wide><select required value={visitForm.buyer} onChange={(e) => setVisitForm({ ...visitForm, buyer: e.target.value })}><option value="">Choose a buyer</option>{buyers.map((buyer) => <option key={buyer._id} value={buyer._id}>{buyer.name} · {buyer.phone || buyer.email || 'No contact'}</option>)}</select></Field>
-              <Field label="Visit date & time" required><input required type="datetime-local" min={new Date().toISOString().slice(0, 16)} value={visitForm.visitDate} onChange={(e) => setVisitForm({ ...visitForm, visitDate: e.target.value })} /></Field>
+              <Field label="Visit date & time" required><input required type="datetime-local" min={localNowInput()} value={visitForm.visitDate} onChange={(e) => setVisitForm({ ...visitForm, visitDate: e.target.value })} /></Field>
               <Field label="Touring agent"><select value={visitForm.assignedAgent} onChange={(e) => setVisitForm({ ...visitForm, assignedAgent: e.target.value })}><option value="">Unassigned</option>{agents.map((agent) => <option key={agent._id} value={agent._id}>{agent.user?.name || agent.employeeId}</option>)}</select></Field>
               <Field label="Visit notes" wide><textarea rows="3" value={visitForm.notes} onChange={(e) => setVisitForm({ ...visitForm, notes: e.target.value })} placeholder="Meeting point, buyer preferences, or preparation notes." /></Field>
             </div>
@@ -623,6 +651,7 @@ const RealEstateDashboard = () => {
       {offerModal && (
         <Dialog title="Record a buyer offer" onClose={() => setOfferModal(false)}>
           <form className="re-form" onSubmit={saveOffer}>
+            {modalError && <div className="re-alert re-alert--error" role="alert"><span>{modalError}</span></div>}
             <div className="re-form-grid">
               <Field label="Available property" required wide><select required value={offerForm.property} onChange={(e) => setOfferForm({ ...offerForm, property: e.target.value })}><option value="">Choose a listing</option>{properties.filter((property) => property.status === 'available').map((property) => <option key={property._id} value={property._id}>{property.title} · {money(property.price)}</option>)}</select></Field>
               <Field label="Buyer lead" required wide><select required value={offerForm.buyer} onChange={(e) => setOfferForm({ ...offerForm, buyer: e.target.value })}><option value="">Choose a buyer</option>{buyers.map((buyer) => <option key={buyer._id} value={buyer._id}>{buyer.name} · {buyer.phone || buyer.email || 'No contact'}</option>)}</select></Field>

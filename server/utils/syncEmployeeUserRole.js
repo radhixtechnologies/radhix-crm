@@ -25,6 +25,9 @@ const syncEmployeeUserRole = async (userId, department, requestedRole) => {
       ? await Role.findById(requestedRole)
       : await Role.findOne({ slug: requestedRole });
     if (!role) throw new AppError('Selected role not found', 400);
+    if (role.slug === 'super_admin' && user.role !== 'super_admin') {
+      throw new AppError('Not authorized to assign super admin role', 403);
+    }
   } else if (departmentRoles[department] && (!user.role || user.role === 'employee')) {
     role = await Role.findOne({ slug: departmentRoles[department] });
     if (!role) {

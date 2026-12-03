@@ -17,7 +17,7 @@ const billItemSchema = new mongoose.Schema({
 
 const constructionProjectSchema = new mongoose.Schema({
   name: { type: String, required: true, trim: true, maxlength: 160 },
-  projectCode: { type: String, trim: true, uppercase: true, unique: true, sparse: true },
+  projectCode: { type: String, trim: true, uppercase: true },
   projectType: { type: String, enum: ['residential', 'commercial', 'renovation', 'interior', 'infrastructure', 'other'], default: 'residential' },
   status: { type: String, enum: ['planning', 'active', 'on_hold', 'completed', 'cancelled'], default: 'planning', index: true },
   priority: { type: String, enum: ['low', 'medium', 'high', 'urgent'], default: 'medium' },
@@ -34,6 +34,7 @@ const constructionProjectSchema = new mongoose.Schema({
   createdBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User', required: true },
 }, { timestamps: true });
 
+constructionProjectSchema.index({ company: 1, projectCode: 1 }, { unique: true, sparse: true });
 constructionProjectSchema.index({ status: 1, dueDate: 1 });
 constructionProjectSchema.index({ name: 'text', projectCode: 'text', location: 'text' });
 

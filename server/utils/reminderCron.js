@@ -16,7 +16,7 @@ exports.startReminderCron = () => {
       const pendingReminders = await Reminder.find({
         status: 'pending',
         scheduledDate: { $lte: now },
-      }).populate('invoice').populate('invoice.client');
+      }).populate({ path: 'invoice', populate: { path: 'client' } });
 
       for (const reminder of pendingReminders) {
         if (!reminder.invoice || !reminder.invoice.client) {
@@ -63,6 +63,7 @@ exports.startReminderCron = () => {
 
         if (!existingReminder && invoice.client && invoice.client.email) {
           await Reminder.create({
+            company: invoice.company || null,
             invoice: invoice._id,
             type: 'overdue',
             scheduledDate: now,

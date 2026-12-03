@@ -70,8 +70,6 @@ const DEFAULT_STAGES = [
 
 const VisualSalesFunnel = ({ stages = DEFAULT_STAGES }) => {
   const [selectedStage, setSelectedStage] = useState(null);
-  const [viewFilter, setViewFilter] = useState('all');
-
   const totalWonValue = stages[stages.length - 1]?.value || 0;
   const overallWinRate = stages[stages.length - 1]?.conversionRate || 15;
 
@@ -107,7 +105,7 @@ const VisualSalesFunnel = ({ stages = DEFAULT_STAGES }) => {
 
       {/* 3D TAPERED FUNNEL VISUALIZATION */}
       <div className="funnel-stages-container">
-        {stages.map((stg, idx) => {
+        {stages.map((stg) => {
           const isSelected = selectedStage?.id === stg.id;
           return (
             <div

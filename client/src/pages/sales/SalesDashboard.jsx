@@ -96,7 +96,18 @@ const SalesDashboard = () => {
     );
   }
 
-  const { kpis, pipeline, monthlyRevenue, leadsBySource, recentActivity, topDeals, followUpMetrics, employeeCallingStats } = stats;
+  const {
+    kpis,
+    pipeline,
+    monthlyRevenue,
+    leadsBySource,
+    recentActivity,
+    topDeals,
+    followUpMetrics,
+    employeeCallingStats,
+    leaderboard = [],
+    isPersonalView = false,
+  } = stats;
 
   // Format monthly revenue for charts
   const revenueChartData = monthlyRevenue?.map(item => ({
@@ -234,14 +245,18 @@ const SalesDashboard = () => {
         <main className="ep-content-area">
           {activeTab === 'summary' && (
             <div style={{ display: 'flex', flexDirection: 'column', gap: '24px' }}>
-              {/* Option 1: Sales Gamification & Leaderboard Podium */}
-              <SalesLeaderboardPodium />
+              {/* Manager-only real sales leaderboard; hidden on personal salesperson view */}
+              {!isPersonalView && (
+                <SalesLeaderboardPodium leaders={leaderboard} />
+              )}
 
-              {/* Team Calling & Follow-up SLA Snapshot */}
+              {/* Team or Personal Calling & Follow-up SLA Snapshot */}
               {followUpMetrics && (
                 <div className="ep-card">
                   <div className="ep-card-header" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                    <div className="ep-card-title">Team Follow-up &amp; Calling SLA</div>
+                    <div className="ep-card-title">
+                      {isPersonalView ? 'My Follow-up & Calling SLA' : 'Team Follow-up & Calling SLA'}
+                    </div>
                     <button
                       type="button"
                       className="btn-outline-sm"
@@ -265,7 +280,7 @@ const SalesDashboard = () => {
                       ))}
                     </div>
 
-                    {Array.isArray(employeeCallingStats) && employeeCallingStats.length > 0 && (
+                    {!isPersonalView && Array.isArray(employeeCallingStats) && employeeCallingStats.length > 0 && (
                       <div style={{ overflowX: 'auto' }}>
                         <table className="ep-table">
                           <thead>

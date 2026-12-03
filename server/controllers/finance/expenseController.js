@@ -1,2 +1,2 @@
 const finance = require('../financeController');
-module.exports = { getExpenses: finance.getExpenses, getExpense: async (req, res) => finance.getExpenses(req, res), createExpense: finance.createExpense, updateExpense: finance.updateExpense, deleteExpense: finance.deleteExpense };
+module.exports = { getExpenses: finance.getExpenses, getExpense: finance.getExpense, createExpense: finance.createExpense, updateExpense: finance.updateExpense, deleteExpense: finance.deleteExpense };

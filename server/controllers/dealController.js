@@ -1,6 +1,40 @@
+const mongoose = require('mongoose');
 const Deal = require('../models/Deal');
 const DealActivity = require('../models/DealActivity');
-const { applyTenantScope, getTenantCompanyId } = require('../utils/tenantHelper');
+const {
+    applyTenantScope,
+    getTenantCompanyId,
+    isTeamManagerOrAdmin,
+    intersectQuery,
+    resolveOwnAssigneeIds,
+} = require('../utils/tenantHelper');
+
+async function buildDealAccessQuery(baseFilter, user) {
+    let query = { ...(baseFilter || {}) };
+    if (!isTeamManagerOrAdmin(user)) {
+        const { ownUserId, assigneeIds } = await resolveOwnAssigneeIds(user);
+        const ownerCond = ownUserId
+            ? { $or: [{ assignedTo: { $in: assigneeIds } }, { createdBy: ownUserId }] }
+            : { assignedTo: { $in: assigneeIds } };
+        query = intersectQuery(query, ownerCond);
+    }
+    return applyTenantScope(query, user, 'deal');
+}
+
+function canUserAccessDealDoc(deal, user, { ownUserId, assigneeIds }) {
+    if (isTeamManagerOrAdmin(user)) return true;
+    const assignedId = String(deal?.assignedTo?._id || deal?.assignedTo || '');
+    const creatorId = String(deal?.createdBy?._id || deal?.createdBy || '');
+    const matchesAssignee = Boolean(assignedId && assigneeIds.some((id) => String(id) === assignedId));
+    const matchesCreator = Boolean(creatorId && ownUserId && creatorId === String(ownUserId));
+    return matchesAssignee || matchesCreator;
+}
+
+async function assertDealAccess(deal, user) {
+    if (isTeamManagerOrAdmin(user)) return true;
+    const identity = await resolveOwnAssigneeIds(user);
+    return canUserAccessDealDoc(deal, user, identity);
+}
 
 // Get all deals with filters
 exports.getDeals = async (req, res) => {
@@ -9,11 +43,12 @@ exports.getDeals = async (req, res) => {
 
         // Build filter query
         let filter = { isDeleted: false };
+        const isManager = isTeamManagerOrAdmin(req.user);
 
         if (stage) filter.stage = stage;
         if (status) filter.status = status;
         if (source) filter.source = source;
-        if (assignedTo) filter.assignedTo = assignedTo;
+        if (assignedTo && isManager) filter.assignedTo = assignedTo;
         if (minValue || maxValue) {
             filter.value = {};
             if (minValue) filter.value.$gte = Number(minValue);
@@ -22,22 +57,16 @@ exports.getDeals = async (req, res) => {
 
         // Search by title or client name
         if (search) {
-            filter.$or = [
-                { title: { $regex: search, $options: 'i' } },
-                { name: { $regex: search, $options: 'i' } }
-            ];
+            const safeSearch = String(search).trim().slice(0, 100).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+            if (safeSearch) {
+                filter.$or = [
+                    { title: { $regex: safeSearch, $options: 'i' } },
+                    { name: { $regex: safeSearch, $options: 'i' } }
+                ];
+            }
         }
 
-        // Role-based access control
-        const roleSlug = typeof req.user.role === 'object' ? req.user.role?.slug : req.user.role;
-        
-        if (roleSlug === 'employee' || roleSlug === 'sales_employee' || 
-            roleSlug === 'hrm_employee' || roleSlug === 'finance_employee' ||
-            roleSlug === 'operations_employee' || roleSlug === 'management_employee') {
-            filter.assignedTo = req.user._id;
-        }
-
-        filter = await applyTenantScope(filter, req.user, 'deal');
+        filter = await buildDealAccessQuery(filter, req.user);
 
         const deals = await Deal.find(filter)
             .populate('client', 'name email')
@@ -66,7 +95,11 @@ exports.getDeals = async (req, res) => {
 // Get single deal by ID
 exports.getDealById = async (req, res) => {
     try {
-        const deal = await Deal.findById(req.params.id)
+        if (!mongoose.isValidObjectId(req.params.id)) {
+            return res.status(400).json({ success: false, message: 'Invalid deal id' });
+        }
+        const scopedQuery = await applyTenantScope({ _id: req.params.id, isDeleted: { $ne: true } }, req.user, 'deal');
+        const deal = await Deal.findOne(scopedQuery)
             .populate('client', 'name email phone company')
             .populate('contact', 'name email phone')
             .populate('assignedTo', 'name email')
@@ -76,13 +109,7 @@ exports.getDealById = async (req, res) => {
             return res.status(404).json({ success: false, message: 'Deal not found' });
         }
 
-        // Role-based access check
-        const roleSlug = typeof req.user.role === 'object' ? req.user.role?.slug : req.user.role;
-        const isEmployee = roleSlug === 'employee' || roleSlug === 'sales_employee' || 
-                           roleSlug === 'hrm_employee' || roleSlug === 'finance_employee' ||
-                           roleSlug === 'operations_employee' || roleSlug === 'management_employee';
-        
-        if (isEmployee && deal.assignedTo?.toString() !== req.user._id.toString()) {
+        if (!(await assertDealAccess(deal, req.user))) {
             return res.status(403).json({ success: false, message: 'Access denied' });
         }
 
@@ -97,11 +124,12 @@ exports.getDealById = async (req, res) => {
 exports.createDeal = async (req, res) => {
     try {
         const companyId = await getTenantCompanyId(req.user);
+        const isManager = isTeamManagerOrAdmin(req.user);
         const dealData = {
-            ...req.body,
+            ...(req.body || {}),
             ...(companyId ? { tenantCompany: companyId } : {}),
             createdBy: req.user._id,
-            assignedTo: req.body.assignedTo || req.user._id
+            assignedTo: isManager ? (req.body?.assignedTo || req.user._id) : req.user._id
         };
 
         const deal = await Deal.create(dealData);
@@ -128,25 +156,31 @@ exports.createDeal = async (req, res) => {
 // Update deal
 exports.updateDeal = async (req, res) => {
     try {
-        const deal = await Deal.findById(req.params.id);
+        if (!mongoose.isValidObjectId(req.params.id)) {
+            return res.status(400).json({ success: false, message: 'Invalid deal id' });
+        }
+        const deal = await Deal.findOne(await applyTenantScope({ _id: req.params.id, isDeleted: { $ne: true } }, req.user, 'deal'));
 
-        if (!deal || deal.isDeleted) {
+        if (!deal) {
             return res.status(404).json({ success: false, message: 'Deal not found' });
         }
 
-        // Role-based access check
-        const roleSlug = typeof req.user.role === 'object' ? req.user.role?.slug : req.user.role;
-        const isEmployee = roleSlug === 'employee' || roleSlug === 'sales_employee' || 
-                           roleSlug === 'hrm_employee' || roleSlug === 'finance_employee' ||
-                           roleSlug === 'operations_employee' || roleSlug === 'management_employee';
-        
-        if (isEmployee && deal.assignedTo?.toString() !== req.user._id.toString()) {
+        if (!(await assertDealAccess(deal, req.user))) {
             return res.status(403).json({ success: false, message: 'Access denied' });
         }
 
-        const updatedDeal = await Deal.findByIdAndUpdate(
-            req.params.id,
-            req.body,
+        const safeUpdates = { ...(req.body || {}) };
+        delete safeUpdates.tenantCompany;
+        delete safeUpdates.createdBy;
+        delete safeUpdates.isDeleted;
+        delete safeUpdates._id;
+        if (!isTeamManagerOrAdmin(req.user)) {
+            delete safeUpdates.assignedTo;
+        }
+
+        const updatedDeal = await Deal.findOneAndUpdate(
+            await buildDealAccessQuery({ _id: req.params.id, isDeleted: { $ne: true } }, req.user),
+            safeUpdates,
             { new: true, runValidators: true }
         ).populate('client', 'name email')
             .populate('assignedTo', 'name email');
@@ -169,19 +203,22 @@ exports.updateDeal = async (req, res) => {
 // Delete deal (soft delete)
 exports.deleteDeal = async (req, res) => {
     try {
-        const deal = await Deal.findById(req.params.id);
+        if (!mongoose.isValidObjectId(req.params.id)) {
+            return res.status(400).json({ success: false, message: 'Invalid deal id' });
+        }
+        const deal = await Deal.findOne(await applyTenantScope({ _id: req.params.id, isDeleted: { $ne: true } }, req.user, 'deal'));
 
-        if (!deal || deal.isDeleted) {
+        if (!deal) {
             return res.status(404).json({ success: false, message: 'Deal not found' });
         }
 
-        // Only admin/super admin can delete
-        const roleSlug = typeof req.user.role === 'object' ? req.user.role?.slug : req.user.role;
-        const isEmployee = roleSlug === 'employee' || roleSlug === 'sales_employee' || 
-                           roleSlug === 'hrm_employee' || roleSlug === 'finance_employee' ||
-                           roleSlug === 'operations_employee' || roleSlug === 'management_employee';
+        const identity = await resolveOwnAssigneeIds(req.user);
+        if (!canUserAccessDealDoc(deal, req.user, identity)) {
+            return res.status(403).json({ success: false, message: 'Access denied' });
+        }
 
-        if (isEmployee) {
+        // Only admin/manager can delete
+        if (!isTeamManagerOrAdmin(req.user)) {
             return res.status(403).json({ success: false, message: 'Access denied' });
         }
 
@@ -198,11 +235,18 @@ exports.deleteDeal = async (req, res) => {
 // Change deal stage (activity-driven validation)
 exports.changeDealStage = async (req, res) => {
     try {
-        const { stage, lostReason, lostNotes } = req.body;
-        const deal = await Deal.findById(req.params.id);
+        if (!mongoose.isValidObjectId(req.params.id)) {
+            return res.status(400).json({ success: false, message: 'Invalid deal id' });
+        }
+        const { stage, lostReason, lostNotes } = req.body || {};
+        const deal = await Deal.findOne(await applyTenantScope({ _id: req.params.id, isDeleted: { $ne: true } }, req.user, 'deal'));
 
-        if (!deal || deal.isDeleted) {
+        if (!deal) {
             return res.status(404).json({ success: false, message: 'Deal not found' });
+        }
+
+        if (!(await assertDealAccess(deal, req.user))) {
+            return res.status(403).json({ success: false, message: 'Access denied' });
         }
 
         const oldStage = deal.stage;
@@ -348,11 +392,18 @@ exports.changeDealStage = async (req, res) => {
 // Change deal status (won/lost)
 exports.changeDealStatus = async (req, res) => {
     try {
-        const { status, lostReason, lostNotes } = req.body;
-        const deal = await Deal.findById(req.params.id);
+        if (!mongoose.isValidObjectId(req.params.id)) {
+            return res.status(400).json({ success: false, message: 'Invalid deal id' });
+        }
+        const { status, lostReason, lostNotes } = req.body || {};
+        const deal = await Deal.findOne(await applyTenantScope({ _id: req.params.id, isDeleted: { $ne: true } }, req.user, 'deal'));
 
-        if (!deal || deal.isDeleted) {
+        if (!deal) {
             return res.status(404).json({ success: false, message: 'Deal not found' });
+        }
+
+        if (!(await assertDealAccess(deal, req.user))) {
+            return res.status(403).json({ success: false, message: 'Access denied' });
         }
 
         const oldStatus = deal.status;

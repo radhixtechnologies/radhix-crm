@@ -4,7 +4,16 @@ const Course = require('../../models/Course');
 const Batch = require('../../models/Batch');
 const { applyTenantScope, getTenantCompanyId } = require('../../utils/tenantHelper');
 
-const sendError = (res, error) => res.status(error.statusCode || 500).json({ success: false, message: error.message });
+const sendError = (res, error) => {
+  if (error?.name === 'ValidationError') {
+    const msg = Object.values(error.errors || {}).map((e) => e.message).join(', ') || error.message;
+    return res.status(400).json({ success: false, message: msg });
+  }
+  if (error?.name === 'CastError') {
+    return res.status(400).json({ success: false, message: 'Invalid fee record ID' });
+  }
+  return res.status(error.statusCode || 500).json({ success: false, message: error.message });
+};
 
 // GET /api/institute/fees
 exports.getFees = async (req, res) => {
@@ -18,19 +27,20 @@ exports.getFees = async (req, res) => {
 
     let studentIds = null;
     if (search) {
-      const matchedStudents = await Student.find({
+      const studentSearchScope = await applyTenantScope({
         $or: [
           { name: { $regex: search, $options: 'i' } },
           { studentId: { $regex: search, $options: 'i' } },
           { phone: { $regex: search, $options: 'i' } },
         ],
-      }).select('_id');
+      }, req.user);
+      const matchedStudents = await Student.find(studentSearchScope).select('_id');
       studentIds = matchedStudents.map((s) => s._id);
       query.student = { $in: studentIds };
     }
 
-    const currentPage = Math.max(1, Number(page));
-    const pageLimit = Math.min(100, Math.max(1, Number(limit)));
+    const currentPage = Math.max(1, Number(page) || 1);
+    const pageLimit = Math.min(100, Math.max(1, Number(limit) || 20));
 
     query = await applyTenantScope(query, req.user);
     const [fees, total] = await Promise.all([
@@ -73,7 +83,8 @@ exports.getFees = async (req, res) => {
 // GET /api/institute/fees/:id
 exports.getFee = async (req, res) => {
   try {
-    const fee = await InstituteFee.findById(req.params.id)
+    const scope = await applyTenantScope({ _id: req.params.id }, req.user);
+    const fee = await InstituteFee.findOne(scope)
       .populate('student', 'studentId name phone email address guardianName guardianPhone status')
       .populate('course', 'name code baseFee duration')
       .populate('batch', 'name startDate endDate schedule')
@@ -93,14 +104,15 @@ exports.getFee = async (req, res) => {
 // POST /api/institute/fees/:id/payments
 exports.recordPayment = async (req, res) => {
   try {
-    const { amount, paymentMethod, transactionReference, notes } = req.body;
+    const { amount, paymentMethod, transactionReference, notes } = req.body || {};
 
     const paymentAmount = Number(amount);
-    if (!paymentAmount || paymentAmount <= 0) {
-      return res.status(400).json({ success: false, message: 'Payment amount must be greater than 0' });
+    if (!Number.isFinite(paymentAmount) || paymentAmount < 1) {
+      return res.status(400).json({ success: false, message: 'Payment amount must be greater than 0 (minimum ₹1)' });
     }
 
-    const fee = await InstituteFee.findById(req.params.id);
+    const scope = await applyTenantScope({ _id: req.params.id }, req.user);
+    const fee = await InstituteFee.findOne(scope);
     if (!fee) {
       return res.status(404).json({ success: false, message: 'Fee record not found' });
     }

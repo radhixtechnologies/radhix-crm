@@ -1,3 +1,5 @@
+const crypto = require('crypto');
+const mongoose = require('mongoose');
 const Company = require('../../models/Company');
 const Employee = require('../../models/Employee');
 const Lead = require('../../models/Lead');
@@ -29,10 +31,13 @@ const buildExternalWebhookUrls = (req, secret = '', companyId = '') => {
 };
 
 exports.getLeadRoutingConfig = async (req, res) => {
+  if (!canManageSalesTeam(req.user)) {
+    return res.status(403).json({ success: false, message: 'Only Admins or Sales Managers can view Lead Routing settings' });
+  }
   try {
     const company = await resolveCompanyRecord(req.user);
     const routing = company?.leadRouting || {};
-    const companyFilter = company?._id ? { $or: [{ tenantCompany: company._id }, { tenantCompany: null }] } : {};
+    const companyFilter = company?._id ? { company: company._id } : { _id: null };
 
     const salesReps = await Employee.find({
       status: 'active',
@@ -152,6 +157,9 @@ exports.updateLeadRoutingConfig = async (req, res) => {
 };
 
 exports.simulateExternalLeadWebhook = async (req, res) => {
+  if (!canManageSalesTeam(req.user)) {
+    return res.status(403).json({ success: false, message: 'Only Admins or Sales Managers can simulate portal webhooks' });
+  }
   try {
     const company = await resolveCompanyRecord(req.user);
     const provider = String(req.body.provider || 'indiamart').toLowerCase();
@@ -192,20 +200,35 @@ exports.simulateExternalLeadWebhook = async (req, res) => {
 exports.receiveExternalLeadWebhook = async (req, res) => {
   try {
     const provider = String(req.params.provider || 'custom').toLowerCase();
-    const providedSecret = req.query.secret || req.get('x-webhook-secret') || '';
+    const providedSecret = String(req.query.secret || req.get('x-webhook-secret') || '').trim();
+    const rawCompanyId = req.query.companyId ? String(req.query.companyId).trim() : '';
+
+    if (rawCompanyId && !mongoose.isValidObjectId(rawCompanyId)) {
+      return res.status(400).json({ success: false, message: 'Invalid companyId parameter' });
+    }
 
     let company = null;
-    if (req.query.companyId) {
-      company = await Company.findById(req.query.companyId);
+    if (rawCompanyId) {
+      company = await Company.findById(rawCompanyId);
+      if (!company) {
+        return res.status(404).json({ success: false, message: 'Company not found for external lead webhook' });
+      }
     } else if (providedSecret) {
       company = await Company.findOne({ 'leadRouting.externalWebhookSecret': providedSecret });
-    }
-    if (!company) {
-      company = await Company.findOne().sort({ createdAt: 1 });
+      if (!company) {
+        return res.status(401).json({ success: false, message: 'Invalid external lead webhook secret' });
+      }
+    } else {
+      return res.status(401).json({ success: false, message: 'Webhook companyId or secret is required' });
     }
 
-    const expectedSecret = company?.leadRouting?.externalWebhookSecret || '';
-    if (expectedSecret && providedSecret !== expectedSecret) {
+    const expectedSecret = String(company?.leadRouting?.externalWebhookSecret || '').trim();
+    if (!expectedSecret) {
+      return res.status(401).json({ success: false, message: 'External lead webhook secret is not configured for this company' });
+    }
+    const a = Buffer.from(providedSecret, 'utf8');
+    const b = Buffer.from(expectedSecret, 'utf8');
+    if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) {
       return res.status(401).json({ success: false, message: 'Invalid external lead webhook secret' });
     }
 

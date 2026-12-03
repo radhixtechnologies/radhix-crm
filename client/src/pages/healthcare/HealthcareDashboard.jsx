@@ -31,6 +31,7 @@ const HealthcareDashboard = () => {
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
+  const [modalError, setModalError] = useState('');
   const [notice, setNotice] = useState('');
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState('');
@@ -87,6 +88,7 @@ const HealthcareDashboard = () => {
   };
 
   const openPatient = (patient = null) => {
+    setModalError('');
     setPatientForm(patient ? {
       ...emptyPatient,
       ...patient,
@@ -99,6 +101,7 @@ const HealthcareDashboard = () => {
   const savePatient = async (event) => {
     event.preventDefault();
     setSaving(true);
+    setModalError('');
     try {
       const payload = {
         ...patientForm,
@@ -112,7 +115,7 @@ const HealthcareDashboard = () => {
       flash(patientModal?._id ? 'Patient profile updated.' : 'Patient added to the directory.');
       await fetchData();
     } catch (requestError) {
-      setError(requestError.response?.data?.message || 'Could not save the patient profile.');
+      setModalError(requestError.response?.data?.message || 'Could not save the patient profile.');
     } finally {
       setSaving(false);
     }
@@ -130,6 +133,7 @@ const HealthcareDashboard = () => {
   };
 
   const openAppointment = (appointment = null) => {
+    setModalError('');
     setAppointmentForm(appointment ? {
       ...emptyAppointment,
       ...appointment,
@@ -143,11 +147,17 @@ const HealthcareDashboard = () => {
 
   const saveAppointment = async (event) => {
     event.preventDefault();
+    setModalError('');
+    const parsedDate = appointmentForm.scheduledAt ? new Date(appointmentForm.scheduledAt) : null;
+    if (!parsedDate || Number.isNaN(parsedDate.getTime())) {
+      setModalError('Please enter a valid appointment date and time.');
+      return;
+    }
     setSaving(true);
     try {
       const payload = {
         ...appointmentForm,
-        scheduledAt: new Date(appointmentForm.scheduledAt).toISOString(),
+        scheduledAt: parsedDate.toISOString(),
         durationMinutes: Number(appointmentForm.durationMinutes || 30),
         provider: appointmentForm.provider || null,
       };
@@ -157,7 +167,7 @@ const HealthcareDashboard = () => {
       flash(appointmentModal?._id ? 'Appointment updated.' : 'Appointment scheduled.');
       await fetchData();
     } catch (requestError) {
-      setError(requestError.response?.data?.message || 'Could not save this appointment.');
+      setModalError(requestError.response?.data?.message || 'Could not save this appointment.');
     } finally {
       setSaving(false);
     }
@@ -275,6 +285,7 @@ const HealthcareDashboard = () => {
       {patientModal !== null && <Dialog title={patientModal?._id ? 'Update patient profile' : 'Add patient profile'} onClose={() => setPatientModal(null)}>
         <form className="hc-form" onSubmit={savePatient}>
           <div className="hc-form-notice"><FiHeart /> Patient contact and administrative information only. Avoid clinical notes.</div>
+          {modalError && <div className="hc-alert hc-alert--error" role="alert"><span>{modalError}</span></div>}
           <div className="hc-form-grid">
             <Field label="Patient name" required><input required maxLength="160" value={patientForm.name} onChange={(e) => setPatientForm({ ...patientForm, name: e.target.value })} /></Field>
             <Field label="Patient ID"><input maxLength="40" value={patientForm.patientCode} onChange={(e) => setPatientForm({ ...patientForm, patientCode: e.target.value })} placeholder="Optional unique ID" /></Field>
@@ -295,6 +306,7 @@ const HealthcareDashboard = () => {
       {appointmentModal !== null && <Dialog title={appointmentModal?._id ? 'Update appointment' : 'Schedule an appointment'} onClose={() => setAppointmentModal(null)}>
         <form className="hc-form" onSubmit={saveAppointment}>
           <div className="hc-form-notice"><FiCalendar /> Manage appointment logistics only. Clinical notes are not stored in this module.</div>
+          {modalError && <div className="hc-alert hc-alert--error" role="alert"><span>{modalError}</span></div>}
           <div className="hc-form-grid">
             <Field label="Patient" required wide><select required value={appointmentForm.patient} onChange={(e) => setAppointmentForm({ ...appointmentForm, patient: e.target.value })}><option value="">Select a patient</option>{patients.filter((patient) => patient.status === 'active').map((patient) => <option key={patient._id} value={patient._id}>{patient.name}{patient.patientCode ? ` · ${patient.patientCode}` : ''} — {patient.phone}</option>)}</select></Field>
             <Field label="Date & time" required><input required type="datetime-local" value={appointmentForm.scheduledAt} onChange={(e) => setAppointmentForm({ ...appointmentForm, scheduledAt: e.target.value })} /></Field>
@@ -321,7 +333,7 @@ const PatientCard = ({ patient, onEdit, onDelete, compact = false }) => (
     <div className="hc-patient-card__top"><div className="hc-patient-avatar"><FiUser /></div><span className={`hc-status hc-status--${patient.status}`}>{titleCase(patient.status)}</span></div>
     <h3>{patient.name}</h3><div className="hc-patient-code">{patient.patientCode || 'Patient ID not assigned'}</div>
     <a href={`tel:${patient.phone}`} className="hc-patient-contact">{patient.phone}</a>{patient.email && <a href={`mailto:${patient.email}`} className="hc-patient-contact">{patient.email}</a>}
-    <div className="hc-patient-provider"><FiHeart /> {patient.assignedProvider?.user?.name || 'No provider assigned'}</div>
+    <div className="hc-patient-provider"><FiHeart /> {patient.assignedProvider?.user?.name || patient.assignedProvider?.employeeId || 'No provider assigned'}</div>
     {!compact && <div className="hc-patient-card__footer"><span>{patient.dateOfBirth ? `DOB ${new Date(patient.dateOfBirth).toLocaleDateString('en-IN')}` : 'DOB not provided'}</span><div><button className="hc-icon-action" onClick={onEdit} aria-label={`Edit ${patient.name}`}><FiEdit2 /></button>{onDelete && <button className="hc-icon-action hc-icon-action--danger" onClick={onDelete} aria-label={`Delete ${patient.name}`}><FiTrash2 /></button>}</div></div>}
     {compact && <button className="hc-inline-link" onClick={onEdit}>Edit profile <FiArrowUpRight /></button>}
   </article>
@@ -331,7 +343,7 @@ const AppointmentRow = ({ appointment, onEdit, onDelete, onStatus }) => (
   <article className="hc-appointment-row">
     <div className="hc-appointment-time"><FiCalendar /><span>{formatTime(appointment.scheduledAt)}</span></div>
     <div className="hc-appointment-patient"><strong>{appointment.patient?.name || 'Patient record unavailable'}</strong><span>{appointment.patient?.phone || 'No phone'} · {titleCase(appointment.appointmentType)}</span>{appointment.reason && <small>{appointment.reason}</small>}</div>
-    <div className="hc-appointment-provider"><span>Provider / staff</span><strong>{appointment.provider?.user?.name || 'Unassigned'}</strong></div>
+    <div className="hc-appointment-provider"><span>Provider / staff</span><strong>{appointment.provider?.user?.name || appointment.provider?.employeeId || 'Unassigned'}</strong></div>
     {onStatus ? <select className={`hc-status-select hc-status-select--${appointment.status}`} value={appointment.status} onChange={(event) => onStatus(event.target.value)} aria-label={`Update appointment status for ${appointment.patient?.name || 'patient'}`}>{appointmentStatuses.map((status) => <option value={status} key={status}>{titleCase(status)}</option>)}</select> : <span className={`hc-status hc-status--${appointment.status}`}>{titleCase(appointment.status)}</span>}
     {onEdit && <button className="hc-icon-action" onClick={onEdit} aria-label="Edit appointment"><FiEdit2 /></button>}
     {onDelete && <button className="hc-icon-action hc-icon-action--danger" onClick={onDelete} aria-label="Delete appointment"><FiTrash2 /></button>}

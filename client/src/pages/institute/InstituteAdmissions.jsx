@@ -59,6 +59,7 @@ const InstituteAdmissions = () => {
     description: '',
   });
   const [savingFollowup, setSavingFollowup] = useState(false);
+  const [followupError, setFollowupError] = useState('');
 
   // Load active courses for dropdown
   useEffect(() => {
@@ -200,6 +201,7 @@ const InstituteAdmissions = () => {
     e.preventDefault();
     if (!followupModalInquiry) return;
     setSavingFollowup(true);
+    setFollowupError('');
     try {
       await instituteService.scheduleFollowUp({
         inquiryId: followupModalInquiry._id,
@@ -214,7 +216,7 @@ const InstituteAdmissions = () => {
       await fetchInquiries();
     } catch (err) {
       console.error('Error scheduling follow-up:', err);
-      setError(err.response?.data?.message || 'Failed to schedule follow-up.');
+      setFollowupError(err.response?.data?.message || 'Failed to schedule follow-up.');
     } finally {
       setSavingFollowup(false);
     }
@@ -500,11 +502,12 @@ const InstituteAdmissions = () => {
       {followupModalInquiry && (
         <Modal
           isOpen={!!followupModalInquiry}
-          onClose={() => setFollowupModalInquiry(null)}
+          onClose={() => { setFollowupError(''); setFollowupModalInquiry(null); }}
           title={`Schedule Follow-up: ${followupModalInquiry.name}`}
           size="sm"
         >
           <form className="institute-form" onSubmit={handleScheduleFollowup}>
+            {followupError && <div className="institute-alert institute-alert--danger">{followupError}</div>}
             <div className="institute-form-row">
               <label>
                 Follow-up Date *

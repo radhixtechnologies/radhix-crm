@@ -2,6 +2,19 @@ const Invoice = require('../models/Invoice');
 const Payment = require('../models/Payment');
 const Expense = require('../models/Expense');
 const Deal = require('../models/Deal');
+const { applyTenantScope } = require('../utils/tenantHelper');
+
+const withScope = (baseScope, extra = {}) => {
+    const cleanBase = baseScope || {};
+    const hasBase = Object.keys(cleanBase).length > 0;
+    const hasExtra = extra && Object.keys(extra).length > 0;
+    if (!hasBase) return hasExtra ? { ...extra } : {};
+    if (!hasExtra) return { ...cleanBase };
+    if (Array.isArray(cleanBase.$and)) {
+        return { ...cleanBase, $and: [...cleanBase.$and, extra] };
+    }
+    return { $and: [cleanBase, extra] };
+};
 
 // Revenue Dashboard
 exports.getRevenueDashboard = async (req, res) => {
@@ -18,24 +31,29 @@ exports.getRevenueDashboard = async (req, res) => {
         const invoiceDateFilter = Object.keys(dateRange).length ? { paymentDate: dateRange } : {};
         const expenseDateFilter = Object.keys(dateRange).length ? { date: dateRange } : {};
 
+        const [invoiceScope, expenseScope] = await Promise.all([
+            applyTenantScope({}, req.user, 'default'),
+            applyTenantScope({}, req.user, 'default'),
+        ]);
+
         // Total Revenue (from paid invoices)
-        const paidInvoices = await Invoice.find({
+        const paidInvoices = await Invoice.find(withScope(invoiceScope, {
             status: 'paid',
             ...invoiceDateFilter
-        });
-        const totalRevenue = paidInvoices.reduce((sum, inv) => sum + inv.total, 0);
+        }));
+        const totalRevenue = paidInvoices.reduce((sum, inv) => sum + (inv.total || 0), 0);
 
         // Outstanding Revenue (unpaid invoices)
-        const unpaidInvoices = await Invoice.find({
+        const unpaidInvoices = await Invoice.find(withScope(invoiceScope, {
             status: { $in: ['sent', 'pending', 'overdue'] }
-        });
-        const outstandingRevenue = unpaidInvoices.reduce((sum, inv) => sum + inv.balanceDue, 0);
+        }));
+        const outstandingRevenue = unpaidInvoices.reduce((sum, inv) => sum + (inv.balanceDue || 0), 0);
 
         // Total Expenses
-        const expenses = await Expense.find({
+        const expenses = await Expense.find(withScope(expenseScope, {
             status: { $in: ['paid', 'Paid'] },
             ...expenseDateFilter
-        });
+        }));
         const totalExpenses = expenses.reduce((sum, exp) => sum + (exp.total || exp.amount || 0), 0);
 
         // Profit
@@ -51,10 +69,10 @@ exports.getRevenueDashboard = async (req, res) => {
         }
         const [revenueByMonth, expensesByMonth] = await Promise.all([Invoice.aggregate([
             {
-                $match: {
+                $match: withScope(invoiceScope, {
                     status: 'paid',
                     paymentDate: trendRange,
-                }
+                })
             },
             {
                 $group: {
@@ -71,10 +89,10 @@ exports.getRevenueDashboard = async (req, res) => {
             }
         ]), Expense.aggregate([
             {
-                $match: {
+                $match: withScope(expenseScope, {
                     status: { $in: ['paid', 'Paid'] },
                     date: trendRange,
-                }
+                })
             },
             {
                 $group: {
@@ -86,7 +104,9 @@ exports.getRevenueDashboard = async (req, res) => {
         ])]);
 
         // Invoice Status Breakdown
+        const invoiceMatch = Object.keys(invoiceScope).length ? [{ $match: invoiceScope }] : [];
         const invoiceStats = await Invoice.aggregate([
+            ...invoiceMatch,
             {
                 $group: {
                     _id: '$status',
@@ -156,11 +176,12 @@ exports.getRevenueDashboard = async (req, res) => {
 // Outstanding Invoices Report
 exports.getOutstandingReport = async (req, res) => {
     try {
-        const outstandingInvoices = await Invoice.find({
+        const invoiceScope = await applyTenantScope({}, req.user, 'default');
+        const outstandingInvoices = await Invoice.find(withScope(invoiceScope, {
             status: { $in: ['sent', 'pending', 'overdue'] },
             balanceDue: { $gt: 0 }
-        })
-            .populate('client', 'companyName email')
+        }))
+            .populate('client', 'companyName name email')
             .populate('createdBy', 'name')
             .sort({ dueDate: 1 });
 
@@ -231,13 +252,18 @@ exports.getProfitLossReport = async (req, res) => {
             };
         }
 
+        const [invoiceScope, expenseScope] = await Promise.all([
+            applyTenantScope({}, req.user, 'default'),
+            applyTenantScope({}, req.user, 'default'),
+        ]);
+
         // Revenue
         const revenue = await Invoice.aggregate([
             {
-                $match: {
+                $match: withScope(invoiceScope, {
                     status: 'paid',
                     ...dateFilter
-                }
+                })
             },
             {
                 $group: {
@@ -251,15 +277,15 @@ exports.getProfitLossReport = async (req, res) => {
         // Expenses by Category
         const expensesByCategory = await Expense.aggregate([
             {
-                $match: {
-                    status: 'Paid',
+                $match: withScope(expenseScope, {
+                    status: { $in: ['paid', 'Paid'] },
                     ...dateFilter
-                }
+                })
             },
             {
                 $group: {
                     _id: '$category',
-                    totalAmount: { $sum: '$amount' },
+                    totalAmount: { $sum: { $ifNull: ['$total', '$amount'] } },
                     count: { $sum: 1 }
                 }
             },
@@ -305,11 +331,13 @@ exports.getRevenueBySalesRep = async (req, res) => {
             };
         }
 
+        const invoiceScope = await applyTenantScope({}, req.user, 'default');
+
         // Get deals with paid invoices
-        const paidInvoices = await Invoice.find({
+        const paidInvoices = await Invoice.find(withScope(invoiceScope, {
             status: 'paid',
             ...dateFilter
-        }).populate('relatedDeal');
+        })).populate('relatedDeal');
 
         // Group by sales rep
         const revenueByRep = {};
@@ -335,9 +363,8 @@ exports.getRevenueBySalesRep = async (req, res) => {
         const result = Object.values(revenueByRep);
 
         // Populate sales rep details
-        const Deal = require('../models/Deal');
         for (const rep of result) {
-            const deal = await Deal.findOne({ assignedTo: rep.salesRep }).populate('assignedTo', 'name email');
+            const deal = await Deal.findOne(await applyTenantScope({ assignedTo: rep.salesRep }, req.user, 'deal')).populate('assignedTo', 'name email');
             if (deal && deal.assignedTo) {
                 rep.salesRepName = deal.assignedTo.name;
                 rep.salesRepEmail = deal.assignedTo.email;
@@ -364,15 +391,16 @@ exports.getRevenueByProduct = async (req, res) => {
             };
         }
 
-        const invoices = await Invoice.find({
+        const invoiceScope = await applyTenantScope({}, req.user, 'default');
+        const invoices = await Invoice.find(withScope(invoiceScope, {
             status: 'paid',
             ...dateFilter
-        });
+        }));
 
         const productRevenue = {};
 
         invoices.forEach(invoice => {
-            invoice.items.forEach(item => {
+            (invoice.items || []).forEach(item => {
                 if (!productRevenue[item.name]) {
                     productRevenue[item.name] = {
                         productName: item.name,
@@ -382,8 +410,8 @@ exports.getRevenueByProduct = async (req, res) => {
                     };
                 }
 
-                productRevenue[item.name].revenue += item.amount;
-                productRevenue[item.name].quantity += item.quantity;
+                productRevenue[item.name].revenue += (item.amount || 0);
+                productRevenue[item.name].quantity += (item.quantity || 0);
                 productRevenue[item.name].invoices += 1;
             });
         });
@@ -400,43 +428,48 @@ exports.getRevenueByProduct = async (req, res) => {
 // Cash Flow Forecast
 exports.getCashFlowForecast = async (req, res) => {
     try {
-        const { months = 3 } = req.query;
+        const months = Math.max(1, Math.min(36, parseInt(req.query.months, 10) || 3));
 
         const today = new Date();
         const futureDate = new Date();
-        futureDate.setMonth(futureDate.getMonth() + parseInt(months));
+        futureDate.setMonth(futureDate.getMonth() + months);
+
+        const [invoiceScope, expenseScope] = await Promise.all([
+            applyTenantScope({}, req.user, 'default'),
+            applyTenantScope({}, req.user, 'default'),
+        ]);
 
         // Expected incoming payments (unpaid invoices due in next X months)
-        const upcomingInvoices = await Invoice.find({
+        const upcomingInvoices = await Invoice.find(withScope(invoiceScope, {
             status: { $in: ['sent', 'pending'] },
             dueDate: {
                 $gte: today,
                 $lte: futureDate
             }
-        }).sort({ dueDate: 1 });
+        })).sort({ dueDate: 1 });
 
-        const expectedIncome = upcomingInvoices.reduce((sum, inv) => sum + inv.balanceDue, 0);
+        const expectedIncome = upcomingInvoices.reduce((sum, inv) => sum + (inv.balanceDue || 0), 0);
 
         // Expected expenses (approved but unpaid)
-        const upcomingExpenses = await Expense.find({
-            status: 'Approved',
+        const upcomingExpenses = await Expense.find(withScope(expenseScope, {
+            status: { $in: ['approved', 'Approved'] },
             expenseDate: {
                 $gte: today,
                 $lte: futureDate
             }
-        });
+        }));
 
-        const expectedExpenses = upcomingExpenses.reduce((sum, exp) => sum + exp.amount, 0);
+        const expectedExpenses = upcomingExpenses.reduce((sum, exp) => sum + (exp.total || exp.amount || 0), 0);
 
         // Current cash position (total paid - total expenses paid)
         const totalPaid = await Invoice.aggregate([
-            { $match: { status: 'paid' } },
+            { $match: withScope(invoiceScope, { status: 'paid' }) },
             { $group: { _id: null, total: { $sum: '$total' } } }
         ]);
 
         const totalExpensesPaid = await Expense.aggregate([
-            { $match: { status: 'Paid' } },
-            { $group: { _id: null, total: { $sum: '$amount' } } }
+            { $match: withScope(expenseScope, { status: { $in: ['paid', 'Paid'] } }) },
+            { $group: { _id: null, total: { $sum: { $ifNull: ['$total', '$amount'] } } } }
         ]);
 
         const currentCash = (totalPaid[0]?.total || 0) - (totalExpensesPaid[0]?.total || 0);

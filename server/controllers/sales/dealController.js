@@ -1,3 +1,4 @@
+const mongoose = require('mongoose');
 const Deal = require('../../models/Deal');
 const { applyTenantScope, getTenantCompanyId } = require('../../utils/tenantHelper');
 
@@ -8,36 +9,40 @@ const canManageSalesTeam = (user) => {
   return role === 'super_admin' || role === 'admin' || role.endsWith('_admin') || role.endsWith('_manager');
 };
 
-const dealAccessQuery = (req, id) => {
-  const query = { _id: id, isDeleted: { $ne: true } };
+const dealAccessQuery = async (req, id) => {
+  let query = { _id: id, isDeleted: { $ne: true } };
   if (!canManageSalesTeam(req.user)) {
     query.$or = [{ assignedTo: req.user._id }, { createdBy: req.user._id }];
   }
-  return query;
+  return applyTenantScope(query, req.user, 'deal');
 };
 
 const buildQuery = async (req) => {
   const { page = 1, limit = 50, search, stage, owner } = req.query;
-  const query = { isDeleted: { $ne: true } };
-  if (search) query.$or = [
-    { title: { $regex: search, $options: 'i' } },
-    { name: { $regex: search, $options: 'i' } },
-    { company: { $regex: search, $options: 'i' } },
-  ];
+  let query = { isDeleted: { $ne: true } };
+  if (search) {
+    const safeSearch = String(search).trim().slice(0, 100).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    if (safeSearch) {
+      query.$or = [
+        { title: { $regex: safeSearch, $options: 'i' } },
+        { name: { $regex: safeSearch, $options: 'i' } },
+        { company: { $regex: safeSearch, $options: 'i' } },
+      ];
+    }
+  }
   if (stage) query.stage = stage;
   if (!canManageSalesTeam(req.user)) {
-    query.$or = [{ assignedTo: req.user._id }, { createdBy: req.user._id }];
-    if (search) {
-      query.$and = [{ $or: query.$or }, { $or: [
-        { title: { $regex: search, $options: 'i' } },
-        { name: { $regex: search, $options: 'i' } },
-        { company: { $regex: search, $options: 'i' } },
-      ] }];
+    const ownerOr = [{ assignedTo: req.user._id }, { createdBy: req.user._id }];
+    if (query.$or) {
+      query.$and = [{ $or: ownerOr }, { $or: query.$or }];
       delete query.$or;
+    } else {
+      query.$or = ownerOr;
     }
-  } else if (owner && owner !== 'all' && canManageSalesTeam(req.user)) {
+  } else if (owner && owner !== 'all') {
     query.assignedTo = owner;
   }
+  query = await applyTenantScope(query, req.user, 'deal');
   return {
     query,
     page: Math.max(1, Number(page) || 1),
@@ -62,7 +67,8 @@ exports.getDeals = async (req, res) => {
 
 exports.getDeal = async (req, res) => {
   try {
-    const data = await Deal.findOne(dealAccessQuery(req, req.params.id))
+    if (!mongoose.isValidObjectId(req.params.id)) return res.status(400).json({ success: false, message: 'Invalid deal ID' });
+    const data = await Deal.findOne(await dealAccessQuery(req, req.params.id))
       .populate('client').populate('contact').populate('assignedTo', 'name email');
     if (!data) return res.status(404).json({ success: false, message: 'Deal not found' });
     res.json({ success: true, data });
@@ -73,8 +79,9 @@ exports.getDeal = async (req, res) => {
 
 exports.createDeal = async (req, res) => {
   try {
+    const body = req.body || {};
     const dealCompanyId = await getTenantCompanyId(req.user);
-    const dealData = { ...req.body, createdBy: req.user._id, tenantCompany: dealCompanyId || null };
+    const dealData = { ...body, createdBy: req.user._id, tenantCompany: dealCompanyId || null };
     if (!canManageSalesTeam(req.user)) dealData.assignedTo = req.user._id;
     const data = await Deal.create(dealData);
     res.status(201).json({ success: true, data });
@@ -85,9 +92,13 @@ exports.createDeal = async (req, res) => {
 
 exports.updateDeal = async (req, res) => {
   try {
-    const updates = { ...req.body };
+    if (!mongoose.isValidObjectId(req.params.id)) return res.status(400).json({ success: false, message: 'Invalid deal ID' });
+    const updates = { ...(req.body || {}) };
+    delete updates.tenantCompany;
+    delete updates.createdBy;
+    delete updates.isDeleted;
     if (!canManageSalesTeam(req.user)) delete updates.assignedTo;
-    const data = await Deal.findOneAndUpdate(dealAccessQuery(req, req.params.id), updates, {
+    const data = await Deal.findOneAndUpdate(await dealAccessQuery(req, req.params.id), updates, {
       new: true,
       runValidators: true,
     }).populate('client').populate('contact').populate('assignedTo', 'name email');
@@ -103,8 +114,10 @@ exports.deleteDeal = async (req, res) => {
     return res.status(403).json({ success: false, message: 'Only Sales managers can delete deals' });
   }
   try {
+    if (!mongoose.isValidObjectId(req.params.id)) return res.status(400).json({ success: false, message: 'Invalid deal ID' });
+    const query = await applyTenantScope({ _id: req.params.id, isDeleted: { $ne: true } }, req.user, 'deal');
     const data = await Deal.findOneAndUpdate(
-      { _id: req.params.id, isDeleted: { $ne: true } },
+      query,
       { isDeleted: true },
       { new: true },
     );
@@ -117,9 +130,10 @@ exports.deleteDeal = async (req, res) => {
 
 exports.changeStage = async (req, res) => {
   try {
-    const stage = req.body.stage;
+    if (!mongoose.isValidObjectId(req.params.id)) return res.status(400).json({ success: false, message: 'Invalid deal ID' });
+    const stage = req.body?.stage;
     const data = await Deal.findOneAndUpdate(
-      dealAccessQuery(req, req.params.id),
+      await dealAccessQuery(req, req.params.id),
       {
         stage,
         ...(stage === 'closed-won' ? { wonDate: new Date() } : {}),
@@ -136,9 +150,11 @@ exports.changeStage = async (req, res) => {
 
 exports.addNote = async (req, res) => {
   try {
+    if (!mongoose.isValidObjectId(req.params.id)) return res.status(400).json({ success: false, message: 'Invalid deal ID' });
+    const content = req.body?.content;
     const data = await Deal.findOneAndUpdate(
-      dealAccessQuery(req, req.params.id),
-      { $push: { notes: { content: req.body.content, addedBy: req.user._id } } },
+      await dealAccessQuery(req, req.params.id),
+      { $push: { notes: { content, addedBy: req.user._id } } },
       { new: true },
     );
     if (!data) return res.status(404).json({ success: false, message: 'Deal not found' });

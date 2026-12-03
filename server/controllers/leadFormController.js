@@ -1,11 +1,15 @@
+const mongoose = require('mongoose');
 const LeadForm = require('../models/LeadForm');
 const Lead = require('../models/Lead');
 const Activity = require('../models/Activity');
+const Employee = require('../models/Employee');
+const { applyTenantScope, getTenantCompanyId } = require('../utils/tenantHelper');
 
 // Protected: List all forms
 exports.listForms = async (req, res) => {
   try {
-    const forms = await LeadForm.find().sort({ createdAt: -1 });
+    const query = await applyTenantScope({}, req.user);
+    const forms = await LeadForm.find(query).sort({ createdAt: -1 });
     res.json({ success: true, data: forms });
   } catch (error) {
     console.error('Error listing lead forms:', error);
@@ -21,20 +25,34 @@ exports.createForm = async (req, res) => {
       industry = 'General',
       source = 'Website Form',
       fields,
+      assignedTo = null,
       themeColor = '#6366f1',
       submitButtonText = 'Submit Inquiry',
       successMessage = 'Thank you! Our advisor will connect with you shortly.',
       redirectUrl = '',
-    } = req.body;
+    } = req.body || {};
 
     if (!title?.trim()) {
       return res.status(400).json({ success: false, message: 'Form title is required' });
     }
 
+    const companyId = await getTenantCompanyId(req.user);
+    if (assignedTo) {
+      if (!mongoose.isValidObjectId(assignedTo)) {
+        return res.status(400).json({ success: false, message: 'Invalid assigned employee ID' });
+      }
+      const empScope = await applyTenantScope({ _id: assignedTo, deletedAt: null }, req.user, 'employee');
+      if (!await Employee.exists(empScope)) {
+        return res.status(404).json({ success: false, message: 'Assigned employee not found in your company' });
+      }
+    }
+
     const form = await LeadForm.create({
+      company: companyId || null,
       title: title.trim(),
       industry,
       source,
+      assignedTo: assignedTo || null,
       fields: fields || {
         askName: true,
         askEmail: true,
@@ -60,7 +78,14 @@ exports.createForm = async (req, res) => {
 exports.deleteForm = async (req, res) => {
   try {
     const { id } = req.params;
-    await LeadForm.findByIdAndDelete(id);
+    if (!mongoose.isValidObjectId(id)) {
+      return res.status(400).json({ success: false, message: 'Invalid form ID' });
+    }
+    const query = await applyTenantScope({ _id: id }, req.user);
+    const deleted = await LeadForm.findOneAndDelete(query);
+    if (!deleted) {
+      return res.status(404).json({ success: false, message: 'Lead form not found' });
+    }
     res.json({ success: true, message: 'Lead form deleted successfully' });
   } catch (error) {
     console.error('Error deleting form:', error);
@@ -72,6 +97,9 @@ exports.deleteForm = async (req, res) => {
 exports.getPublicForm = async (req, res) => {
   try {
     const { id } = req.params;
+    if (!mongoose.isValidObjectId(id)) {
+      return res.status(404).json({ success: false, message: 'Form not found or inactive' });
+    }
     const form = await LeadForm.findById(id).select(
       'title industry source fields themeColor submitButtonText successMessage redirectUrl isActive'
     );
@@ -91,13 +119,16 @@ exports.getPublicForm = async (req, res) => {
 exports.submitPublicForm = async (req, res) => {
   try {
     const { id } = req.params;
+    if (!mongoose.isValidObjectId(id)) {
+      return res.status(404).json({ success: false, message: 'Form is no longer accepting inquiries' });
+    }
     const form = await LeadForm.findById(id);
 
     if (!form || !form.isActive) {
       return res.status(404).json({ success: false, message: 'Form is no longer accepting inquiries' });
     }
 
-    const { name, email, phone, budget, message, customAnswer } = req.body;
+    const { name, email, phone, budget, message, customAnswer } = req.body || {};
 
     if (!name?.trim()) {
       return res.status(400).json({ success: false, message: 'Please provide your full name' });
@@ -131,9 +162,11 @@ exports.submitPublicForm = async (req, res) => {
         industry: form.industry || 'General',
         value: budget ? Number(budget) : 0,
         status: 'new',
+        tenantCompany: form.company || null,
         notes: summaryText ? [{ content: `[Form: ${form.title}] ${summaryText}`, addedBy: null }] : [],
         assignedTo: form.assignedTo || undefined,
       },
+      companyId: form.company || null,
       sourceLabel: `Web Form (${form.title})`,
       summaryNote: summaryText,
     });
@@ -160,6 +193,7 @@ exports.submitPublicForm = async (req, res) => {
         type: 'lead_created',
         title: `Public Web Form Inquiry: ${name}`,
         description: `Lead submitted via form "${form.title}"`,
+        tenantCompany: newLead.tenantCompany || form.company || null,
         relatedTo: {
           entityType: 'Lead',
           entityId: newLead._id,

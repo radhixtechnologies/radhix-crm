@@ -1,5 +1,4 @@
 import { useState, useEffect, useRef } from 'react';
-import { useAuth } from '../../context/AuthContext';
 import { employeeService } from '../../services/employeeService';
 import { FiCheck, FiX, FiSearch, FiFileText, FiFilter, FiChevronDown, FiChevronUp, FiDownload, FiUser } from 'react-icons/fi';
 import Modal from '../../components/common/Modal';
@@ -9,11 +8,11 @@ import useBulkSelect from '../../hooks/useBulkSelect';
 import { runBulkSettled } from '../../utils/bulkActions';
 import Loader from '../../components/common/Loader';
 import { formatDate } from '../../utils/format';
-import dayjs from 'dayjs';
+import 'dayjs';
 import '../../styles/employee/leaves.css';
 
 const HRMLeaves = () => {
-    const { isAdmin, isSuperAdmin } = useAuth();
+    
     const [leaves, setLeaves] = useState([]);
     const [initialLoading, setInitialLoading] = useState(true);
     const [loading, setLoading] = useState(false);

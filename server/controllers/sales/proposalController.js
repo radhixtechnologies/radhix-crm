@@ -1,9 +1,45 @@
+const mongoose = require('mongoose');
 const Proposal = require('../../models/Proposal');
 const Invoice = require('../../models/Invoice');
 const Deal = require('../../models/Deal');
 const logActivity = require('../../utils/activityLogger');
 const { generateInvoicePDF } = require('../../utils/pdfGenerator');
 const { sendInvoiceEmail, sendProposalEmail } = require('../../utils/emailService');
+const {
+  applyTenantScope,
+  getTenantCompanyId,
+  isTeamManagerOrAdmin,
+  intersectQuery,
+  resolveOwnAssigneeIds,
+} = require('../../utils/tenantHelper');
+
+const buildProposalAccessQuery = async (baseQuery, user) => {
+  let query = { ...(baseQuery || {}) };
+  if (!isTeamManagerOrAdmin(user)) {
+    const { ownUserId, assigneeIds } = await resolveOwnAssigneeIds(user);
+    const dealOwnerCond = ownUserId
+      ? { $or: [{ assignedTo: { $in: assigneeIds } }, { createdBy: ownUserId }] }
+      : { assignedTo: { $in: assigneeIds } };
+    const ownDealIds = await Deal.find(
+      await applyTenantScope({ isDeleted: { $ne: true }, ...dealOwnerCond }, user, 'deal')
+    ).distinct('_id');
+    const conds = [
+      ...(ownUserId ? [{ proposalOwner: ownUserId }, { createdBy: ownUserId }] : []),
+      ...(ownDealIds.length > 0 ? [{ deal: { $in: ownDealIds } }] : []),
+    ];
+    query = intersectQuery(query, conds.length > 0 ? { $or: conds } : { _id: null });
+  }
+  return applyTenantScope(query, user, 'proposal');
+};
+
+const escapeRegex = (val) => String(val || '').replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+const nextPrefixedNumber = async (Model, field, prefix, scopeFilter) => {
+  const count = await Model.countDocuments(scopeFilter);
+  const latest = await Model.findOne(scopeFilter).sort({ createdAt: -1 }).select(field).lean();
+  const match = String(latest?.[field] || '').match(/(\d+)$/);
+  const nextSeq = Math.max(count + 1, match ? parseInt(match[1], 10) + 1 : 1);
+  return `${prefix}-${String(nextSeq).padStart(6, '0')}`;
+};
 
 // Helper function to generate proposal PDF (similar to invoice)
 const generateProposalPDF = async (proposal, client) => {
@@ -127,23 +163,26 @@ const generateProposalPDF = async (proposal, client) => {
 // @access  Private
 exports.getProposals = async (req, res) => {
   try {
-    const page = parseInt(req.query.page) || 1;
-    const limit = parseInt(req.query.limit) || 10;
+    const page = Math.max(1, parseInt(req.query.page, 10) || 1);
+    const limit = Math.min(100, Math.max(1, parseInt(req.query.limit, 10) || 10));
     const skip = (page - 1) * limit;
     const { status, search, deal, client } = req.query;
 
-    let query = {};
+    let query = { isDeleted: { $ne: true } };
 
     if (status) query.status = status;
-    if (deal) query.deal = deal;
-    if (client) query.client = client;
+    if (deal && mongoose.isValidObjectId(deal)) query.deal = deal;
+    if (client && mongoose.isValidObjectId(client)) query.client = client;
 
     if (search) {
+      const rx = escapeRegex(String(search).trim());
       query.$or = [
-        { proposalNumber: { $regex: search, $options: 'i' } },
-        { title: { $regex: search, $options: 'i' } },
+        { proposalNumber: { $regex: rx, $options: 'i' } },
+        { title: { $regex: rx, $options: 'i' } },
       ];
     }
+
+    query = await buildProposalAccessQuery(query, req.user);
 
     const proposals = await Proposal.find(query)
       .populate('client', 'name company email')
@@ -179,7 +218,12 @@ exports.getProposals = async (req, res) => {
 // @access  Private
 exports.getProposal = async (req, res) => {
   try {
-    const proposal = await Proposal.findById(req.params.id)
+    if (!mongoose.isValidObjectId(req.params.id)) {
+      return res.status(400).json({ success: false, message: 'Invalid proposal id' });
+    }
+    const proposal = await Proposal.findOne(
+      await buildProposalAccessQuery({ _id: req.params.id, isDeleted: { $ne: true } }, req.user)
+    )
       .populate('client')
       .populate('contactPersons')
       .populate('deal')
@@ -231,53 +275,40 @@ exports.createProposal = async (req, res) => {
       estimatedValue, currency, language, industry, tags, notes,
       // Old fields for backward compatibility
       issueDate, expiryDate, items, taxRate, tax, discount, terms
-    } = req.body;
-
-    // Debug logging
-    console.log('📝 Creating proposal with data:', {
-      client,
-      title,
-      proposalType,
-      deal,
-      hasContactPersons: !!contactPersons,
-      hasDeliverables: !!deliverables
-    });
+    } = req.body || {};
 
     if (!client) {
-      console.error('❌ Proposal creation failed: Client is required');
       return res.status(400).json({
         success: false,
         message: 'Client is required',
       });
     }
 
+    const companyId = await getTenantCompanyId(req.user);
+
     // Validate Deal Stage if deal is provided
-    let contactId = req.body.contact || null;
+    let contactId = req.body?.contact || null;
     let contactPersonsArray = contactPersons || [];
 
     if (deal) {
-      const dealObj = await Deal.findById(deal).populate('contact');
+      if (!mongoose.isValidObjectId(deal)) {
+        return res.status(400).json({ success: false, message: 'Invalid deal id' });
+      }
+      const dealObj = await Deal.findOne(
+        await applyTenantScope({ _id: deal, isDeleted: { $ne: true } }, req.user, 'deal')
+      ).populate('contact');
       if (!dealObj) {
-        console.error('❌ Deal not found:', deal);
         return res.status(404).json({ success: false, message: 'Deal not found' });
       }
 
-      console.log('📊 Deal stage check:', {
-        dealId: deal,
-        currentStage: dealObj.stage,
-        allowedStages: ['new-deal', 'contacted', 'qualified', 'proposal-sent', 'negotiation']
-      });
-
-      const allowedStages = ['new-deal', 'contacted', 'qualified', 'proposal-sent', 'negotiation'];
+      const allowedStages = ['new-deal', 'contacted', 'qualified', 'proposal', 'proposal-sent', 'quotation', 'negotiation'];
       if (!allowedStages.includes(dealObj.stage)) {
-        console.error('❌ Proposal creation blocked - Invalid deal stage:', dealObj.stage);
         return res.status(400).json({
           success: false,
-          message: `Proposals can only be created in stages: New Deal, Contacted, Qualified, Proposal Sent, Negotiation. Current stage: ${dealObj.stage}`
+          message: `Proposals can only be created in active pipeline stages. Current stage: ${dealObj.stage}`
         });
       }
 
-      // Auto-populate contact from deal if not provided
       if (dealObj.contact && !contactId && contactPersonsArray.length === 0) {
         contactId = dealObj.contact._id || dealObj.contact;
         contactPersonsArray = [contactId];
@@ -305,10 +336,15 @@ exports.createProposal = async (req, res) => {
       }));
     }
 
-    const proposalCount = await Proposal.countDocuments();
-    const proposalNumber = `PROP-${String(proposalCount + 1).padStart(6, '0')}`;
+    const proposalNumber = await nextPrefixedNumber(
+      Proposal,
+      'proposalNumber',
+      'PROP',
+      companyId ? { tenantCompany: companyId } : { tenantCompany: null }
+    );
 
     const proposal = await Proposal.create({
+      tenantCompany: companyId || null,
       // Auto-generated
       proposalNumber,
 
@@ -381,11 +417,6 @@ exports.createProposal = async (req, res) => {
     });
   } catch (error) {
     console.error('❌ Error creating proposal:', error);
-    console.error('Error details:', {
-      message: error.message,
-      stack: error.stack,
-      body: req.body
-    });
     res.status(400).json({
       success: false,
       message: error.message,
@@ -398,7 +429,12 @@ exports.createProposal = async (req, res) => {
 // @access  Private
 exports.updateProposal = async (req, res) => {
   try {
-    const proposal = await Proposal.findById(req.params.id);
+    if (!mongoose.isValidObjectId(req.params.id)) {
+      return res.status(400).json({ success: false, message: 'Invalid proposal id' });
+    }
+    const proposal = await Proposal.findOne(
+      await buildProposalAccessQuery({ _id: req.params.id, isDeleted: { $ne: true } }, req.user)
+    );
 
     if (!proposal) {
       return res.status(404).json({
@@ -410,7 +446,7 @@ exports.updateProposal = async (req, res) => {
     // Check if associated deal is WON
     if (proposal.deal) {
       const dealObj = await Deal.findById(proposal.deal);
-      if (dealObj && dealObj.stage === 'won') {
+      if (dealObj && ['won', 'closed-won'].includes(dealObj.stage)) {
         return res.status(400).json({
           success: false,
           message: 'Cannot edit proposal because the deal is already WON.'
@@ -418,31 +454,36 @@ exports.updateProposal = async (req, res) => {
       }
     }
 
+    const safeBody = { ...(req.body || {}) };
+    delete safeBody._id;
+    delete safeBody.tenantCompany;
+    delete safeBody.createdBy;
+    delete safeBody.proposalNumber;
+
     // Calculate totals if items are provided (backward compatibility)
-    if (req.body.items && req.body.items.length > 0) {
-      const subtotal = req.body.items.reduce((sum, item) => {
+    if (Array.isArray(safeBody.items) && safeBody.items.length > 0) {
+      const subtotal = safeBody.items.reduce((sum, item) => {
         const amount = (item.quantity || 0) * (item.rate || 0);
         return sum + amount;
       }, 0);
 
-      req.body.subtotal = subtotal;
-      const taxAmount = req.body.tax || (subtotal * (req.body.taxRate || proposal.taxRate) / 100);
-      req.body.tax = taxAmount;
-      req.body.total = subtotal + taxAmount - (req.body.discount || proposal.discount);
+      safeBody.subtotal = subtotal;
+      const taxAmount = safeBody.tax ?? (subtotal * (safeBody.taxRate ?? proposal.taxRate ?? 0) / 100);
+      safeBody.tax = taxAmount;
+      safeBody.total = subtotal + taxAmount - (safeBody.discount ?? proposal.discount ?? 0);
 
-      req.body.items = req.body.items.map((item) => ({
+      safeBody.items = safeBody.items.map((item) => ({
         ...item,
         amount: (item.quantity || 0) * (item.rate || 0),
       }));
     }
 
-    // Update lastModifiedBy
-    req.body.lastModifiedBy = req.user._id;
+    safeBody.lastModifiedBy = req.user._id;
 
-    Object.assign(proposal, req.body);
+    Object.assign(proposal, safeBody);
     await proposal.save();
 
-    await logActivity(req.user._id, 'update', 'sales', 'Proposal', proposal._id, req.body, req.ip);
+    await logActivity(req.user._id, 'update', 'sales', 'Proposal', proposal._id, safeBody, req.ip);
 
     res.status(200).json({
       success: true,
@@ -462,7 +503,12 @@ exports.updateProposal = async (req, res) => {
 // @access  Private
 exports.downloadProposal = async (req, res) => {
   try {
-    const proposal = await Proposal.findById(req.params.id).populate('client').populate('createdBy');
+    if (!mongoose.isValidObjectId(req.params.id)) {
+      return res.status(400).json({ success: false, message: 'Invalid proposal id' });
+    }
+    const proposal = await Proposal.findOne(
+      await buildProposalAccessQuery({ _id: req.params.id, isDeleted: { $ne: true } }, req.user)
+    ).populate('client').populate('createdBy');
 
     if (!proposal) {
       return res.status(404).json({
@@ -496,7 +542,12 @@ exports.downloadProposal = async (req, res) => {
 // @access  Private
 exports.emailProposal = async (req, res) => {
   try {
-    const proposal = await Proposal.findById(req.params.id)
+    if (!mongoose.isValidObjectId(req.params.id)) {
+      return res.status(400).json({ success: false, message: 'Invalid proposal id' });
+    }
+    const proposal = await Proposal.findOne(
+      await buildProposalAccessQuery({ _id: req.params.id, isDeleted: { $ne: true } }, req.user)
+    )
       .populate('client')
       .populate('contactPersons')
       .populate('deal')
@@ -553,23 +604,18 @@ exports.emailProposal = async (req, res) => {
     proposal.status = proposal.status === 'draft' ? 'sent' : proposal.status;
     await proposal.save();
 
-    // ═══════════════════════════════════════════════════════
-    // AUTO-UPDATE DEAL WHEN PROPOSAL IS SENT
-    // ═══════════════════════════════════════════════════════
+    const tenantCompanyId = proposal.tenantCompany || (await getTenantCompanyId(req.user)) || null;
+
     if (proposal.deal) {
       const dealId = proposal.deal._id || proposal.deal;
       const dealObj = await Deal.findById(dealId);
 
       if (dealObj) {
-        // Define stage progression order based on Deal Schema
         const stageOrder = ['new-deal', 'proposal', 'quotation', 'negotiation', 'closed-won', 'closed-lost'];
         const currentStageIndex = stageOrder.indexOf(dealObj.stage);
         const targetStage = 'proposal';
         const targetStageIndex = stageOrder.indexOf(targetStage);
 
-        // Only update if:
-        // 1. Deal is not already won or lost (closed)
-        // 2. Deal is before the proposal stage
         const canUpdate =
           dealObj.stage !== 'closed-won' &&
           dealObj.stage !== 'closed-lost' &&
@@ -579,13 +625,11 @@ exports.emailProposal = async (req, res) => {
           const oldStage = dealObj.stage;
           const oldProbability = dealObj.probability;
 
-          // Update Deal stage and probability
           dealObj.stage = targetStage;
-          dealObj.probability = 40; // 40% for proposal stage (matching schema hook)
+          dealObj.probability = 40;
 
           await dealObj.save();
 
-          // Log the deal update activity
           await logActivity(
             req.user._id,
             'update',
@@ -599,21 +643,18 @@ exports.emailProposal = async (req, res) => {
             },
             req.ip
           );
-
-          console.log(`✅ Deal ${dealObj._id} updated: ${oldStage} → ${targetStage}, probability: ${oldProbability}% → 40%`);
         }
       }
     }
 
     // Create Activity Log for Proposal Sent
     const Activity = require('../../models/Activity');
-
-    // Get contact details safely
     const contactName = recipient ? `${recipient.firstName} ${recipient.lastName}` : 'Contact';
     const contactEmail = recipient ? recipient.email : '';
 
     try {
       await Activity.create({
+        company: tenantCompanyId,
         type: 'email',
         subject: `Proposal ${proposal.proposalNumber} sent`,
         description: `Proposal sent to ${contactName} (${contactEmail})`,
@@ -628,21 +669,19 @@ exports.emailProposal = async (req, res) => {
       });
     } catch (activityError) {
       console.error('Failed to create activity log:', activityError);
-      // Don't fail the request if activity logging fails
     }
-    // ═══════════════════════════════════════════════════════
-    // AUTO-SCHEDULE FOLLOW-UP (3 DAYS AFTER PROPOSAL SENT)
-    // ═══════════════════════════════════════════════════════
+
     if (proposal.deal) {
       try {
         const FollowUp = require('../../models/FollowUp');
         const followUpDate = new Date();
-        followUpDate.setDate(followUpDate.getDate() + 3); // 3 days from now
+        followUpDate.setDate(followUpDate.getDate() + 3);
 
         const dealId = proposal.deal._id || proposal.deal;
         const dealForFollowUp = await Deal.findById(dealId).populate('assignedTo');
 
         await FollowUp.create({
+          company: tenantCompanyId,
           type: 'deal',
           relatedId: dealId,
           title: `Follow up on proposal ${proposal.proposalNumber}`,
@@ -654,11 +693,8 @@ exports.emailProposal = async (req, res) => {
           assignedTo: dealForFollowUp?.assignedTo?._id || req.user._id,
           createdBy: req.user._id
         });
-
-        console.log(`✅ Auto-scheduled follow-up for 3 days from now`);
       } catch (error) {
         console.error('⚠️ Error scheduling follow-up:', error.message);
-        // Don't fail proposal send if follow-up creation fails
       }
     }
 
@@ -679,7 +715,12 @@ exports.emailProposal = async (req, res) => {
 // @access  Private
 exports.convertToInvoice = async (req, res) => {
   try {
-    const proposal = await Proposal.findById(req.params.id).populate('client');
+    if (!mongoose.isValidObjectId(req.params.id)) {
+      return res.status(400).json({ success: false, message: 'Invalid proposal id' });
+    }
+    const proposal = await Proposal.findOne(
+      await buildProposalAccessQuery({ _id: req.params.id, isDeleted: { $ne: true } }, req.user)
+    ).populate('client');
 
     if (!proposal) {
       return res.status(404).json({
@@ -688,20 +729,34 @@ exports.convertToInvoice = async (req, res) => {
       });
     }
 
-    const invoiceCount = await Invoice.countDocuments();
-    const invoiceNumber = `INV-${String(invoiceCount + 1).padStart(6, '0')}`;
+    if (!proposal.client?._id) {
+      return res.status(400).json({
+        success: false,
+        message: 'Proposal must have a linked client before converting to invoice',
+      });
+    }
+
+    const tenantCompanyId = proposal.tenantCompany || (await getTenantCompanyId(req.user)) || null;
+    const invoiceNumber = await nextPrefixedNumber(
+      Invoice,
+      'invoiceNumber',
+      'INV',
+      tenantCompanyId ? { company: tenantCompanyId } : { company: null }
+    );
 
     const invoice = await Invoice.create({
+      company: tenantCompanyId,
       invoiceNumber,
       client: proposal.client._id,
       issueDate: new Date(),
-      dueDate: new Date(Date.now() + 30 * 24 * 60 * 60 * 1000), // 30 days from now
-      items: proposal.items,
-      subtotal: proposal.subtotal,
-      tax: proposal.tax,
-      taxRate: proposal.taxRate,
-      discount: proposal.discount,
-      total: proposal.total,
+      dueDate: new Date(Date.now() + 30 * 24 * 60 * 60 * 1000),
+      items: proposal.items || [],
+      subtotal: proposal.subtotal || proposal.estimatedValue || 0,
+      tax: proposal.tax || 0,
+      taxRate: proposal.taxRate || 0,
+      discount: proposal.discount || 0,
+      total: proposal.total || proposal.estimatedValue || 0,
+      balanceDue: proposal.total || proposal.estimatedValue || 0,
       notes: `Converted from proposal ${proposal.proposalNumber}`,
       status: 'draft',
       createdBy: req.user._id,
@@ -730,7 +785,12 @@ exports.convertToInvoice = async (req, res) => {
 // @access  Private
 exports.deleteProposal = async (req, res) => {
   try {
-    const proposal = await Proposal.findByIdAndDelete(req.params.id);
+    if (!mongoose.isValidObjectId(req.params.id)) {
+      return res.status(400).json({ success: false, message: 'Invalid proposal id' });
+    }
+    const proposal = await Proposal.findOneAndDelete(
+      await buildProposalAccessQuery({ _id: req.params.id, isDeleted: { $ne: true } }, req.user)
+    );
     if (!proposal) {
       return res.status(404).json({
         success: false,

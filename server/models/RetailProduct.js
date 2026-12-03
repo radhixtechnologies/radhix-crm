@@ -2,7 +2,7 @@ const mongoose = require('mongoose');
 
 const retailProductSchema = new mongoose.Schema({
   name: { type: String, required: true, trim: true, maxlength: 180 },
-  sku: { type: String, required: true, trim: true, uppercase: true, unique: true, maxlength: 60 },
+  sku: { type: String, required: true, trim: true, uppercase: true, maxlength: 60 },
   category: { type: String, default: 'general', trim: true, maxlength: 80 },
   description: { type: String, default: '', trim: true, maxlength: 2000 },
   stockQuantity: { type: Number, default: 0, min: 0 },
@@ -15,5 +15,6 @@ const retailProductSchema = new mongoose.Schema({
 }, { timestamps: true });
 
 retailProductSchema.index({ name: 1, category: 1 });
+retailProductSchema.index({ company: 1, sku: 1 }, { unique: true });
 
 module.exports = mongoose.model('RetailProduct', retailProductSchema);

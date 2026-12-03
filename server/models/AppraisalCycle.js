@@ -1,6 +1,7 @@
 const mongoose = require('mongoose');
 
 const appraisalCycleSchema = new mongoose.Schema({
+  company: { type: mongoose.Schema.Types.ObjectId, ref: 'Company', default: null, index: true },
   name: { type: String, required: true, trim: true },
   type: { type: String, enum: ['quarterly', 'half_yearly', 'yearly'], required: true },
   startDate: { type: Date, required: true },

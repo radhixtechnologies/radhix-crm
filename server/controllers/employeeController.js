@@ -1,4 +1,4 @@
-const path = require('path');
+const { removeTenantUploadByUrl } = require('../utils/tenantStorage');
 const Employee = require('../models/Employee');
 const employeeService = require('../services/employeeService');
 const { ensureEmployeeForUser } = require('../utils/employeeHelper');
@@ -56,14 +56,28 @@ exports.deleteEmployee = asyncHandler(async (req, res) => {
 exports.addDocument = asyncHandler(async (req, res) => {
   const document = {
     ...req.body,
-    url: req.file ? `/uploads/${req.file.filename}` : req.body.url,
+    url: req.file ? req.file.publicUrl : req.body.url,
   };
-  const result = await employeeService.addDocument(req.params.id, document, getUser(req));
+  let result;
+  try {
+    result = await employeeService.addDocument(req.params.id, document, getUser(req));
+  } catch (error) {
+    if (req.file?.publicUrl) {
+      await removeTenantUploadByUrl(req.file.publicUrl, req.user.company?._id || req.user.company);
+    }
+    throw error;
+  }
   res.json(result);
 });
 
 exports.deleteDocument = asyncHandler(async (req, res) => {
+  const employee = await Employee.findById(req.params.id).select('documents');
+  const document = employee?.documents.id(req.params.docId);
+  const documentUrl = document?.url;
   const result = await employeeService.removeDocument(req.params.id, req.params.docId, getUser(req));
+  if (documentUrl) {
+    await removeTenantUploadByUrl(documentUrl, req.user.company?._id || req.user.company);
+  }
   res.json(result);
 });
 
@@ -87,7 +101,8 @@ exports.uploadAvatar = asyncHandler(async (req, res) => {
     return res.status(400).json({ success: false, message: 'Avatar file is required' });
   }
 
-  const avatar = `/uploads/${path.basename(req.file.filename)}`;
+  const previousEmployee = await Employee.findById(req.params.id).select('avatar');
+  const avatar = req.file.publicUrl;
   const employee = await Employee.findByIdAndUpdate(
     req.params.id,
     { avatar },
@@ -95,7 +110,11 @@ exports.uploadAvatar = asyncHandler(async (req, res) => {
   ).populate('user', 'name email avatar role');
 
   if (!employee) {
+    await removeTenantUploadByUrl(avatar, req.user.company?._id || req.user.company);
     return res.status(404).json({ success: false, message: 'Employee not found' });
+  }
+  if (previousEmployee?.avatar && previousEmployee.avatar !== avatar) {
+    await removeTenantUploadByUrl(previousEmployee.avatar, req.user.company?._id || req.user.company);
   }
 
   res.json({ success: true, data: employee, message: 'Avatar uploaded successfully' });

@@ -1,12 +1,7 @@
-import api from './api';
-
-const apiBase = import.meta.env.VITE_API_URL || (
-  import.meta.env.PROD ? 'https://radhix-crm.onrender.com/api' : 'http://localhost:5000/api'
-);
-const mediaBase = apiBase.replace(/\/api\/?$/, '');
+import api, { SERVER_ORIGIN } from './api';
 
 export const getRealEstateMediaUrl = (url) => (
-  url?.startsWith('http') ? url : `${mediaBase}${url?.startsWith('/') ? url : `/${url || ''}`}`
+  url?.startsWith('http') ? url : `${SERVER_ORIGIN}${url?.startsWith('/') ? url : `/${url || ''}`}`
 );
 
 export const realEstateService = {

@@ -7,6 +7,7 @@ import BulkActionBar from '../../components/common/BulkActionBar';
 import useBulkSelect from '../../hooks/useBulkSelect';
 import { runBulkSettled } from '../../utils/bulkActions';
 import Loader from '../../components/common/Loader';
+import { EXPENSE_CATEGORY_ITEMS } from '../../constants/expenseCategories';
 import '../../styles/finance/invoice-form-modern.css';
 import '../../styles/finance/expenses-modern.css';
 
@@ -23,10 +24,12 @@ const ExpenseList = () => {
   // UI State for inputs
   const [filterInputs, setFilterInputs] = useState({
     category: '',
+    expenseType: '',
     status: '',
     vendor: '',
     dateFrom: '',
-    dateTo: ''
+    dateTo: '',
+    isRecurring: '',
   });
 
   const [showFilters, setShowFilters] = useState(false);
@@ -37,16 +40,20 @@ const ExpenseList = () => {
   // API State for active filters
   const [activeFilters, setActiveFilters] = useState({
     category: '',
+    expenseType: '',
     status: '',
     vendor: '',
     dateFrom: '',
-    dateTo: ''
+    dateTo: '',
+    isRecurring: '',
   });
 
+  const [summary, setSummary] = useState({ totalAmount: 0, paidCount: 0, approvedCount: 0, pendingCount: 0 });
   // Debounce Search
   useEffect(() => {
     const timer = setTimeout(() => {
       setDebouncedSearch(searchQuery);
+      setPagination((current) => ({ ...current, page: 1 }));
     }, 500);
     return () => clearTimeout(timer);
   }, [searchQuery]);
@@ -78,7 +85,13 @@ const ExpenseList = () => {
       const res = await financeService.getExpenses(params);
       if (res.data.success) {
         setExpenses(res.data.data || []);
-        setPagination(current => ({ ...current, total: res.data.total || 0, pages: res.data.pages || 0 }));
+        setSummary(res.data.summary || { totalAmount: 0, paidCount: 0, approvedCount: 0, pendingCount: 0 });
+        setPagination((current) => ({
+          ...current,
+          total: res.data.total || 0,
+          pages: res.data.pages || 0,
+          page: res.data.page || current.page,
+        }));
       }
     } catch (error) {
       console.error('Error fetching expenses:', error);
@@ -95,24 +108,36 @@ const ExpenseList = () => {
   }, [fetchExpenses]);
 
   const handleApplyFilters = () => {
-    setActiveFilters(filterInputs);
-    setPagination({ ...pagination, page: 1 }); // Reset page
+    setActiveFilters({ ...filterInputs });
+    setPagination((current) => ({ ...current, page: 1 }));
   };
 
   const handleClearFilters = () => {
-    const resetState = { category: '', status: '', vendor: '', dateFrom: '', dateTo: '' };
+    const resetState = {
+      category: '',
+      expenseType: '',
+      status: '',
+      vendor: '',
+      dateFrom: '',
+      dateTo: '',
+      isRecurring: '',
+    };
     setFilterInputs(resetState);
     setActiveFilters(resetState);
     setSearchQuery('');
+    setPagination((current) => ({ ...current, page: 1 }));
   };
 
   const getActiveCount = () => {
     // Count non-empty values
     let count = 0;
     if (filterInputs.category) count++;
+    if (filterInputs.expenseType) count++;
     if (filterInputs.status) count++;
     if (filterInputs.vendor) count++;
     if (filterInputs.dateFrom) count++;
+    if (filterInputs.dateTo) count++;
+    if (filterInputs.isRecurring) count++;
     return count;
   };
 
@@ -223,7 +248,7 @@ const ExpenseList = () => {
           </div>
           <div>
             <div style={{ fontSize: '24px', fontWeight: '700', color: '#111827' }}>
-              {expenses.length}
+              {pagination.total}
             </div>
             <div style={{ fontSize: '13px', color: '#6b7280', fontWeight: '500' }}>
               Total Expenses
@@ -256,7 +281,7 @@ const ExpenseList = () => {
           </div>
           <div>
             <div style={{ fontSize: '24px', fontWeight: '700', color: '#111827' }}>
-              ₹{expenses.reduce((sum, e) => sum + (e.amount || 0), 0).toLocaleString()}
+              ₹{Number(summary.totalAmount || 0).toLocaleString('en-IN', { maximumFractionDigits: 2 })}
             </div>
             <div style={{ fontSize: '13px', color: '#6b7280', fontWeight: '500' }}>
               Total Amount
@@ -289,7 +314,7 @@ const ExpenseList = () => {
           </div>
           <div>
             <div style={{ fontSize: '24px', fontWeight: '700', color: '#111827' }}>
-              {expenses.filter(e => e.status === 'approved' || e.status === 'paid').length}
+              {summary.approvedCount + summary.paidCount}
             </div>
             <div style={{ fontSize: '13px', color: '#6b7280', fontWeight: '500' }}>
               Approved
@@ -322,7 +347,7 @@ const ExpenseList = () => {
           </div>
           <div>
             <div style={{ fontSize: '24px', fontWeight: '700', color: '#111827' }}>
-              {expenses.filter(e => e.status === 'pending').length}
+              {summary.pendingCount}
             </div>
             <div style={{ fontSize: '13px', color: '#6b7280', fontWeight: '500' }}>
               Pending
@@ -350,6 +375,23 @@ const ExpenseList = () => {
           <div className="filter-panel-overlay fade-in" ref={filterRef}>
             <div className="filter-panel-row">
               <div className="filter-group">
+                <label className="filter-group-label">Expense Scope</label>
+                <div className="filter-select-wrapper">
+                  <select
+                    className="filter-input"
+                    value={filterInputs.expenseType}
+                    onChange={(e) => setFilterInputs({ ...filterInputs, expenseType: e.target.value })}
+                  >
+                    <option value="">All Scopes</option>
+                    <option value="office">Office Costs</option>
+                    <option value="operational">Business Operations</option>
+                    <option value="deal">Deal Expenses</option>
+                  </select>
+                  <FiChevronDown className="select-icon" />
+                </div>
+              </div>
+
+              <div className="filter-group">
                 <label className="filter-group-label">Status</label>
                 <div className="filter-select-wrapper">
                   <select
@@ -368,6 +410,22 @@ const ExpenseList = () => {
               </div>
 
               <div className="filter-group">
+                <label className="filter-group-label">Recurring</label>
+                <div className="filter-select-wrapper">
+                  <select
+                    className="filter-input"
+                    value={filterInputs.isRecurring}
+                    onChange={(e) => setFilterInputs({ ...filterInputs, isRecurring: e.target.value })}
+                  >
+                    <option value="">All Expenses</option>
+                    <option value="true">Recurring Templates</option>
+                    <option value="false">One-time Expenses</option>
+                  </select>
+                  <FiChevronDown className="select-icon" />
+                </div>
+              </div>
+
+              <div className="filter-group">
                 <label className="filter-group-label">Category</label>
                 <div className="filter-select-wrapper">
                   <select
@@ -376,17 +434,9 @@ const ExpenseList = () => {
                     onChange={(e) => setFilterInputs({ ...filterInputs, category: e.target.value })}
                   >
                     <option value="">All Categories</option>
-                    <option value="hosting">Hosting</option>
-                    <option value="domain">Domain</option>
-                    <option value="travel">Travel</option>
-                    <option value="tools">Tools & Software</option>
-                    <option value="training">Training</option>
-                    <option value="hardware">Hardware</option>
-                    <option value="internet">Internet</option>
-                    <option value="server">Server Charges</option>
-                    <option value="marketing">Marketing</option>
-                    <option value="office">Office Supplies</option>
-                    <option value="other">Misc</option>
+                    {EXPENSE_CATEGORY_ITEMS.map((item) => (
+                      <option key={item.value} value={item.value}>{item.label}</option>
+                    ))}
                   </select>
                   <FiChevronDown className="select-icon" />
                 </div>
@@ -457,6 +507,7 @@ const ExpenseList = () => {
             onDelete={handleDelete}
             pagination={pagination}
             onPageChange={(p) => setPagination({ ...pagination, page: p })}
+            onLimitChange={(limit) => setPagination((current) => ({ ...current, limit, page: 1 }))}
             loading={loading}
             selectedIds={selectedIds}
             allVisibleSelected={allVisibleSelected}

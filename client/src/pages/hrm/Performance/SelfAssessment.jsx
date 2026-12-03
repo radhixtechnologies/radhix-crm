@@ -1,17 +1,28 @@
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
+import { useParams, useNavigate } from 'react-router-dom';
 import { hrmService } from '../../../services/hrmService';
 import '../../../styles/hrm/performance.css';
 
 const SelfAssessment = ({ reviewId }) => {
+  const { id } = useParams();
+  const navigate = useNavigate();
+  const targetReviewId = reviewId || id;
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
+  const [success, setSuccess] = useState('');
   const [form, setForm] = useState({ strengths: '', weaknesses: '', achievements: '', rating: 3 });
 
   const submit = async () => {
+    if (!targetReviewId) {
+      setError('Review ID is missing.');
+      return;
+    }
     try {
+      setError('');
+      setSuccess('');
       setSaving(true);
-      await hrmService.submitSelfAssessment(reviewId, { selfReview: form });
-      alert('Self assessment submitted');
+      await hrmService.submitSelfAssessment(targetReviewId, { selfReview: form });
+      setSuccess('Self assessment submitted successfully.');
     } catch (e) {
       setError(e?.response?.data?.message || e.message);
     } finally {
@@ -23,8 +34,12 @@ const SelfAssessment = ({ reviewId }) => {
     <div className="page-container">
       <div className="page-header">
         <h1>Self Assessment</h1>
+        <button type="button" onClick={() => navigate('/hrm/performance')} style={{ marginLeft: 'auto' }}>
+          Back to Performance
+        </button>
       </div>
       {error && <div className="error-text">{error}</div>}
+      {success && <div style={{ color: '#15803d', background: '#f0fdf4', padding: '10px 12px', borderRadius: 8, marginBottom: 12 }}>{success}</div>}
       <div className="form-grid">
         <div className="full">
           <label>Strengths</label>
@@ -43,7 +58,7 @@ const SelfAssessment = ({ reviewId }) => {
           <input type="number" min={1} max={5} value={form.rating} onChange={(e) => setForm({ ...form, rating: Number(e.target.value) })} />
         </div>
       </div>
-      <button onClick={submit} disabled={saving}>{saving ? 'Submitting...' : 'Submit'}</button>
+      <button onClick={submit} disabled={saving || !targetReviewId}>{saving ? 'Submitting...' : 'Submit'}</button>
     </div>
   );
 };

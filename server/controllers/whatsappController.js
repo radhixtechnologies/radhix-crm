@@ -1,9 +1,11 @@
+const mongoose = require('mongoose');
 const WhatsAppCampaign = require('../models/WhatsAppCampaign');
 const WhatsAppTemplate = require('../models/WhatsAppTemplate');
 const Lead = require('../models/Lead');
 const Client = require('../models/Client');
 const Contact = require('../models/Contact');
 const { cleanPhone, fillTemplate, DEFAULT_TEMPLATES, sendMetaCloudMessage } = require('../services/whatsappService');
+const { applyTenantScope, getTenantCompanyId } = require('../utils/tenantHelper');
 
 /**
  * @desc Get all WhatsApp campaigns
@@ -11,14 +13,11 @@ const { cleanPhone, fillTemplate, DEFAULT_TEMPLATES, sendMetaCloudMessage } = re
  */
 exports.getCampaigns = async (req, res) => {
   try {
-    const page = parseInt(req.query.page, 10) || 1;
-    const limit = parseInt(req.query.limit, 10) || 20;
+    const page = Math.max(1, parseInt(req.query.page, 10) || 1);
+    const limit = Math.min(100, Math.max(1, parseInt(req.query.limit, 10) || 20));
     const skip = (page - 1) * limit;
 
-    const query = {};
-    if (req.user?.company) {
-      query.tenantCompany = req.user.company;
-    }
+    const query = await applyTenantScope({}, req.user, 'lead');
 
     const [campaigns, total] = await Promise.all([
       WhatsAppCampaign.find(query)
@@ -61,9 +60,13 @@ exports.getCampaigns = async (req, res) => {
  */
 exports.getTemplates = async (req, res) => {
   try {
-    const query = {};
-    if (req.user?.company) {
-      query.$or = [{ isSystem: true }, { tenantCompany: req.user.company }];
+    const companyId = await getTenantCompanyId(req.user);
+    const roleSlug = typeof req.user?.role === 'object' ? req.user.role?.slug : req.user?.role;
+    let query = {};
+    if (roleSlug !== 'super_admin') {
+      query = companyId
+        ? { $or: [{ isSystem: true }, { tenantCompany: companyId }] }
+        : { $or: [{ isSystem: true }, { createdBy: req.user._id }] };
     }
 
     const customTemplates = await WhatsAppTemplate.find(query).sort({ createdAt: -1 });
@@ -103,12 +106,13 @@ exports.createTemplate = async (req, res) => {
       return res.status(400).json({ success: false, message: 'Name and body are required' });
     }
 
+    const companyId = await getTenantCompanyId(req.user);
     const template = await WhatsAppTemplate.create({
       name,
       category: category || 'Sales',
       body,
       variables: variables || [],
-      tenantCompany: req.user?.company,
+      tenantCompany: companyId || null,
       createdBy: req.user?._id
     });
 
@@ -130,6 +134,17 @@ exports.sendSingle = async (req, res) => {
       return res.status(400).json({ success: false, message: 'Phone number and message are required' });
     }
 
+    const companyId = await getTenantCompanyId(req.user);
+    if (leadId) {
+      if (!mongoose.isValidObjectId(leadId)) {
+        return res.status(400).json({ success: false, message: 'Invalid lead id' });
+      }
+      const lead = await Lead.findOne(await applyTenantScope({ _id: leadId, isDeleted: { $ne: true } }, req.user, 'lead')).select('_id');
+      if (!lead) {
+        return res.status(404).json({ success: false, message: 'Lead not found' });
+      }
+    }
+
     const result = await sendMetaCloudMessage(phone, message);
 
     // If related to a lead, log activity
@@ -137,11 +152,12 @@ exports.sendSingle = async (req, res) => {
       try {
         const Activity = require('../models/Activity');
         await Activity.create({
+          company: companyId || null,
           type: 'whatsapp',
           subject: 'WhatsApp Message Sent',
           description: message,
-          relatedTo: { model: 'Lead', item: leadId },
-          tenantCompany: req.user?.company,
+          relatedTo: { entityType: 'Lead', entityId: leadId },
+          createdBy: req.user._id,
           status: 'completed',
           date: new Date()
         });
@@ -180,14 +196,18 @@ exports.sendBroadcast = async (req, res) => {
       return res.status(400).json({ success: false, message: 'Message content is required' });
     }
 
+    const companyId = await getTenantCompanyId(req.user);
     const companyName = process.env.APP_NAME || 'Radhix Technologies';
     const senderName = req.user?.name || 'Sales Team';
 
     const recipientsToProcess = [];
 
-    // 1. Resolve Lead recipients
-    if (leadIds && leadIds.length > 0) {
-      const leads = await Lead.find({ _id: { $in: leadIds } }).select('name phone company');
+    // 1. Resolve Lead recipients (tenant-scoped)
+    const validLeadIds = Array.isArray(leadIds) ? leadIds.filter((id) => mongoose.isValidObjectId(id)) : [];
+    if (validLeadIds.length > 0) {
+      const leads = await Lead.find(
+        await applyTenantScope({ _id: { $in: validLeadIds }, isDeleted: { $ne: true } }, req.user, 'lead')
+      ).select('name phone company');
       leads.forEach(l => {
         if (l.phone) {
           recipientsToProcess.push({
@@ -201,9 +221,12 @@ exports.sendBroadcast = async (req, res) => {
       });
     }
 
-    // 2. Resolve Client recipients
-    if (clientIds && clientIds.length > 0) {
-      const clients = await Client.find({ _id: { $in: clientIds } }).select('name phone company');
+    // 2. Resolve Client recipients (tenant-scoped)
+    const validClientIds = Array.isArray(clientIds) ? clientIds.filter((id) => mongoose.isValidObjectId(id)) : [];
+    if (validClientIds.length > 0) {
+      const clients = await Client.find(
+        await applyTenantScope({ _id: { $in: validClientIds }, isDeleted: { $ne: true } }, req.user, 'default')
+      ).select('name phone company');
       clients.forEach(c => {
         if (c.phone) {
           recipientsToProcess.push({
@@ -217,9 +240,12 @@ exports.sendBroadcast = async (req, res) => {
       });
     }
 
-    // 3. Resolve Contact recipients
-    if (contactIds && contactIds.length > 0) {
-      const contacts = await Contact.find({ _id: { $in: contactIds } }).select('firstName lastName phone company');
+    // 3. Resolve Contact recipients (tenant-scoped)
+    const validContactIds = Array.isArray(contactIds) ? contactIds.filter((id) => mongoose.isValidObjectId(id)) : [];
+    if (validContactIds.length > 0) {
+      const contacts = await Contact.find(
+        await applyTenantScope({ _id: { $in: validContactIds } }, req.user, 'default')
+      ).select('firstName lastName phone company');
       contacts.forEach(c => {
         if (c.phone) {
           recipientsToProcess.push({
@@ -234,9 +260,9 @@ exports.sendBroadcast = async (req, res) => {
     }
 
     // 4. Custom phone numbers
-    if (customRecipients && customRecipients.length > 0) {
+    if (Array.isArray(customRecipients) && customRecipients.length > 0) {
       customRecipients.forEach(r => {
-        if (r.phone) {
+        if (r?.phone) {
           recipientsToProcess.push({
             name: r.name || 'Customer',
             phone: cleanPhone(r.phone),
@@ -261,7 +287,7 @@ exports.sendBroadcast = async (req, res) => {
       targetType,
       status: 'sending',
       totalRecipients: recipientsToProcess.length,
-      tenantCompany: req.user?.company,
+      tenantCompany: companyId || null,
       createdBy: req.user?._id
     });
 

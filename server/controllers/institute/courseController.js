@@ -2,7 +2,19 @@ const Course = require('../../models/Course');
 const Batch = require('../../models/Batch');
 const { applyTenantScope, getTenantCompanyId } = require('../../utils/tenantHelper');
 
-const sendError = (res, error) => res.status(error.statusCode || 500).json({ success: false, message: error.message });
+const sendError = (res, error) => {
+  if (error?.name === 'ValidationError') {
+    const msg = Object.values(error.errors || {}).map((e) => e.message).join(', ') || error.message;
+    return res.status(400).json({ success: false, message: msg });
+  }
+  if (error?.name === 'CastError') {
+    return res.status(400).json({ success: false, message: 'Invalid course ID' });
+  }
+  if (error?.code === 11000) {
+    return res.status(409).json({ success: false, message: 'Duplicate course code already exists' });
+  }
+  return res.status(error.statusCode || 500).json({ success: false, message: error.message });
+};
 
 // GET /api/institute/courses
 exports.getCourses = async (req, res) => {
@@ -46,7 +58,8 @@ exports.getCourses = async (req, res) => {
 // GET /api/institute/courses/:id
 exports.getCourse = async (req, res) => {
   try {
-    const course = await Course.findById(req.params.id);
+    const scope = await applyTenantScope({ _id: req.params.id }, req.user);
+    const course = await Course.findOne(scope);
     if (!course) {
       return res.status(404).json({ success: false, message: 'Course not found' });
     }
@@ -60,7 +73,7 @@ exports.getCourse = async (req, res) => {
 // POST /api/institute/courses
 exports.createCourse = async (req, res) => {
   try {
-    const { name, code, description, duration, baseFee, isActive } = req.body;
+    const { name, code, description, duration, baseFee, isActive } = req.body || {};
 
     if (!name || !name.trim()) {
       return res.status(400).json({ success: false, message: 'Course name is required' });
@@ -71,16 +84,19 @@ exports.createCourse = async (req, res) => {
     if (!duration || !duration.trim()) {
       return res.status(400).json({ success: false, message: 'Course duration is required' });
     }
-    if (baseFee === undefined || baseFee === null || Number(baseFee) < 0) {
+    if (baseFee === undefined || baseFee === null || !Number.isFinite(Number(baseFee)) || Number(baseFee) < 0) {
       return res.status(400).json({ success: false, message: 'Valid base fee (>= 0) is required' });
     }
 
-    const existing = await Course.findOne({ code: code.trim().toUpperCase() });
+    const instCompanyId = await getTenantCompanyId(req.user);
+    const dupScope = instCompanyId
+      ? { company: instCompanyId, code: code.trim().toUpperCase() }
+      : { company: null, code: code.trim().toUpperCase() };
+    const existing = await Course.findOne(dupScope);
     if (existing) {
       return res.status(400).json({ success: false, message: `Course with code "${code.trim().toUpperCase()}" already exists` });
     }
 
-    const instCompanyId = await getTenantCompanyId(req.user);
     const course = await Course.create({
       company: instCompanyId || null,
       name: name.trim(),
@@ -101,9 +117,10 @@ exports.createCourse = async (req, res) => {
 // PUT /api/institute/courses/:id
 exports.updateCourse = async (req, res) => {
   try {
-    const { name, code, description, duration, baseFee, isActive } = req.body;
+    const { name, code, description, duration, baseFee, isActive } = req.body || {};
 
-    const course = await Course.findById(req.params.id);
+    const scope = await applyTenantScope({ _id: req.params.id }, req.user);
+    const course = await Course.findOne(scope);
     if (!course) {
       return res.status(404).json({ success: false, message: 'Course not found' });
     }
@@ -111,6 +128,7 @@ exports.updateCourse = async (req, res) => {
     if (code && code.trim().toUpperCase() !== course.code) {
       const duplicate = await Course.findOne({
         _id: { $ne: course._id },
+        company: course.company || null,
         code: code.trim().toUpperCase(),
       });
       if (duplicate) {
@@ -123,7 +141,7 @@ exports.updateCourse = async (req, res) => {
     if (description !== undefined) course.description = description.trim();
     if (duration) course.duration = duration.trim();
     if (baseFee !== undefined) {
-      if (Number(baseFee) < 0) {
+      if (!Number.isFinite(Number(baseFee)) || Number(baseFee) < 0) {
         return res.status(400).json({ success: false, message: 'Base fee cannot be negative' });
       }
       course.baseFee = Number(baseFee);
@@ -140,7 +158,8 @@ exports.updateCourse = async (req, res) => {
 // DELETE /api/institute/courses/:id
 exports.deleteCourse = async (req, res) => {
   try {
-    const course = await Course.findById(req.params.id);
+    const scope = await applyTenantScope({ _id: req.params.id }, req.user);
+    const course = await Course.findOne(scope);
     if (!course) {
       return res.status(404).json({ success: false, message: 'Course not found' });
     }
@@ -154,7 +173,7 @@ exports.deleteCourse = async (req, res) => {
       });
     }
 
-    await Course.findByIdAndDelete(req.params.id);
+    await Course.findByIdAndDelete(course._id);
     res.json({ success: true, message: 'Course deleted successfully' });
   } catch (error) {
     sendError(res, error);

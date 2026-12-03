@@ -461,19 +461,29 @@ exports._legacyGenerateInvoicePDF = async (invoice, client, createdBy) => {
 exports.generatePayrollPDF = async (payroll, employee) => {
   return new Promise((resolve, reject) => {
     try {
+      const emp = employee || payroll?.employee || {};
+      const ss = payroll?.salaryStructure || {};
+      const basic = Number(ss.basic ?? payroll?.basicSalary ?? 0);
+      const hra = Number(ss.hra ?? 0);
+      const allowances = Number(ss.allowances ?? Math.max(0, (payroll?.grossSalary ?? basic) - basic - hra));
+      const grossSalary = Number(ss.grossSalary ?? payroll?.grossSalary ?? (basic + hra + allowances));
+      const pf = Number(ss.pf ?? 0);
+      const esi = Number(ss.esi ?? 0);
+      const tds = Number(ss.tds ?? 0);
+      const otherDeductions = Number(ss.otherDeductions ?? Math.max(0, (payroll?.deductions ?? 0) - pf - esi - tds));
+      const totalDeductions = Number(ss.totalDeductions ?? payroll?.deductions ?? (pf + esi + tds + otherDeductions));
+      const netSalary = Number(ss.netSalary ?? payroll?.netSalary ?? (grossSalary - totalDeductions));
+      const overtimeHours = Number(payroll?.overtime?.hours ?? 0);
+      const overtimeAmount = Number(payroll?.overtime?.amount ?? 0);
+      const bonuses = Number(payroll?.bonuses ?? 0);
+
       const doc = new PDFDocument({ margin: 50, size: 'A4' });
-      console.log(`[PDF Generator] Raw Employee ID: ${employee.employeeId} (Type: ${typeof employee.employeeId})`);
-      const safeEmployeeId = String(employee.employeeId).replace(/[^a-zA-Z0-9]/g, '_');
-      console.log(`[PDF Generator] Safe Employee ID: ${safeEmployeeId}`);
+      const rawEmpId = emp.employeeId || emp._id || 'employee';
+      const safeEmployeeId = String(rawEmpId).replace(/[^a-zA-Z0-9]/g, '_');
       const fileName = `payslip_${safeEmployeeId}_${payroll.year}_${String(payroll.month).padStart(2, '0')}.pdf`;
       const uploadsDir = path.join(__dirname, '../../uploads/payslips');
 
-      console.log(`[PDF Generator] Final Filename: ${fileName}`);
-      console.log(`[PDF Generator] __dirname: ${__dirname}`);
-      console.log(`[PDF Generator] Uploads directory: ${uploadsDir}`);
-
       if (!fs.existsSync(uploadsDir)) {
-        console.log(`[PDF Generator] Creating directory: ${uploadsDir}`);
         fs.mkdirSync(uploadsDir, { recursive: true });
       }
 
@@ -493,13 +503,13 @@ exports.generatePayrollPDF = async (payroll, employee) => {
       doc
         .fontSize(12)
         .font('Helvetica')
-        .text(`Employee ID: ${employee.employeeId}`, 50, 120)
-        .text(`Name: ${employee.user?.name || 'N/A'}`, 50, 140)
-        .text(`Department: ${employee.department || 'N/A'}`, 50, 160)
-        .text(`Designation: ${employee.designation || 'N/A'}`, 50, 180)
-        .text(`Month: ${new Date(payroll.year, payroll.month - 1).toLocaleDateString('en-US', { month: 'long', year: 'numeric' })}`, 350, 120)
-        .text(`Working Days: ${payroll.workingDays}`, 350, 140)
-        .text(`Present Days: ${payroll.presentDays}`, 350, 160)
+        .text(`Employee ID: ${emp.employeeId || 'N/A'}`, 50, 120)
+        .text(`Name: ${emp.user?.name || 'N/A'}`, 50, 140)
+        .text(`Department: ${emp.department || 'N/A'}`, 50, 160)
+        .text(`Designation: ${emp.designation || 'N/A'}`, 50, 180)
+        .text(`Month: ${new Date(payroll.year, (payroll.month || 1) - 1).toLocaleDateString('en-US', { month: 'long', year: 'numeric' })}`, 350, 120)
+        .text(`Working Days: ${payroll.workingDays ?? '-'}`, 350, 140)
+        .text(`Present Days: ${payroll.presentDays ?? '-'}`, 350, 160)
         .moveDown(2);
 
       let yPos = 250;
@@ -519,37 +529,37 @@ exports.generatePayrollPDF = async (payroll, employee) => {
       doc
         .font('Helvetica')
         .text('Basic Salary', 50, yPos)
-        .text(`$${payroll.salaryStructure.basic.toFixed(2)}`, 400, yPos);
+        .text(`$${basic.toFixed(2)}`, 400, yPos);
 
       yPos += 20;
       doc
         .text('HRA', 50, yPos)
-        .text(`$${payroll.salaryStructure.hra.toFixed(2)}`, 400, yPos);
+        .text(`$${hra.toFixed(2)}`, 400, yPos);
 
       yPos += 20;
       doc
         .text('Allowances', 50, yPos)
-        .text(`$${payroll.salaryStructure.allowances.toFixed(2)}`, 400, yPos);
+        .text(`$${allowances.toFixed(2)}`, 400, yPos);
 
-      if (payroll.overtime.amount > 0) {
+      if (overtimeAmount > 0) {
         yPos += 20;
         doc
-          .text(`Overtime (${payroll.overtime.hours} hrs)`, 50, yPos)
-          .text(`$${payroll.overtime.amount.toFixed(2)}`, 400, yPos);
+          .text(`Overtime (${overtimeHours} hrs)`, 50, yPos)
+          .text(`$${overtimeAmount.toFixed(2)}`, 400, yPos);
       }
 
-      if (payroll.bonuses > 0) {
+      if (bonuses > 0) {
         yPos += 20;
         doc
           .text('Bonuses', 50, yPos)
-          .text(`$${payroll.bonuses.toFixed(2)}`, 400, yPos);
+          .text(`$${bonuses.toFixed(2)}`, 400, yPos);
       }
 
       yPos += 25;
       doc
         .font('Helvetica-Bold')
         .text('Gross Salary', 50, yPos)
-        .text(`$${payroll.salaryStructure.grossSalary.toFixed(2)}`, 400, yPos);
+        .text(`$${grossSalary.toFixed(2)}`, 400, yPos);
 
       yPos += 30;
       doc
@@ -567,30 +577,30 @@ exports.generatePayrollPDF = async (payroll, employee) => {
       doc
         .font('Helvetica')
         .text('PF', 50, yPos)
-        .text(`$${payroll.salaryStructure.pf.toFixed(2)}`, 400, yPos);
+        .text(`$${pf.toFixed(2)}`, 400, yPos);
 
       yPos += 20;
       doc
         .text('ESI', 50, yPos)
-        .text(`$${payroll.salaryStructure.esi.toFixed(2)}`, 400, yPos);
+        .text(`$${esi.toFixed(2)}`, 400, yPos);
 
       yPos += 20;
       doc
         .text('TDS', 50, yPos)
-        .text(`$${payroll.salaryStructure.tds.toFixed(2)}`, 400, yPos);
+        .text(`$${tds.toFixed(2)}`, 400, yPos);
 
-      if (payroll.salaryStructure.otherDeductions > 0) {
+      if (otherDeductions > 0) {
         yPos += 20;
         doc
           .text('Other Deductions', 50, yPos)
-          .text(`$${payroll.salaryStructure.otherDeductions.toFixed(2)}`, 400, yPos);
+          .text(`$${otherDeductions.toFixed(2)}`, 400, yPos);
       }
 
       yPos += 25;
       doc
         .font('Helvetica-Bold')
         .text('Total Deductions', 50, yPos)
-        .text(`$${payroll.salaryStructure.totalDeductions.toFixed(2)}`, 400, yPos);
+        .text(`$${totalDeductions.toFixed(2)}`, 400, yPos);
 
       yPos += 30;
       doc
@@ -603,7 +613,7 @@ exports.generatePayrollPDF = async (payroll, employee) => {
         .fontSize(14)
         .font('Helvetica-Bold')
         .text('Net Salary', 50, yPos)
-        .text(`$${payroll.salaryStructure.netSalary.toFixed(2)}`, 400, yPos);
+        .text(`$${netSalary.toFixed(2)}`, 400, yPos);
 
       // Footer
       doc

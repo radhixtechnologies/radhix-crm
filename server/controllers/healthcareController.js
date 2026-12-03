@@ -30,8 +30,11 @@ const populatePatient = (query) => query
 const populateAppointment = (query) => query
   .populate('patient', 'name patientCode phone status')
   .populate({ path: 'provider', select: 'employeeId designation user', populate: { path: 'user', select: 'name email' } });
-const verifyProvider = async (provider) => {
-  if (provider && !await Employee.exists({ _id: provider, deletedAt: null, status: 'active' })) {
+const verifyProvider = async (provider, user) => {
+  if (!provider) return;
+  validId(provider, 'provider ID');
+  const empScope = await applyTenantScope({ _id: provider, deletedAt: null, status: 'active' }, user, 'employee');
+  if (!await Employee.exists(empScope)) {
     throw fail('Selected provider is inactive or does not exist.');
   }
 };
@@ -84,12 +87,12 @@ exports.getPatients = async (req, res) => {
 
 exports.createPatient = async (req, res) => {
   try {
-    const { name, patientCode, phone, email, dateOfBirth, gender, emergencyContactName, emergencyContactPhone, assignedProvider, administrativeNotes } = req.body;
+    const { name, patientCode, phone, email, dateOfBirth, gender, emergencyContactName, emergencyContactPhone, assignedProvider, administrativeNotes } = req.body || {};
     if (typeof name !== 'string' || !name.trim()) throw fail('Patient name is required.');
     if (typeof phone !== 'string' || !phone.trim()) throw fail('Patient phone number is required.');
     const birthDate = parseDate(dateOfBirth, 'Date of birth');
     if (birthDate && birthDate > new Date()) throw fail('Date of birth cannot be in the future.');
-    await verifyProvider(assignedProvider);
+    await verifyProvider(assignedProvider, req.user);
     const hcCompanyId = await getTenantCompanyId(req.user);
     const patient = await Patient.create({
       company: hcCompanyId || null,
@@ -106,20 +109,22 @@ exports.createPatient = async (req, res) => {
 exports.updatePatient = async (req, res) => {
   try {
     validId(req.params.id, 'patient ID');
+    const body = req.body || {};
     const allowed = ['name', 'patientCode', 'phone', 'email', 'dateOfBirth', 'gender', 'emergencyContactName', 'emergencyContactPhone', 'assignedProvider', 'administrativeNotes', 'status'];
-    const updates = Object.fromEntries(allowed.filter((key) => Object.hasOwn(req.body, key)).map((key) => [key, req.body[key]]));
+    const updates = Object.fromEntries(allowed.filter((key) => Object.hasOwn(body, key)).map((key) => [key, body[key]]));
     if (updates.name !== undefined && (typeof updates.name !== 'string' || !updates.name.trim())) throw fail('Patient name is required.');
     if (updates.phone !== undefined && (typeof updates.phone !== 'string' || !updates.phone.trim())) throw fail('Patient phone number is required.');
     if (updates.dateOfBirth !== undefined) {
       updates.dateOfBirth = parseDate(updates.dateOfBirth, 'Date of birth');
       if (updates.dateOfBirth && updates.dateOfBirth > new Date()) throw fail('Date of birth cannot be in the future.');
     }
-    if (updates.assignedProvider) await verifyProvider(updates.assignedProvider);
+    if (updates.assignedProvider) await verifyProvider(updates.assignedProvider, req.user);
     if (updates.name) updates.name = updates.name.trim();
     if (updates.phone) updates.phone = updates.phone.trim();
     if (updates.patientCode === '') delete updates.patientCode;
     if (updates.assignedProvider === '') updates.assignedProvider = null;
-    const patient = await populatePatient(Patient.findByIdAndUpdate(req.params.id, updates, { new: true, runValidators: true }));
+    const scope = await applyTenantScope({ _id: req.params.id }, req.user);
+    const patient = await populatePatient(Patient.findOneAndUpdate(scope, updates, { new: true, runValidators: true }));
     if (!patient) throw fail('Patient not found.', 404);
     res.json({ success: true, data: patient });
   } catch (error) {
@@ -130,9 +135,11 @@ exports.updatePatient = async (req, res) => {
 exports.deletePatient = async (req, res) => {
   try {
     validId(req.params.id, 'patient ID');
-    if (await Appointment.exists({ patient: req.params.id })) throw fail('This patient has appointment history. Mark the record inactive instead.', 409);
-    const patient = await Patient.findByIdAndDelete(req.params.id);
-    if (!patient) throw fail('Patient not found.', 404);
+    const scope = await applyTenantScope({ _id: req.params.id }, req.user);
+    const existing = await Patient.findOne(scope).select('_id');
+    if (!existing) throw fail('Patient not found.', 404);
+    if (await Appointment.exists({ patient: existing._id })) throw fail('This patient has appointment history. Mark the record inactive instead.', 409);
+    await Patient.findOneAndDelete(scope);
     res.json({ success: true, message: 'Patient record deleted.' });
   } catch (error) {
     sendError(res, error);
@@ -141,7 +148,7 @@ exports.deletePatient = async (req, res) => {
 
 exports.getAppointments = async (req, res) => {
   try {
-    const query = {};
+    let query = {};
     if (req.query.status && ['scheduled', 'confirmed', 'checked_in', 'completed', 'cancelled', 'no_show'].includes(req.query.status)) {
       query.status = req.query.status;
     }
@@ -165,12 +172,14 @@ exports.getAppointments = async (req, res) => {
 
 exports.createAppointment = async (req, res) => {
   try {
-    const { patient, provider, scheduledAt, durationMinutes, appointmentType, reason, administrativeNotes, status } = req.body;
+    const { patient, provider, scheduledAt, durationMinutes, appointmentType, reason, administrativeNotes, status } = req.body || {};
     validId(patient, 'patient ID');
-    if (!await Patient.exists({ _id: patient, status: 'active' })) throw fail('Selected patient is inactive or does not exist.');
-    await verifyProvider(provider);
+    const patScope = await applyTenantScope({ _id: patient, status: 'active' }, req.user);
+    const patDoc = await Patient.findOne(patScope).select('_id company').lean();
+    if (!patDoc) throw fail('Selected patient is inactive or does not exist.');
+    await verifyProvider(provider, req.user);
     const date = parseDate(scheduledAt, 'Appointment date and time', true);
-    const apptCompanyId = await getTenantCompanyId(req.user);
+    const apptCompanyId = patDoc.company || (await getTenantCompanyId(req.user));
     const appointment = await Appointment.create({
       company: apptCompanyId || null,
       patient, provider: provider || null, scheduledAt: date, durationMinutes: Number(durationMinutes) || 30,
@@ -185,16 +194,19 @@ exports.createAppointment = async (req, res) => {
 exports.updateAppointment = async (req, res) => {
   try {
     validId(req.params.id, 'appointment ID');
+    const body = req.body || {};
     const allowed = ['patient', 'provider', 'scheduledAt', 'durationMinutes', 'appointmentType', 'reason', 'administrativeNotes', 'status'];
-    const updates = Object.fromEntries(allowed.filter((key) => Object.hasOwn(req.body, key)).map((key) => [key, req.body[key]]));
+    const updates = Object.fromEntries(allowed.filter((key) => Object.hasOwn(body, key)).map((key) => [key, body[key]]));
     if (updates.patient) {
       validId(updates.patient, 'patient ID');
-      if (!await Patient.exists({ _id: updates.patient, status: 'active' })) throw fail('Selected patient is inactive or does not exist.');
+      const patScope = await applyTenantScope({ _id: updates.patient, status: 'active' }, req.user);
+      if (!await Patient.exists(patScope)) throw fail('Selected patient is inactive or does not exist.');
     }
-    if (updates.provider) await verifyProvider(updates.provider);
+    if (updates.provider) await verifyProvider(updates.provider, req.user);
     if (updates.provider === '') updates.provider = null;
     if (updates.scheduledAt !== undefined) updates.scheduledAt = parseDate(updates.scheduledAt, 'Appointment date and time', true);
-    const appointment = await populateAppointment(Appointment.findByIdAndUpdate(req.params.id, updates, { new: true, runValidators: true }));
+    const scope = await applyTenantScope({ _id: req.params.id }, req.user);
+    const appointment = await populateAppointment(Appointment.findOneAndUpdate(scope, updates, { new: true, runValidators: true }));
     if (!appointment) throw fail('Appointment not found.', 404);
     res.json({ success: true, data: appointment });
   } catch (error) {
@@ -205,7 +217,8 @@ exports.updateAppointment = async (req, res) => {
 exports.deleteAppointment = async (req, res) => {
   try {
     validId(req.params.id, 'appointment ID');
-    const appointment = await Appointment.findByIdAndDelete(req.params.id);
+    const scope = await applyTenantScope({ _id: req.params.id }, req.user);
+    const appointment = await Appointment.findOneAndDelete(scope);
     if (!appointment) throw fail('Appointment not found.', 404);
     res.json({ success: true, message: 'Appointment deleted.' });
   } catch (error) {

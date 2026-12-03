@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { useParams } from 'react-router-dom';
+import { useParams, useSearchParams } from 'react-router-dom';
 import { FiCalendar, FiCheckCircle, FiClock, FiShield } from 'react-icons/fi';
 import { growthService } from '../../services/growthService';
 import './PublicBookingPortal.css';
@@ -8,6 +8,9 @@ const getTodayIso = () => new Date().toISOString().slice(0, 10);
 
 const PublicBookingPortal = () => {
   const { vertical } = useParams();
+  const [searchParams] = useSearchParams();
+  const companyIdParam = searchParams.get('companyId') || '';
+  const slugParam = searchParams.get('slug') || '';
   const [loading, setLoading] = useState(true);
   const [company, setCompany] = useState(null);
   const [verticals, setVerticals] = useState([]);
@@ -28,7 +31,10 @@ const PublicBookingPortal = () => {
   const loadConfig = useCallback(async (targetVertical) => {
     try {
       setLoading(true);
-      const res = await growthService.getPublicBookingConfig(targetVertical);
+      const queryParams = {};
+      if (companyIdParam) queryParams.companyId = companyIdParam;
+      if (slugParam) queryParams.slug = slugParam;
+      const res = await growthService.getPublicBookingConfig(targetVertical, queryParams);
       if (res.data?.success) {
         const d = res.data.data;
         setCompany(d.company);
@@ -49,7 +55,7 @@ const PublicBookingPortal = () => {
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [companyIdParam, slugParam]);
 
   useEffect(() => {
     loadConfig(vertical || 'real-estate');
@@ -82,6 +88,8 @@ const PublicBookingPortal = () => {
         customerPhone: customerPhone.trim(),
         customerEmail: customerEmail.trim(),
         notes: notes.trim(),
+        ...(companyIdParam ? { companyId: companyIdParam } : {}),
+        ...(slugParam ? { slug: slugParam } : {}),
       });
       if (res.data?.success) {
         setConfirmedBooking(res.data.data);

@@ -52,9 +52,20 @@ const clientSchema = new mongoose.Schema({
     type: Number,
     default: 0,
   },
+  company: {
+    type: mongoose.Schema.Types.ObjectId,
+    ref: 'Company',
+    index: true,
+  },
   assignedTo: {
     type: mongoose.Schema.Types.ObjectId,
     ref: 'Employee',
+    index: true,
+  },
+  createdBy: {
+    type: mongoose.Schema.Types.ObjectId,
+    ref: 'User',
+    index: true,
   },
   contacts: [
     {

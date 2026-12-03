@@ -1,9 +1,14 @@
 const mongoose = require('mongoose');
 
 const invoiceSchema = new mongoose.Schema({
+  company: {
+    type: mongoose.Schema.Types.ObjectId,
+    ref: 'Company',
+    default: null,
+    index: true,
+  },
   invoiceNumber: {
     type: String,
-    unique: true,
     required: true,
   },
   client: {
@@ -197,6 +202,7 @@ const invoiceSchema = new mongoose.Schema({
   },
 });
 
+invoiceSchema.index({ company: 1, invoiceNumber: 1 }, { unique: true });
 invoiceSchema.index({ status: 1 });
 invoiceSchema.index({ dueDate: 1 });
 invoiceSchema.index({ paidDate: 1 });

@@ -7,6 +7,7 @@ const fs = require('fs');
 const connectDB = require('./config/db');
 const { startReminderCron } = require('./utils/reminderCron');
 const { validateJwtSecret } = require('./utils/jwtSecret');
+const migrateExpenseTypes = require('./utils/expenseTypeMigration');
 
 // Load environment variables
 dotenv.config({ path: path.join(__dirname, '.env') });
@@ -108,29 +109,17 @@ app.use('/uploads', (req, res, next) => {
   fallthrough: true, // Allow fallthrough to next middleware if file not found
 }));
 
-// Helper function to serve PDF files
+// Helper function to serve PDF files safely without leaking filesystem details
 const serveInvoicePDF = (req, res) => {
-  const filename = req.params.filename;
+  const filename = path.basename(req.params.filename || '');
+  if (!filename || filename.includes('..')) {
+    return res.status(400).json({ success: false, message: 'Invalid filename' });
+  }
   const filePath = path.join(uploadsPath, 'invoices', filename);
-
-  console.log(`[PDF Route] Direct PDF request: ${filename}`);
-  console.log(`[PDF Route] Uploads path: ${uploadsPath}`);
-  console.log(`[PDF Route] File path: ${filePath}`);
-  console.log(`[PDF Route] File exists: ${fs.existsSync(filePath)}`);
-
-  // Try alternative path (root-level uploads) if main path doesn't exist
   const altPath = path.join(__dirname, '..', 'uploads', 'invoices', filename);
-  console.log(`[PDF Route] Alternative path: ${altPath}`);
-  console.log(`[PDF Route] Alternative path exists: ${fs.existsSync(altPath)}`);
-
-  // Use the path that exists
-  const finalPath = fs.existsSync(filePath) ? filePath : (fs.existsSync(altPath) ? altPath : filePath);
-  console.log(`[PDF Route] Using path: ${finalPath}`);
+  const finalPath = fs.existsSync(filePath) ? filePath : altPath;
 
   if (fs.existsSync(finalPath)) {
-    const stats = fs.statSync(finalPath);
-    console.log(`[PDF Route] Serving PDF: ${filename} (${stats.size} bytes)`);
-
     res.setHeader('Content-Type', 'application/pdf');
     res.setHeader('Content-Disposition', `inline; filename="${filename}"`);
     res.setHeader('Cache-Control', 'public, max-age=3600');
@@ -142,45 +131,15 @@ const serveInvoicePDF = (req, res) => {
           res.status(500).json({
             success: false,
             message: 'Error serving PDF file',
-            error: err.message,
           });
         }
-      } else {
-        console.log(`[PDF Route] PDF sent successfully: ${filename}`);
       }
     });
   } else {
-    console.error(`[PDF Route] File not found at: ${filePath}`);
-    console.error(`[PDF Route] Alternative path also not found: ${altPath}`);
-
-    // List files in both possible directories for debugging
-    const dirsToCheck = [
-      path.join(uploadsPath, 'invoices'),
-      path.join(__dirname, '..', 'uploads', 'invoices'),
-    ];
-
-    const availableFiles = [];
-    dirsToCheck.forEach(dir => {
-      if (fs.existsSync(dir)) {
-        try {
-          const files = fs.readdirSync(dir);
-          console.log(`[PDF Route] Available files in ${dir}:`, files);
-          availableFiles.push(...files);
-        } catch (dirErr) {
-          console.error(`[PDF Route] Error reading directory ${dir}:`, dirErr);
-        }
-      } else {
-        console.log(`[PDF Route] Directory does not exist: ${dir}`);
-      }
-    });
-
     res.status(404).json({
       success: false,
       message: 'PDF file not found',
       filename,
-      checkedPaths: [filePath, altPath],
-      uploadsPath,
-      availableFiles: [...new Set(availableFiles)].slice(0, 10),
     });
   }
 };
@@ -192,42 +151,20 @@ app.get('/uploads/invoices/:filename', serveInvoicePDF);
 // Also handle /api/uploads/invoices/:filename for API-prefixed requests
 app.get('/api/uploads/invoices/:filename', serveInvoicePDF);
 
-// Test route to verify static file serving
-app.get('/api/test-pdf/:filename', (req, res) => {
-  const filename = req.params.filename;
-  const filePath = path.join(uploadsPath, 'invoices', filename);
-  console.log(`[Server] Test PDF request: ${filename}`);
-  console.log(`[Server] File path: ${filePath}`);
-  console.log(`[Server] File exists: ${fs.existsSync(filePath)}`);
-
-  if (fs.existsSync(filePath)) {
-    const stats = fs.statSync(filePath);
-    console.log(`[Server] File size: ${stats.size} bytes`);
-    res.json({
-      success: true,
-      filename,
-      path: filePath,
-      size: stats.size,
-      url: `/uploads/invoices/${filename}`,
-      accessibleUrl: `http://localhost:5000/uploads/invoices/${filename}`,
-    });
-  } else {
-    res.status(404).json({
-      success: false,
-      message: 'File not found',
-      filename,
-      path: filePath,
-    });
-  }
-});
-
 // Body parsing middleware - must come before routes
 app.use(
   '/api/webhooks/meta',
   express.raw({ type: 'application/json', limit: '1mb' }),
   require('./routes/metaLeadWebhook')
 );
-app.use(express.json({ limit: '10mb' }));
+app.use(express.json({
+  limit: '10mb',
+  verify: (req, res, buf) => {
+    if (req.originalUrl && req.originalUrl.startsWith('/api/webhooks/')) {
+      req.rawBody = buf;
+    }
+  },
+}));
 app.use(express.urlencoded({ extended: true, limit: '10mb' }));
 
 // Lightweight Gzip compression middleware using Node built-in zlib for fast API responses
@@ -295,7 +232,6 @@ app.post(
   employeeController.createEmployee
 );
 mountRoute('/api/employees', './routes/employees');
-app.get('/api/employees/:id', employeeProfileAuth, employeeProfileController.getEmployeeProfile);
 mountRoute('/api/attendance', './routes/attendance');
 mountRoute('/api/finance', './routes/finance');
 mountRoute('/api/payroll', './routes/payroll');
@@ -340,6 +276,7 @@ mountRoute('/api/branches', './routes/branches');
 mountRoute('/api/webhooks/ai-call', './routes/aiWebhook');
 mountRoute('/api/webhooks/leads', './routes/externalLeadWebhook');
 mountRoute('/api/webhooks/whatsapp', './routes/whatsappWebhook');
+mountRoute('/api/webhooks/razorpay', './routes/razorpayWebhook');
 mountRoute('/api/public/quotations', './routes/publicQuotation');
 mountRoute('/api/industry-automation', './routes/industryAutomation');
 
@@ -380,6 +317,8 @@ const startServer = async () => {
       // Exit on DB failure - database is required for the application
       process.exit(1);
     }
+    await require('./controllers/subscriptionController').ensureDefaultPlans();
+    await migrateExpenseTypes();
 
     // Get port and host from environment or use defaults
     const PORT = process.env.PORT || 5000;
@@ -440,6 +379,13 @@ const startServer = async () => {
           });
         });
         console.log('✅ Industry retention & renewal reminders scheduled (10:00 & 16:00)');
+        const runRecurringExpenses = require('./jobs/recurringExpenses');
+        cron.schedule('0 2 * * *', () => {
+          runRecurringExpenses().catch((error) => {
+            console.error('[Recurring Expense Cron] Scheduled run failed:', error);
+          });
+        }, { timezone: 'Asia/Kolkata' });
+        console.log('✅ Recurring expense generation scheduled (daily at 02:00 Asia/Kolkata)');
         cron.schedule('*/5 * * * *', () => {
           sendSiteVisitReminders().catch((error) => {
             console.error('[Real Estate reminders] Scheduled check failed:', error);
