@@ -469,22 +469,25 @@ exports.getExitInterview = async (req, res) => {
 // @access  Private (HR/Admin)
 exports.getAllExitInterviews = async (req, res) => {
     try {
-        const { fromDate, toDate, department } = req.query;
+        const { fromDate, toDate } = req.query;
+        const { applyTenantScope } = require('../../utils/tenantHelper');
 
-        const query = {};
+        const baseQuery = {};
         if (fromDate || toDate) {
-            query.interviewDate = {};
-            if (fromDate) query.interviewDate.$gte = new Date(fromDate);
-            if (toDate) query.interviewDate.$lte = new Date(toDate);
+            baseQuery.interviewDate = {};
+            if (fromDate) baseQuery.interviewDate.$gte = new Date(fromDate);
+            if (toDate) baseQuery.interviewDate.$lte = new Date(toDate);
         }
+
+        const query = await applyTenantScope(baseQuery, req.user, 'attendance');
 
         const interviews = await ExitInterview.find(query)
             .populate({
                 path: 'employee',
-                select: 'firstName lastName employeeId department',
-                populate: { path: 'department', select: 'name' }
+                select: 'employeeId department designation user',
+                populate: { path: 'user', select: 'name email' }
             })
-            .populate('interviewedBy', 'firstName lastName')
+            .populate('interviewedBy', 'name email')
             .sort({ interviewDate: -1 });
 
         res.json({

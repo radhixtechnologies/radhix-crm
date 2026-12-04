@@ -76,9 +76,19 @@ async function canAccessEmployeeResource(employee, currentUser) {
       return true; // Allow updating own profile
     }
 
-    // Otherwise, check if they're trying to access a Super Admin employee
+    // Otherwise, enforce same-tenant boundary and disallow accessing Super Admin employees
+    const { getTenantCompanyId } = require('./tenantHelper');
+    const callerCompanyId = await getTenantCompanyId(currentUser);
+    const targetCompanyId = employeeObj.company?._id || employeeObj.company || employeeObj.user?.company?._id || employeeObj.user?.company;
+    if (callerCompanyId && targetCompanyId && String(callerCompanyId) !== String(targetCompanyId)) {
+      return false;
+    }
+    if (!callerCompanyId && targetCompanyId) {
+      return false;
+    }
+
     const isSuperAdmin = await isSuperAdminEmployee(employeeObj);
-    return !isSuperAdmin; // Admin can access if NOT Super Admin
+    return !isSuperAdmin; // Admin can access if NOT Super Admin and same tenant
   }
 
   return false;

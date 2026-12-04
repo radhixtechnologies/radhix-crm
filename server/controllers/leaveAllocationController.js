@@ -1,9 +1,11 @@
+const mongoose = require('mongoose');
 const Employee = require('../models/Employee');
 const LeaveBalance = require('../models/LeaveBalance');
 const leaveBalanceRepository = require('../repositories/leaveBalanceRepository');
 const { asyncHandler } = require('../utils/asyncHandler');
 const AppError = require('../utils/AppError');
 const logActivity = require('../utils/activityLogger');
+const { applyTenantScope } = require('../utils/tenantHelper');
 
 /**
  * @desc    Allocate leave to a specific employee
@@ -12,10 +14,13 @@ const logActivity = require('../utils/activityLogger');
  */
 exports.allocateLeaveToEmployee = asyncHandler(async (req, res) => {
   const employeeId = req.params.id;
+  if (!mongoose.isValidObjectId(employeeId)) {
+    throw new AppError('Invalid employee ID format', 400);
+  }
   const { casual, sick, annual, maternity, paternity, unpaid, year, carryForward } = req.body;
 
-  // Validate employee exists
-  const employee = await Employee.findById(employeeId);
+  // Validate employee exists within tenant
+  const employee = await Employee.findOne(await applyTenantScope({ _id: employeeId, deletedAt: null }, req.user, 'employee'));
   if (!employee) {
     throw new AppError('Employee not found', 404);
   }
@@ -153,8 +158,8 @@ exports.allocateLeaveToDepartment = asyncHandler(async (req, res) => {
   const department = req.params.dept;
   const { casual, sick, annual, maternity, paternity, unpaid, year, carryForward } = req.body;
 
-  // Find all employees in the department
-  const employees = await Employee.find({ department, status: 'active' });
+  // Find all active employees in the department within tenant
+  const employees = await Employee.find(await applyTenantScope({ department, status: 'active', deletedAt: null }, req.user, 'employee'));
   
   if (employees.length === 0) {
     throw new AppError(`No active employees found in department: ${department}`, 404);
@@ -302,8 +307,8 @@ exports.resetYearlyLeaves = asyncHandler(async (req, res) => {
     unpaid: defaultAllocation?.unpaid || 0,
   };
 
-  // Get all active employees
-  const employees = await Employee.find({ status: 'active' });
+  // Get all active employees within tenant
+  const employees = await Employee.find(await applyTenantScope({ status: 'active', deletedAt: null }, req.user, 'employee'));
   let resetCount = 0;
   let errorCount = 0;
 

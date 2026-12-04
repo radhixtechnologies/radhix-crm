@@ -1,3 +1,4 @@
+const mongoose = require('mongoose');
 const Company = require('../models/Company');
 const Lead = require('../models/Lead');
 const Employee = require('../models/Employee');
@@ -27,7 +28,7 @@ const findExistingDuplicateLead = async ({ tenantCompany = null, phone = '', ema
     $or: orConditions,
   };
   if (tenantCompany) {
-    query.$and = [{ $or: [{ tenantCompany }, { tenantCompany: null }] }];
+    query.tenantCompany = tenantCompany;
   }
   if (excludeId) {
     query._id = { $ne: excludeId };
@@ -37,12 +38,12 @@ const findExistingDuplicateLead = async ({ tenantCompany = null, phone = '', ema
 };
 
 const pickRoundRobinSalesEmployee = async ({ companyId = null }) => {
-  const companyFilter = companyId ? { $or: [{ tenantCompany: companyId }, { tenantCompany: null }] } : {};
+  if (!companyId || !mongoose.isValidObjectId(companyId)) return null;
   const salesPool = await Employee.find({
+    company: companyId,
     status: 'active',
     deletedAt: null,
     department: { $regex: /sales/i },
-    ...companyFilter,
   })
     .sort({ employeeId: 1, createdAt: 1 })
     .select('_id user employeeId department')

@@ -7,17 +7,27 @@ const InstituteFee = require('../../models/InstituteFee');
 const StudentAttendance = require('../../models/StudentAttendance');
 const { applyTenantScope, getTenantCompanyId } = require('../../utils/tenantHelper');
 
-const sendError = (res, error) => res.status(error.statusCode || 500).json({ success: false, message: error.message });
+const sendError = (res, error) => {
+  if (error?.name === 'ValidationError') {
+    const msg = Object.values(error.errors || {}).map((e) => e.message).join(', ') || error.message;
+    return res.status(400).json({ success: false, message: msg });
+  }
+  if (error?.name === 'CastError') {
+    return res.status(400).json({ success: false, message: 'Invalid student ID' });
+  }
+  return res.status(error.statusCode || 500).json({ success: false, message: error.message });
+};
 
-const generateStudentId = async () => {
+const generateStudentId = async (companyId = null) => {
   const currentYear = new Date().getFullYear();
-  const count = await Student.countDocuments();
+  const compScope = companyId ? { company: companyId } : {};
+  const count = await Student.countDocuments(compScope);
   let candidateId = `STU-${currentYear}-${String(count + 1).padStart(4, '0')}`;
-  let exists = await Student.findOne({ studentId: candidateId });
+  let exists = await Student.findOne({ ...compScope, studentId: candidateId });
   let counter = 1;
   while (exists) {
     candidateId = `STU-${currentYear}-${String(count + 1 + counter).padStart(4, '0')}`;
-    exists = await Student.findOne({ studentId: candidateId });
+    exists = await Student.findOne({ ...compScope, studentId: candidateId });
     counter++;
   }
   return candidateId;
@@ -83,7 +93,8 @@ exports.getStudents = async (req, res) => {
 // GET /api/institute/students/:id
 exports.getStudent = async (req, res) => {
   try {
-    const student = await Student.findById(req.params.id)
+    const scope = await applyTenantScope({ _id: req.params.id }, req.user);
+    const student = await Student.findOne(scope)
       .populate('enrolledCourse', 'name code description duration baseFee isActive')
       .populate('enrolledBatch', 'name startDate endDate schedule capacity instructor status')
       .populate('inquiry', 'name phone email source courseInterested preferredBatch status createdAt')
@@ -144,26 +155,26 @@ exports.enrollStudent = async (req, res) => {
   let createdStudent = null;
   let createdFee = null;
   let originalLeadState = null;
+  const body = req.body || {};
+  const {
+    inquiryId,
+    name,
+    phone,
+    email,
+    address,
+    guardianName,
+    guardianPhone,
+    educationLevel,
+    courseId,
+    batchId,
+    totalFee: reqTotalFee,
+    discount: reqDiscount,
+    initialPayment,
+    paymentMethod,
+    installments: reqInstallments,
+  } = body;
 
   try {
-    const {
-      inquiryId,
-      name,
-      phone,
-      email,
-      address,
-      guardianName,
-      guardianPhone,
-      educationLevel,
-      courseId,
-      batchId,
-      totalFee: reqTotalFee,
-      discount: reqDiscount,
-      initialPayment,
-      paymentMethod,
-      installments: reqInstallments,
-    } = req.body;
-
     // Validation
     if (!name || !name.trim()) {
       return res.status(400).json({ success: false, message: 'Student name is required' });
@@ -178,12 +189,14 @@ exports.enrollStudent = async (req, res) => {
       return res.status(400).json({ success: false, message: 'Batch selection is required' });
     }
 
-    const course = await Course.findById(courseId);
+    const courseScope = await applyTenantScope({ _id: courseId }, req.user);
+    const course = await Course.findOne(courseScope);
     if (!course) {
       return res.status(404).json({ success: false, message: 'Course not found' });
     }
 
-    const batch = await Batch.findById(batchId);
+    const batchScope = await applyTenantScope({ _id: batchId }, req.user);
+    const batch = await Batch.findOne(batchScope);
     if (!batch) {
       return res.status(404).json({ success: false, message: 'Batch not found' });
     }
@@ -206,7 +219,8 @@ exports.enrollStudent = async (req, res) => {
     // If enrolling from an inquiry, guard against duplicate enrollment
     let lead = null;
     if (inquiryId) {
-      lead = await Lead.findOne({ _id: inquiryId, isDeleted: { $ne: true } });
+      const leadScope = await applyTenantScope({ _id: inquiryId, isDeleted: { $ne: true } }, req.user, 'lead');
+      lead = await Lead.findOne(leadScope);
       if (!lead) {
         return res.status(404).json({ success: false, message: 'Inquiry record not found' });
       }
@@ -226,13 +240,11 @@ exports.enrollStudent = async (req, res) => {
       };
     }
 
-    // Generate unique Student ID
-    const studentId = await generateStudentId();
-
-    // 1. Create Student
-    const stuCompanyId = await getTenantCompanyId(req.user);
+    // 1. Create Student scoped to tenant
+    const stuCompanyId = course.company || (await getTenantCompanyId(req.user)) || null;
+    const studentId = await generateStudentId(stuCompanyId);
     createdStudent = await Student.create({
-      company: stuCompanyId || null,
+      company: stuCompanyId,
       studentId,
       name: name.trim(),
       phone: phone.trim(),
@@ -391,9 +403,10 @@ exports.updateStudent = async (req, res) => {
       educationLevel,
       status,
       enrolledBatch: newBatchId,
-    } = req.body;
+    } = req.body || {};
 
-    const student = await Student.findById(req.params.id);
+    const scope = await applyTenantScope({ _id: req.params.id }, req.user);
+    const student = await Student.findOne(scope);
     if (!student) {
       return res.status(404).json({ success: false, message: 'Student not found' });
     }
@@ -407,11 +420,18 @@ exports.updateStudent = async (req, res) => {
     if (educationLevel !== undefined) student.educationLevel = educationLevel.trim();
     if (status) student.status = status;
 
-    // Batch transfer check
+    // Batch transfer check (must belong to same tenant & same course)
     if (newBatchId && String(newBatchId) !== String(student.enrolledBatch)) {
-      const targetBatch = await Batch.findById(newBatchId);
+      const batchScope = await applyTenantScope({ _id: newBatchId }, req.user);
+      const targetBatch = await Batch.findOne(batchScope);
       if (!targetBatch) {
         return res.status(404).json({ success: false, message: 'Target batch not found' });
+      }
+      if (String(targetBatch.course) !== String(student.enrolledCourse)) {
+        return res.status(400).json({
+          success: false,
+          message: 'Target batch must belong to the student\'s enrolled course',
+        });
       }
       const targetBatchCount = await Student.countDocuments({
         enrolledBatch: targetBatch._id,
@@ -444,7 +464,8 @@ exports.updateStudent = async (req, res) => {
 // DELETE /api/institute/students/:id
 exports.deleteStudent = async (req, res) => {
   try {
-    const student = await Student.findById(req.params.id);
+    const scope = await applyTenantScope({ _id: req.params.id }, req.user);
+    const student = await Student.findOne(scope);
     if (!student) {
       return res.status(404).json({ success: false, message: 'Student not found' });
     }

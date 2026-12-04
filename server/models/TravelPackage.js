@@ -2,7 +2,7 @@ const mongoose = require('mongoose');
 
 const travelPackageSchema = new mongoose.Schema({
   name: { type: String, required: true, trim: true, maxlength: 160 },
-  packageCode: { type: String, trim: true, uppercase: true, unique: true, sparse: true, maxlength: 40 },
+  packageCode: { type: String, trim: true, uppercase: true, maxlength: 40 },
   destination: { type: String, required: true, trim: true, maxlength: 160 },
   category: { type: String, enum: ['domestic', 'international', 'adventure', 'pilgrimage', 'business', 'staycation', 'other'], default: 'domestic' },
   durationDays: { type: Number, required: true, min: 1, max: 365 },
@@ -15,5 +15,6 @@ const travelPackageSchema = new mongoose.Schema({
 }, { timestamps: true });
 
 travelPackageSchema.index({ destination: 1, status: 1 });
+travelPackageSchema.index({ company: 1, packageCode: 1 }, { unique: true, sparse: true });
 
 module.exports = mongoose.model('TravelPackage', travelPackageSchema);

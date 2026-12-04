@@ -1,6 +1,7 @@
 const mongoose = require('mongoose');
 
 const pipelineStageSchema = new mongoose.Schema({
+  company: { type: mongoose.Schema.Types.ObjectId, ref: 'Company', default: null, index: true },
   name: { type: String, required: true, trim: true },
   key: { type: String, required: true, trim: true, lowercase: true },
   description: { type: String, default: '' },
@@ -9,7 +10,7 @@ const pipelineStageSchema = new mongoose.Schema({
   isActive: { type: Boolean, default: true },
 }, { timestamps: true });
 
-pipelineStageSchema.index({ key: 1 }, { unique: true });
+pipelineStageSchema.index({ company: 1, key: 1 }, { unique: true });
 pipelineStageSchema.index({ order: 1 });
 
 module.exports = mongoose.model('PipelineStage', pipelineStageSchema);

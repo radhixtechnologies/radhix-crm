@@ -9,7 +9,7 @@ const retailOrderLineSchema = new mongoose.Schema({
 }, { _id: false });
 
 const retailOrderSchema = new mongoose.Schema({
-  orderNumber: { type: String, trim: true, uppercase: true, unique: true, sparse: true, maxlength: 50 },
+  orderNumber: { type: String, trim: true, uppercase: true, maxlength: 50 },
   customerName: { type: String, required: true, trim: true, maxlength: 180 },
   customerPhone: { type: String, default: '', trim: true, maxlength: 40 },
   customerEmail: { type: String, default: '', trim: true, lowercase: true, maxlength: 180 },
@@ -26,5 +26,6 @@ const retailOrderSchema = new mongoose.Schema({
 }, { timestamps: true });
 
 retailOrderSchema.index({ status: 1, createdAt: -1 });
+retailOrderSchema.index({ company: 1, orderNumber: 1 }, { unique: true, sparse: true });
 
 module.exports = mongoose.model('RetailOrder', retailOrderSchema);

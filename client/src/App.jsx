@@ -199,12 +199,14 @@ const EmployeeDirectory = lazy(() => import('./pages/hrm/EmployeeDirectory'));
 
 // Settings & Admin
 const Settings = lazy(() => import('./pages/settings/Settings'));
+const SuperAdminCashflow = lazy(() => import('./pages/settings/SuperAdminCashflow'));
 const AllGoals = lazy(() => import('./pages/admin/AllGoals'));
 const AllReviews = lazy(() => import('./pages/admin/AllReviews'));
 const AppraisalCycles = lazy(() => import('./pages/admin/AppraisalCycles'));
 const LeaveAllocation = lazy(() => import('./pages/admin/LeaveAllocation'));
 const LeaveBalanceOverview = lazy(() => import('./pages/admin/LeaveBalanceOverview'));
 const LeaveReports = lazy(() => import('./pages/admin/LeaveReports'));
+const PublicOfferView = lazy(() => import('./pages/PublicOfferView'));
 
 // Styles
 import './styles/design-system.css';
@@ -277,6 +279,10 @@ const AppRoutes = () => {
       <Route
         path="/quote/:token"
         element={<PublicQuotationView />}
+      />
+      <Route
+        path="/offer/:token"
+        element={<PublicOfferView />}
       />
       <Route
         path="/book"
@@ -643,6 +649,16 @@ const AppRoutes = () => {
         }
       />
       <Route
+        path="/finance/expenses/:id/edit"
+        element={
+        <ProtectedRoute requiredModule="finance">
+          <Layout>
+            <AddExpense />
+          </Layout>
+        </ProtectedRoute>
+        }
+      />
+      <Route
         path="/finance/expenses/:id"
         element={
           <ProtectedRoute requiredModule="finance">
@@ -854,7 +870,7 @@ const AppRoutes = () => {
       <Route
         path="/institute/admissions"
         element={
-          <ProtectedRoute requiredModule="sales">
+          <ProtectedRoute requiredModule="sales" requiredSuite="institute">
             <Layout>
               <InstituteAdmissions />
             </Layout>
@@ -864,7 +880,7 @@ const AppRoutes = () => {
       <Route
         path="/institute/courses"
         element={
-          <ProtectedRoute requiredModule="sales">
+          <ProtectedRoute requiredModule="sales" requiredSuite="institute">
             <Layout>
               <InstituteCourses />
             </Layout>
@@ -874,7 +890,7 @@ const AppRoutes = () => {
       <Route
         path="/institute/followups"
         element={
-          <ProtectedRoute requiredModule="sales">
+          <ProtectedRoute requiredModule="sales" requiredSuite="institute">
             <Layout>
               <InstituteFollowups />
             </Layout>
@@ -884,7 +900,7 @@ const AppRoutes = () => {
       <Route
         path="/institute/students"
         element={
-          <ProtectedRoute requiredModule="sales">
+          <ProtectedRoute requiredModule="sales" requiredSuite="institute">
             <Layout>
               <InstituteStudents />
             </Layout>
@@ -894,7 +910,7 @@ const AppRoutes = () => {
       <Route
         path="/institute/students/:id"
         element={
-          <ProtectedRoute requiredModule="sales">
+          <ProtectedRoute requiredModule="sales" requiredSuite="institute">
             <Layout>
               <InstituteStudentDetails />
             </Layout>
@@ -904,7 +920,7 @@ const AppRoutes = () => {
       <Route
         path="/institute/fees"
         element={
-          <ProtectedRoute requiredModule="sales">
+          <ProtectedRoute requiredModule="sales" requiredSuite="institute">
             <Layout>
               <InstituteFees />
             </Layout>
@@ -914,7 +930,7 @@ const AppRoutes = () => {
       <Route
         path="/institute/attendance"
         element={
-          <ProtectedRoute requiredModule="sales">
+          <ProtectedRoute requiredModule="sales" requiredSuite="institute">
             <Layout>
               <InstituteAttendance />
             </Layout>
@@ -924,7 +940,7 @@ const AppRoutes = () => {
       <Route
         path="/institute/reports"
         element={
-          <ProtectedRoute requiredModule="sales">
+          <ProtectedRoute requiredModule="sales" requiredSuite="institute">
             <Layout>
               <InstituteReports />
             </Layout>
@@ -934,7 +950,7 @@ const AppRoutes = () => {
       <Route
         path="/real-estate"
         element={
-          <ProtectedRoute requiredModule="sales">
+          <ProtectedRoute requiredModule="sales" requiredSuite="real-estate">
             <Layout>
               <RealEstateDashboard />
             </Layout>
@@ -944,7 +960,7 @@ const AppRoutes = () => {
       <Route
         path="/real-estate/properties/:id"
         element={
-          <ProtectedRoute requiredModule="sales">
+          <ProtectedRoute requiredModule="sales" requiredSuite="real-estate">
             <Layout>
               <RealEstatePropertyDetail />
             </Layout>
@@ -954,7 +970,7 @@ const AppRoutes = () => {
       <Route
         path="/real-estate/:section"
         element={
-          <ProtectedRoute requiredModule="sales">
+          <ProtectedRoute requiredModule="sales" requiredSuite="real-estate">
             <Layout>
               <RealEstateDashboard />
             </Layout>
@@ -964,7 +980,7 @@ const AppRoutes = () => {
       <Route
         path="/construction"
         element={
-          <ProtectedRoute requiredModule="sales">
+          <ProtectedRoute requiredModule="sales" requiredSuite="construction">
             <Layout>
               <ConstructionDashboard />
             </Layout>
@@ -974,7 +990,7 @@ const AppRoutes = () => {
       <Route
         path="/construction/:section"
         element={
-          <ProtectedRoute requiredModule="sales">
+          <ProtectedRoute requiredModule="sales" requiredSuite="construction">
             <Layout>
               <ConstructionDashboard />
             </Layout>
@@ -984,7 +1000,7 @@ const AppRoutes = () => {
       <Route
         path="/healthcare"
         element={
-          <ProtectedRoute requiredModule="sales">
+          <ProtectedRoute requiredModule="sales" requiredSuite="healthcare">
             <Layout>
               <HealthcareDashboard />
             </Layout>
@@ -994,7 +1010,7 @@ const AppRoutes = () => {
       <Route
         path="/healthcare/:section"
         element={
-          <ProtectedRoute requiredModule="sales">
+          <ProtectedRoute requiredModule="sales" requiredSuite="healthcare">
             <Layout>
               <HealthcareDashboard />
             </Layout>
@@ -1004,7 +1020,7 @@ const AppRoutes = () => {
       <Route
         path="/automotive"
         element={
-          <ProtectedRoute requiredModule="sales">
+          <ProtectedRoute requiredModule="sales" requiredSuite="automotive">
             <Layout>
               <AutomotiveDashboard />
             </Layout>
@@ -1014,7 +1030,7 @@ const AppRoutes = () => {
       <Route
         path="/automotive/:section"
         element={
-          <ProtectedRoute requiredModule="sales">
+          <ProtectedRoute requiredModule="sales" requiredSuite="automotive">
             <Layout>
               <AutomotiveDashboard />
             </Layout>
@@ -1024,7 +1040,7 @@ const AppRoutes = () => {
       <Route
         path="/travel"
         element={
-          <ProtectedRoute requiredModule="sales">
+          <ProtectedRoute requiredModule="sales" requiredSuite="travel">
             <Layout>
               <TravelDashboard />
             </Layout>
@@ -1034,7 +1050,7 @@ const AppRoutes = () => {
       <Route
         path="/travel/:section"
         element={
-          <ProtectedRoute requiredModule="sales">
+          <ProtectedRoute requiredModule="sales" requiredSuite="travel">
             <Layout>
               <TravelDashboard />
             </Layout>
@@ -1044,7 +1060,7 @@ const AppRoutes = () => {
       <Route
         path="/manufacturing"
         element={
-          <ProtectedRoute requiredModule="sales">
+          <ProtectedRoute requiredModule="sales" requiredSuite="manufacturing">
             <Layout>
               <ManufacturingDashboard />
             </Layout>
@@ -1054,7 +1070,7 @@ const AppRoutes = () => {
       <Route
         path="/manufacturing/:section"
         element={
-          <ProtectedRoute requiredModule="sales">
+          <ProtectedRoute requiredModule="sales" requiredSuite="manufacturing">
             <Layout>
               <ManufacturingDashboard />
             </Layout>
@@ -1064,7 +1080,7 @@ const AppRoutes = () => {
       <Route
         path="/restaurant"
         element={
-          <ProtectedRoute requiredModule="sales">
+          <ProtectedRoute requiredModule="sales" requiredSuite="restaurant">
             <Layout>
               <RestaurantDashboard />
             </Layout>
@@ -1074,7 +1090,7 @@ const AppRoutes = () => {
       <Route
         path="/restaurant/:section"
         element={
-          <ProtectedRoute requiredModule="sales">
+          <ProtectedRoute requiredModule="sales" requiredSuite="restaurant">
             <Layout>
               <RestaurantDashboard />
             </Layout>
@@ -1084,7 +1100,7 @@ const AppRoutes = () => {
       <Route
         path="/salon"
         element={
-          <ProtectedRoute requiredModule="sales">
+          <ProtectedRoute requiredModule="sales" requiredSuite="salon">
             <Layout>
               <SalonDashboard />
             </Layout>
@@ -1094,7 +1110,7 @@ const AppRoutes = () => {
       <Route
         path="/salon/:section"
         element={
-          <ProtectedRoute requiredModule="sales">
+          <ProtectedRoute requiredModule="sales" requiredSuite="salon">
             <Layout>
               <SalonDashboard />
             </Layout>
@@ -1104,7 +1120,7 @@ const AppRoutes = () => {
       <Route
         path="/retail"
         element={
-          <ProtectedRoute requiredModule="sales">
+          <ProtectedRoute requiredModule="sales" requiredSuite="retail">
             <Layout>
               <RetailDashboard />
             </Layout>
@@ -1114,7 +1130,7 @@ const AppRoutes = () => {
       <Route
         path="/retail/:section"
         element={
-          <ProtectedRoute requiredModule="sales">
+          <ProtectedRoute requiredModule="sales" requiredSuite="retail">
             <Layout>
               <RetailDashboard />
             </Layout>
@@ -1124,7 +1140,7 @@ const AppRoutes = () => {
       <Route
         path="/gym"
         element={
-          <ProtectedRoute requiredModule="sales">
+          <ProtectedRoute requiredModule="sales" requiredSuite="gym">
             <Layout>
               <GymDashboard />
             </Layout>
@@ -1134,7 +1150,7 @@ const AppRoutes = () => {
       <Route
         path="/gym/:section"
         element={
-          <ProtectedRoute requiredModule="sales">
+          <ProtectedRoute requiredModule="sales" requiredSuite="gym">
             <Layout>
               <GymDashboard />
             </Layout>
@@ -1543,7 +1559,7 @@ const AppRoutes = () => {
       <Route
         path="/hrm/recruitment/jobs/new"
         element={
-          <ProtectedRoute requiredModule="hrm" requiredRole="super_admin">
+          <ProtectedRoute requiredModule="hrm" allowedRoles={['super_admin', 'admin', 'hrm_admin']}>
             <Layout>
               <AddJob />
             </Layout>
@@ -1553,7 +1569,7 @@ const AppRoutes = () => {
       <Route
         path="/hrm/recruitment/jobs/:id/edit"
         element={
-          <ProtectedRoute requiredModule="hrm" requiredRole="super_admin">
+          <ProtectedRoute requiredModule="hrm" allowedRoles={['super_admin', 'admin', 'hrm_admin']}>
             <Layout>
               <AddJob />
             </Layout>
@@ -1593,7 +1609,7 @@ const AppRoutes = () => {
       <Route
         path="/hrm/recruitment/applicants/:id/schedule-interview"
         element={
-          <ProtectedRoute requiredModule="hrm" requiredRole="super_admin">
+          <ProtectedRoute requiredModule="hrm" allowedRoles={['super_admin', 'admin', 'hrm_admin']}>
             <Layout>
               <InterviewScheduling />
             </Layout>
@@ -1705,7 +1721,7 @@ const AppRoutes = () => {
       <Route
         path="/hrm/performance/reviews/:id/manager"
         element={
-          <ProtectedRoute requiredModule="hrm" requiredRole="super_admin">
+          <ProtectedRoute requiredModule="hrm" allowedRoles={['super_admin', 'admin', 'hrm_admin', 'hrm_manager']}>
             <Layout>
               <ManagerReview />
             </Layout>
@@ -1913,6 +1929,16 @@ const AppRoutes = () => {
           <ProtectedRoute requiredRole="super_admin">
             <Layout>
               <Settings />
+            </Layout>
+          </ProtectedRoute>
+        }
+      />
+      <Route
+        path="/super-admin/cashflow"
+        element={
+          <ProtectedRoute requiredRole="super_admin">
+            <Layout>
+              <SuperAdminCashflow />
             </Layout>
           </ProtectedRoute>
         }

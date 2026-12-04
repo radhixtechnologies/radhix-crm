@@ -2,7 +2,7 @@ const mongoose = require('mongoose');
 
 const manufacturingProductSchema = new mongoose.Schema({
   name: { type: String, required: true, trim: true, maxlength: 180 },
-  sku: { type: String, required: true, trim: true, uppercase: true, unique: true, maxlength: 60 },
+  sku: { type: String, required: true, trim: true, uppercase: true, maxlength: 60 },
   category: { type: String, default: 'general', trim: true, maxlength: 80 },
   description: { type: String, default: '', trim: true, maxlength: 3000 },
   unit: { type: String, default: 'piece', trim: true, maxlength: 30 },
@@ -16,5 +16,6 @@ const manufacturingProductSchema = new mongoose.Schema({
 }, { timestamps: true });
 
 manufacturingProductSchema.index({ name: 1, category: 1 });
+manufacturingProductSchema.index({ company: 1, sku: 1 }, { unique: true });
 
 module.exports = mongoose.model('ManufacturingProduct', manufacturingProductSchema);

@@ -1,4 +1,5 @@
 const crypto = require('crypto');
+const mongoose = require('mongoose');
 const Company = require('../models/Company');
 const Lead = require('../models/Lead');
 const AiCallLog = require('../models/AiCallLog');
@@ -57,14 +58,14 @@ const isMaskedValue = (val) => typeof val === 'string' && val.includes('••�
 
 const resolveCompanyRecord = async (user, explicitCompanyId = null) => {
   if (explicitCompanyId) {
+    if (!mongoose.isValidObjectId(explicitCompanyId)) return null;
     return Company.findById(explicitCompanyId);
   }
-  if (user) {
-    const tenantId = await getTenantCompanyId(user);
-    if (tenantId) {
-      const comp = await Company.findById(tenantId);
-      if (comp) return comp;
-    }
+  if (!user) return null;
+  const tenantId = await getTenantCompanyId(user);
+  if (tenantId) {
+    const comp = await Company.findById(tenantId);
+    if (comp) return comp;
   }
   return Company.findOne().sort({ createdAt: 1 });
 };
@@ -549,38 +550,50 @@ const parseProviderWebhookPayload = (payload = {}) => {
   };
 };
 
-const processAiCallWebhook = async ({ payload, querySecret = '', headerSecret = '' }) => {
-  const parsed = parseProviderWebhookPayload(payload);
+const processAiCallWebhook = async ({ payload, querySecret = '', headerSecret = '', allowInternal = false }) => {
+  const parsed = parseProviderWebhookPayload(payload || {});
 
   let callLog = null;
-  if (parsed.callLogIdFromMeta) {
+  if (parsed.callLogIdFromMeta && mongoose.isValidObjectId(parsed.callLogIdFromMeta)) {
     callLog = await AiCallLog.findById(parsed.callLogIdFromMeta);
   }
   if (!callLog && parsed.externalCallId) {
     callLog = await AiCallLog.findOne({ externalCallId: parsed.externalCallId });
   }
-  if (!callLog && parsed.leadIdFromMeta) {
+  if (!callLog && parsed.leadIdFromMeta && mongoose.isValidObjectId(parsed.leadIdFromMeta)) {
     callLog = await AiCallLog.findOne({ lead: parsed.leadIdFromMeta }).sort({ createdAt: -1 });
   }
 
-  // Verify webhook secret against matching company or global env
-  const config = await getEffectiveAiConfig({ companyId: callLog?.tenantCompany || null });
-  if (config.webhookSecret) {
-    const providedSecret = querySecret || headerSecret || '';
-    if (providedSecret !== config.webhookSecret) {
+  let matchedLead = null;
+  if (!callLog && parsed.leadIdFromMeta && mongoose.isValidObjectId(parsed.leadIdFromMeta)) {
+    matchedLead = await Lead.findById(parsed.leadIdFromMeta).lean();
+  }
+
+  const targetCompanyId = callLog?.tenantCompany || matchedLead?.tenantCompany || null;
+  const config = targetCompanyId ? await getEffectiveAiConfig({ companyId: targetCompanyId }) : null;
+  const expectedSecret = String(config?.webhookSecret || process.env.AI_CALL_WEBHOOK_SECRET || '').trim();
+  if (!allowInternal) {
+    const providedSecret = String(querySecret || headerSecret || '').trim();
+    if (!expectedSecret || !providedSecret) {
+      const err = new Error('Missing or unconfigured AI call webhook secret');
+      err.statusCode = 401;
+      throw err;
+    }
+    const a = Buffer.from(providedSecret, 'utf8');
+    const b = Buffer.from(expectedSecret, 'utf8');
+    if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) {
       const err = new Error('Invalid AI call webhook secret');
       err.statusCode = 401;
       throw err;
     }
   }
 
-  if (!callLog && !parsed.leadIdFromMeta) {
+  if (!callLog && !matchedLead) {
     return { processed: false, reason: 'No matching callLog or lead_id in payload' };
   }
 
-  if (!callLog && parsed.leadIdFromMeta) {
-    const lead = await Lead.findById(parsed.leadIdFromMeta).lean();
-    if (!lead) return { processed: false, reason: 'Referenced lead not found' };
+  if (!callLog && matchedLead) {
+    const lead = matchedLead;
     callLog = await AiCallLog.create({
       tenantCompany: lead.tenantCompany || null,
       lead: lead._id,
@@ -819,7 +832,8 @@ const simulateCallCompletion = async ({ callLog, scenario = 'interested_callback
 
   return processAiCallWebhook({
     payload,
-    querySecret: (await getEffectiveAiConfig({ companyId: callLog.tenantCompany })).webhookSecret,
+    querySecret: (await getEffectiveAiConfig({ companyId: callLog.tenantCompany }))?.webhookSecret || '',
+    allowInternal: true,
   });
 };
 

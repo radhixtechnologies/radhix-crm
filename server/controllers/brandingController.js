@@ -80,7 +80,7 @@ const resolveUserCompany = async (user) => {
   return company;
 };
 
-// GET /api/branding (Authenticated user company branding)
+// GET /api/branding (Authenticated user company branding — never auto-creates an orphan Company)
 exports.getBranding = async (req, res) => {
   try {
     if (!req.user) {
@@ -92,7 +92,17 @@ exports.getBranding = async (req, res) => {
       return res.json({ success: true, data: DEFAULT_BRANDING });
     }
 
-    const company = await resolveUserCompany(user);
+    let company = null;
+    if (user.company) {
+      company = await Company.findById(user.company);
+    }
+    if (!company) {
+      company = await Company.findOne({ owner: user._id });
+    }
+
+    if (!company) {
+      return res.json({ success: true, data: DEFAULT_BRANDING });
+    }
 
     res.json({
       success: true,

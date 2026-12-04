@@ -1,46 +1,46 @@
+const mongoose = require('mongoose');
 const CalendarEvent = require('../models/CalendarEvent');
-const Leave = require('../models/Leave'); // Assuming model exists
-const Task = require('../models/Task');   // Assuming model exists
+const Leave = require('../models/Leave');
+const Task = require('../models/Task');
 const Activity = require('../models/Activity');
-// const User = require('../models/User');
+const Employee = require('../models/Employee');
+const {
+    applyTenantScope,
+    getTenantCompanyId,
+    isTeamManagerOrAdmin,
+    intersectQuery,
+    resolveOwnAssigneeIds,
+} = require('../utils/tenantHelper');
 
 // Helper to determine event color based on type
 const getEventColor = (type, status) => {
     const colors = {
-        // Custom Events
-        meeting: '#8b5cf6', // Violet
-        personal: '#3b82f6', // Blue
-        holiday: '#10b981', // Emerald
-        interview: '#f59e0b', // Amber
-        training: '#06b6d4', // Cyan
-        appraisal: '#ec4899', // Pink
-        payroll: '#14b8a6', // Teal
-
-        // Activity Types
-        call: '#0ea5e9',    // Sky Blue
-        email: '#a855f7',   // Purple
-        task: '#6366f1',    // Indigo (shared)
-        note: '#94a3b8',    // Slate
-        sms: '#ec4899',     // Pink
-        demo: '#f43f5e',    // Rose
-        presentation: '#84cc16', // Lime
-        reminder: '#eab308', // Yellow
-
-        // Modules
-        leave_pending: '#f97316', // Orange
-        leave_approved: '#ef4444', // Red (Absent/Leave)
-        task_pending: '#6366f1', // Indigo
-        task_completed: '#9ca3af', // Gray
-
-        // Status based overrides
-        cancelled: '#ef4444', // Red
-        completed: '#10b981', // Green
+        meeting: '#8b5cf6',
+        personal: '#3b82f6',
+        holiday: '#10b981',
+        interview: '#f59e0b',
+        training: '#06b6d4',
+        appraisal: '#ec4899',
+        payroll: '#14b8a6',
+        call: '#0ea5e9',
+        email: '#a855f7',
+        task: '#6366f1',
+        note: '#94a3b8',
+        sms: '#ec4899',
+        demo: '#f43f5e',
+        presentation: '#84cc16',
+        reminder: '#eab308',
+        leave_pending: '#f97316',
+        leave_approved: '#ef4444',
+        task_pending: '#6366f1',
+        task_completed: '#9ca3af',
+        cancelled: '#ef4444',
+        completed: '#10b981',
     };
 
     if (status === 'cancelled') return colors.cancelled;
     if (type === 'leave') return status === 'Approved' ? colors.leave_approved : colors.leave_pending;
     if (type === 'task') return status === 'Completed' ? colors.task_completed : colors.task_pending;
-    // Fallback for activity completion if not explicitly handled
     if (['call', 'email', 'meeting', 'demo', 'presentation', 'reminder'].includes(type) && status === 'completed') {
         return colors.completed;
     }
@@ -48,7 +48,7 @@ const getEventColor = (type, status) => {
     return colors[type] || '#6b7280';
 };
 
-// @desc    Get all calendar events (Aggegrated)
+// @desc    Get all calendar events (Aggregated)
 // @route   GET /api/calendar
 // @access  Private
 const getCalendarEvents = async (req, res) => {
@@ -58,6 +58,10 @@ const getCalendarEvents = async (req, res) => {
         const end = endDate ? new Date(endDate) : new Date(new Date().setFullYear(new Date().getFullYear() + 1));
 
         const events = [];
+        const isManager = isTeamManagerOrAdmin(req.user);
+        const isEmployeeOnly = !isManager;
+        const { ownUserId, ownEmpId, assigneeIds } = await resolveOwnAssigneeIds(req.user);
+        const safeEmpId = ownEmpId || new mongoose.Types.ObjectId();
 
         // 1. Fetch Custom Calendar Events
         let customEventQuery = {
@@ -65,29 +69,21 @@ const getCalendarEvents = async (req, res) => {
             endDate: { $lte: end },
         };
 
-        // Role-based filtering for custom events
-        // Role-based filtering for custom events
-        const roleSlug = typeof req.user.role === 'object' ? req.user.role?.slug : req.user.role;
-        
-        if (roleSlug === 'employee' || roleSlug === 'sales_employee' || 
-            roleSlug === 'hrm_employee' || roleSlug === 'finance_employee' ||
-            roleSlug === 'operations_employee' || roleSlug === 'management_employee') {
+        if (isEmployeeOnly) {
             customEventQuery.$or = [
-                { createdBy: req.user._id }, // Own events
-                { assignedTo: req.user._id }, // Assigned events
-                { roleVisibility: 'employee', isPrivate: false }, // Public employee events
-                { type: 'holiday' } // Always show holidays
+                { createdBy: req.user._id },
+                { assignedTo: { $in: assigneeIds } },
+                { roleVisibility: 'employee', isPrivate: false },
+                { type: 'holiday' }
             ];
-        } else if (roleSlug === 'admin' || roleSlug === 'sales_manager' || 
-                   roleSlug === 'hrm_admin' || roleSlug === 'finance_manager' ||
-                   roleSlug === 'operations_manager' || roleSlug === 'management_admin') {
-            // Admins see their own, assigned, and any event visible to admin or employee (unless private to another user)
+        } else if (typeof req.user?.role === 'object' ? req.user.role?.slug !== 'super_admin' : req.user?.role !== 'super_admin') {
             customEventQuery.$or = [
                 { roleVisibility: { $in: ['admin', 'employee'] } },
                 { createdBy: req.user._id }
             ];
         }
-        // Super admin sees all (usually), handling logic later if needed.
+
+        customEventQuery = await applyTenantScope(customEventQuery, req.user, 'default');
 
         const customEvents = await CalendarEvent.find(customEventQuery)
             .populate('createdBy', 'name')
@@ -113,16 +109,21 @@ const getCalendarEvents = async (req, res) => {
         });
 
         // 2. Fetch Tasks
-        // Employees see own tasks. Admins see all tasks (or dept tasks).
         let taskQuery = {
             dueDate: { $gte: start, $lte: end }
         };
-
-        if (roleSlug === 'employee' || roleSlug === 'sales_employee' || 
-            roleSlug === 'hrm_employee' || roleSlug === 'finance_employee' ||
-            roleSlug === 'operations_employee' || roleSlug === 'management_employee') {
-            taskQuery.assignedTo = req.user._id;
+        if (isEmployeeOnly) {
+            taskQuery = intersectQuery(taskQuery, {
+                $or: [
+                    ...(assigneeIds.length ? [{ assignedTo: { $in: assigneeIds } }] : []),
+                    ...(ownUserId ? [{ createdBy: ownUserId }] : []),
+                ].length ? [
+                    ...(assigneeIds.length ? [{ assignedTo: { $in: assigneeIds } }] : []),
+                    ...(ownUserId ? [{ createdBy: ownUserId }] : []),
+                ] : [{ _id: null }]
+            });
         }
+        taskQuery = await applyTenantScope(taskQuery, req.user, 'default');
 
         try {
             const tasks = await Task.find(taskQuery);
@@ -131,7 +132,7 @@ const getCalendarEvents = async (req, res) => {
                     id: `task-${task._id}`,
                     title: `Task: ${task.title}`,
                     start: task.dueDate,
-                    end: task.dueDate, // Tasks are point-in-time or change to deadline
+                    end: task.dueDate,
                     allDay: true,
                     type: 'task',
                     color: getEventColor('task', task.status),
@@ -143,28 +144,25 @@ const getCalendarEvents = async (req, res) => {
             });
         } catch (err) {
             console.log("Error fetching tasks for calendar:", err.message);
-            // Continue without tasks if model/db error
         }
 
         // 3. Fetch Leaves
-        // Employees see own leaves. Admins see all.
         let leaveQuery = {
             startDate: { $gte: start },
             endDate: { $lte: end }
         };
-
-        if (roleSlug === 'employee' || roleSlug === 'sales_employee' || 
-            roleSlug === 'hrm_employee' || roleSlug === 'finance_employee' ||
-            roleSlug === 'operations_employee' || roleSlug === 'management_employee') {
-            leaveQuery.employee = req.user._id;
+        if (isEmployeeOnly) {
+            leaveQuery.employee = safeEmpId;
         }
+        leaveQuery = await applyTenantScope(leaveQuery, req.user, 'leave');
 
         try {
-            const leaves = await Leave.find(leaveQuery).populate('employee', 'name');
+            const leaves = await Leave.find(leaveQuery).populate({ path: 'employee', select: 'employeeId user', populate: { path: 'user', select: 'name' } });
             leaves.forEach(leave => {
+                const empName = leave.employee?.user?.name || leave.employee?.name || leave.employee?.employeeId || 'Unknown';
                 events.push({
                     id: `leave-${leave._id}`,
-                    title: `Leave: ${leave.employee?.name || 'Unknown'} (${leave.reason})`,
+                    title: `Leave: ${empName} (${leave.reason})`,
                     start: leave.startDate,
                     end: leave.endDate,
                     allDay: true,
@@ -184,22 +182,21 @@ const getCalendarEvents = async (req, res) => {
         let activityQuery = {
             scheduledAt: { $gte: start, $lte: end }
         };
-
-        // User based filtering
-        // If employee, show activities assigned to them OR created by them
-        if (roleSlug === 'employee' || roleSlug === 'sales_employee' || 
-            roleSlug === 'hrm_employee' || roleSlug === 'finance_employee' ||
-            roleSlug === 'operations_employee' || roleSlug === 'management_employee') {
-            // For simplicity and safety, we match createdBy to the User ID.
-            activityQuery.createdBy = req.user._id;
+        if (isEmployeeOnly) {
+            activityQuery = intersectQuery(activityQuery, {
+                $or: [
+                    ...(assigneeIds.length ? [{ assignedTo: { $in: assigneeIds } }, { participants: { $in: assigneeIds } }] : []),
+                    ...(ownUserId ? [{ createdBy: ownUserId }] : []),
+                ]
+            });
         }
+        activityQuery = await applyTenantScope(activityQuery, req.user, 'default');
 
         try {
             const activities = await Activity.find(activityQuery)
                 .populate('relatedTo.entityId', 'firstName lastName name title subject company');
 
             activities.forEach(act => {
-                // Determine title based on relation
                 let relatedName = '';
                 if (act.relatedTo && act.relatedTo.entityId) {
                     const r = act.relatedTo.entityId;
@@ -241,8 +238,10 @@ const getCalendarEvents = async (req, res) => {
 const createEvent = async (req, res) => {
     try {
         const { title, description, type, startDate, endDate, allDay, assignedTo, roleVisibility, color } = req.body;
+        const companyId = await getTenantCompanyId(req.user);
 
         const event = new CalendarEvent({
+            company: companyId || null,
             title,
             description,
             type,
@@ -269,25 +268,27 @@ const createEvent = async (req, res) => {
 // @access  Private
 const updateEvent = async (req, res) => {
     try {
-        const event = await CalendarEvent.findById(req.params.id);
+        if (!mongoose.isValidObjectId(req.params.id)) {
+            return res.status(400).json({ message: 'Invalid event id' });
+        }
+        const scopeFilter = await applyTenantScope({ _id: req.params.id }, req.user, 'default');
+        const event = await CalendarEvent.findOne(scopeFilter);
 
         if (!event) {
             return res.status(404).json({ message: 'Event not found' });
         }
 
-        // Check permission (Creator or Admin)
-        // Check permission (Creator or Admin)
-        const roleSlug = typeof req.user.role === 'object' ? req.user.role?.slug : req.user.role;
-        const isAdmin = roleSlug === 'admin' || roleSlug === 'super_admin' || 
-                        roleSlug === 'sales_manager' || roleSlug === 'hrm_admin' || 
-                        roleSlug === 'finance_manager' || roleSlug === 'operations_manager' || 
-                        roleSlug === 'management_admin';
+        const isAdmin = isTeamManagerOrAdmin(req.user);
 
         if (event.createdBy.toString() !== req.user._id.toString() && !isAdmin) {
-            return res.status(401).json({ message: 'Not authorized to update this event' });
+            return res.status(403).json({ message: 'Not authorized to update this event' });
         }
 
-        const updatedEvent = await CalendarEvent.findByIdAndUpdate(req.params.id, req.body, { new: true });
+        const updates = { ...(req.body || {}) };
+        delete updates._id;
+        delete updates.company;
+        delete updates.createdBy;
+        const updatedEvent = await CalendarEvent.findOneAndUpdate(scopeFilter, updates, { new: true });
         res.json(updatedEvent);
     } catch (error) {
         console.error(error);
@@ -300,22 +301,19 @@ const updateEvent = async (req, res) => {
 // @access  Private
 const deleteEvent = async (req, res) => {
     try {
-        const event = await CalendarEvent.findById(req.params.id);
+        if (!mongoose.isValidObjectId(req.params.id)) {
+            return res.status(400).json({ message: 'Invalid event id' });
+        }
+        const event = await CalendarEvent.findOne(await applyTenantScope({ _id: req.params.id }, req.user, 'default'));
 
         if (!event) {
             return res.status(404).json({ message: 'Event not found' });
         }
 
-        // Check permission
-        // Check permission
-        const roleSlug = typeof req.user.role === 'object' ? req.user.role?.slug : req.user.role;
-        const isAdmin = roleSlug === 'admin' || roleSlug === 'super_admin' || 
-                        roleSlug === 'sales_manager' || roleSlug === 'hrm_admin' || 
-                        roleSlug === 'finance_manager' || roleSlug === 'operations_manager' || 
-                        roleSlug === 'management_admin';
+        const isAdmin = isTeamManagerOrAdmin(req.user);
 
         if (event.createdBy.toString() !== req.user._id.toString() && !isAdmin) {
-            return res.status(401).json({ message: 'Not authorized to delete this event' });
+            return res.status(403).json({ message: 'Not authorized to delete this event' });
         }
 
         await event.deleteOne();

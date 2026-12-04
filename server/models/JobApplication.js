@@ -1,6 +1,12 @@
 const mongoose = require('mongoose');
 
 const jobApplicationSchema = new mongoose.Schema({
+  company: {
+    type: mongoose.Schema.Types.ObjectId,
+    ref: 'Company',
+    default: null,
+    index: true,
+  },
   jobPosting: {
     type: mongoose.Schema.Types.ObjectId,
     ref: 'JobPosting',

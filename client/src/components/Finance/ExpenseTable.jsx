@@ -4,12 +4,19 @@ import { FiEdit, FiTrash2, FiEye, FiFile, FiDownload } from 'react-icons/fi';
 import { formatCurrency, formatDate } from '../../utils/format';
 import { SelectAllCheckbox, RowCheckbox } from '../common/SelectionCheckbox';
 import Modal from '../common/Modal';
+import { SERVER_ORIGIN } from '../../services/api';
+import {
+  EXPENSE_SCOPE_LABELS,
+  getExpenseCategoryLabel,
+  inferExpenseType,
+} from '../../constants/expenseCategories';
 import '../../styles/finance/expenses.css';
 
 const ExpenseTable = ({
   expenses,
   onDelete,
   onPageChange,
+  onLimitChange,
   pagination,
   selectedIds = [],
   allVisibleSelected = false,
@@ -32,22 +39,7 @@ const ExpenseTable = ({
     }
   };
 
-  const getCategoryLabel = (category) => {
-    const labels = {
-      hosting: 'Hosting',
-      domain: 'Domain',
-      travel: 'Travel',
-      tools: 'Tools & Software',
-      training: 'Training',
-      hardware: 'Hardware',
-      internet: 'Internet',
-      server: 'Server Charges',
-      marketing: 'Marketing',
-      office: 'Office Supplies',
-      other: 'Misc',
-    };
-    return labels[category] || category;
-  };
+  const getCategoryLabel = getExpenseCategoryLabel;
 
   const getStatusBadge = (status) => {
     const statusClass = `status-badge status-badge-${status}`;
@@ -79,6 +71,7 @@ const ExpenseTable = ({
               </th>
             )}
             <th>Title</th>
+            <th>Scope</th>
             <th>Category</th>
             <th>Vendor</th>
             <th>Payment Method</th>
@@ -110,10 +103,24 @@ const ExpenseTable = ({
                 <td>
                   <div className="expense-title-cell">
                     <span className="expense-title">{expense.title}</span>
+                    {expense.isRecurring && (
+                      <span className="category-badge" style={{ marginLeft: 6 }}>Recurring</span>
+                    )}
+                    {expense.recurringSource && (
+                      <span className="category-badge" style={{ marginLeft: 6 }}>Recurring entry</span>
+                    )}
+                    {expense.isRecurring && expense.nextRecurringDate && (
+                      <small style={{ display: 'block', color: '#64748b' }}>
+                        Next bill: {formatDate(expense.nextRecurringDate)}
+                      </small>
+                    )}
+                    {expense.reference && (
+                      <small style={{ display: 'block', color: '#64748b' }}>Ref: {expense.reference}</small>
+                    )}
                     {expense.receipt && (
                       <div className="receipt-actions-inline">
                         {(() => {
-                          const apiUrl = import.meta.env.VITE_API_URL || 'http://localhost:5000';
+                          const apiUrl = SERVER_ORIGIN;
                           const receiptUrl = expense.receipt.url?.startsWith('http')
                             ? expense.receipt.url
                             : expense.receipt.url?.startsWith('/')
@@ -147,14 +154,15 @@ const ExpenseTable = ({
                     )}
                   </div>
                 </td>
+                <td>{EXPENSE_SCOPE_LABELS[inferExpenseType(expense.category, expense.relatedDeal, expense.expenseType)]}</td>
                 <td>
                   <span className="category-badge">{getCategoryLabel(expense.category)}</span>
                 </td>
                 <td>{expense.vendor || 'N/A'}</td>
                 <td>{expense.paymentMethod || 'Bank Transfer'}</td>
-                <td className="amount">${expense.amount?.toFixed(2) || '0.00'}</td>
-                <td className="tax">${expense.tax?.toFixed(2) || '0.00'}</td>
-                <td className="total-amount">${expense.total?.toFixed(2) || '0.00'}</td>
+                <td className="amount">{formatCurrency(expense.amount || 0)}</td>
+                <td className="tax">{formatCurrency(expense.tax || 0)}</td>
+                <td className="total-amount">{formatCurrency(expense.total || (Number(expense.amount || 0) + Number(expense.tax || 0)))}</td>
                 <td>{formatDate(expense.date)}</td>
                 <td>{getStatusBadge(expense.status)}</td>
                 <td className="actions">
@@ -179,13 +187,39 @@ const ExpenseTable = ({
             ))
           ) : (
             <tr>
-              <td colSpan={hasSelection ? 11 : 10} className="text-center empty-state">
+              <td colSpan={hasSelection ? 12 : 11} className="text-center empty-state">
                 No expenses found
               </td>
             </tr>
           )}
         </tbody>
       </table>
+
+      {pagination && (
+        <div className="expense-pagination" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12, padding: '16px 4px', flexWrap: 'wrap' }}>
+          <span>
+            Showing {pagination.total === 0 ? 0 : (pagination.page - 1) * pagination.limit + 1}
+            {'–'}{Math.min(pagination.page * pagination.limit, pagination.total)} of {pagination.total}
+          </span>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+            <label htmlFor="expense-page-size">Rows</label>
+            <select
+              id="expense-page-size"
+              value={pagination.limit}
+              onChange={(event) => onLimitChange?.(Number(event.target.value))}
+            >
+              {[10, 25, 50, 100].map((size) => <option key={size} value={size}>{size}</option>)}
+            </select>
+            <button type="button" className="btn btn-secondary btn-sm" disabled={pagination.page <= 1} onClick={() => onPageChange?.(pagination.page - 1)}>
+              Previous
+            </button>
+            <span>Page {pagination.page} of {Math.max(pagination.pages, 1)}</span>
+            <button type="button" className="btn btn-secondary btn-sm" disabled={pagination.page >= pagination.pages} onClick={() => onPageChange?.(pagination.page + 1)}>
+              Next
+            </button>
+          </div>
+        </div>
+      )}
 
       <Modal isOpen={deleteModal.open} onClose={() => setDeleteModal({ open: false, expense: null })} title="Delete Expense">
         <p>Are you sure you want to delete this expense?</p>

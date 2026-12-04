@@ -2,14 +2,25 @@ const express = require('express');
 const multer = require('multer');
 const path = require('path');
 const fs = require('fs');
-const { protect, checkModuleAccess } = require('../middlewares/auth');
+const { protect, checkModuleAccess, requireIndustrySuite } = require('../middlewares/auth');
 const controller = require('../controllers/realEstateController');
+const {
+  getCompanyId,
+  getTenantUploadDirectory,
+  enforceTenantStorageQuota,
+} = require('../utils/tenantStorage');
 
 const router = express.Router();
-const uploadDirectory = path.join(__dirname, '..', '..', 'uploads', 'real-estate');
-fs.mkdirSync(uploadDirectory, { recursive: true });
 const storage = multer.diskStorage({
-  destination: uploadDirectory,
+  destination: (req, file, callback) => {
+    try {
+      const directory = getTenantUploadDirectory(getCompanyId(req), 'real-estate');
+      fs.mkdirSync(directory, { recursive: true });
+      callback(null, directory);
+    } catch (error) {
+      callback(error);
+    }
+  },
   filename: (req, file, callback) => {
     const extension = path.extname(file.originalname).toLowerCase();
     callback(null, `${Date.now()}-${require('crypto').randomBytes(12).toString('hex')}${extension}`);
@@ -54,13 +65,15 @@ const documentUpload = multer({
 const handleUpload = (middleware) => (req, res, next) => {
   middleware(req, res, (error) => {
     if (error) {
-      const status = error instanceof multer.MulterError && error.code === 'LIMIT_FILE_SIZE' ? 413 : 400;
+      const status = error.statusCode || (error instanceof multer.MulterError && error.code === 'LIMIT_FILE_SIZE' ? 413 : 400);
       return res.status(status).json({ success: false, message: error.message });
     }
-    next();
+    enforceTenantStorageQuota(req).then(() => next()).catch((quotaError) => {
+      res.status(quotaError.statusCode || 500).json({ success: false, message: quotaError.message });
+    });
   });
 };
-router.use(protect, checkModuleAccess('sales'));
+router.use(protect, checkModuleAccess('sales'), requireIndustrySuite('real-estate'));
 
 router.get('/summary', controller.getSummary);
 router.route('/properties')

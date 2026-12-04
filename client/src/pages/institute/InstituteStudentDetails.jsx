@@ -15,6 +15,7 @@ import {
   FiPlus,
   FiAlertCircle,
   FiPrinter,
+  FiEdit2,
 } from 'react-icons/fi';
 import { instituteService } from '../../services/instituteService';
 import Loader from '../../components/common/Loader';
@@ -42,6 +43,67 @@ const InstituteStudentDetails = () => {
 
   // View Receipt Modal
   const [viewingReceipt, setViewingReceipt] = useState(null);
+
+  // Edit / Batch Transfer Modal
+  const [isEditModalOpen, setIsEditModalOpen] = useState(false);
+  const [availableBatches, setAvailableBatches] = useState([]);
+  const [editForm, setEditForm] = useState({
+    name: '',
+    phone: '',
+    email: '',
+    educationLevel: '',
+    guardianName: '',
+    guardianPhone: '',
+    address: '',
+    enrolledBatch: '',
+    status: 'enrolled',
+    notes: '',
+  });
+  const [savingEdit, setSavingEdit] = useState(false);
+  const [editError, setEditError] = useState('');
+
+  const handleOpenEdit = async () => {
+    if (!student) return;
+    setEditError('');
+    setEditForm({
+      name: student.name || '',
+      phone: student.phone || '',
+      email: student.email || '',
+      educationLevel: student.educationLevel || '',
+      guardianName: student.guardianName || '',
+      guardianPhone: student.guardianPhone || '',
+      address: student.address || '',
+      enrolledBatch: student.enrolledBatch?._id || '',
+      status: student.status || 'enrolled',
+      notes: student.notes || '',
+    });
+    setIsEditModalOpen(true);
+    if (student.enrolledCourse?._id) {
+      try {
+        const res = await instituteService.getBatches({ course: student.enrolledCourse._id });
+        setAvailableBatches((res.data?.data || []).filter((b) => b.status !== 'cancelled'));
+      } catch {
+        setAvailableBatches([]);
+      }
+    }
+  };
+
+  const handleSaveEdit = async (e) => {
+    e.preventDefault();
+    setSavingEdit(true);
+    setEditError('');
+    try {
+      await instituteService.updateStudent(student._id, editForm);
+      setIsEditModalOpen(false);
+      setSuccessMsg('Student profile and batch details updated.');
+      setTimeout(() => setSuccessMsg(''), 4000);
+      await fetchStudent();
+    } catch (err) {
+      setEditError(err.response?.data?.message || 'Could not update student details.');
+    } finally {
+      setSavingEdit(false);
+    }
+  };
 
   const fetchStudent = useCallback(async () => {
     setLoading(true);
@@ -121,10 +183,13 @@ const InstituteStudentDetails = () => {
               {student.status}
             </span>
           </div>
-          <p>Enrolled on {new Date(student.enrollmentDate).toLocaleDateString()}</p>
+          <p>Enrolled on {student.enrollmentDate ? new Date(student.enrollmentDate).toLocaleDateString() : '—'}</p>
         </div>
 
         <div className="institute-header__actions">
+          <button className="institute-btn-secondary" onClick={handleOpenEdit}>
+            <FiEdit2 /> Edit / Transfer Batch
+          </button>
           {fee && fee.dueAmount > 0 && (
             <button className="institute-btn-success" onClick={() => setIsPaymentModalOpen(true)}>
               <FiDollarSign /> Record Fee Payment
@@ -314,7 +379,7 @@ const InstituteStudentDetails = () => {
               {fee?.installments?.map((inst) => (
                 <tr key={inst._id}>
                   <td><strong>Installment #{inst.installmentNumber}</strong></td>
-                  <td>{new Date(inst.dueDate).toLocaleDateString()}</td>
+                  <td>{inst.dueDate ? new Date(inst.dueDate).toLocaleDateString() : '—'}</td>
                   <td><strong>₹{inst.amount}</strong></td>
                   <td>₹{inst.paidAmount}</td>
                   <td>
@@ -358,9 +423,9 @@ const InstituteStudentDetails = () => {
                         {rec.receiptNumber}
                       </span>
                     </td>
-                    <td>{new Date(rec.paidAt).toLocaleDateString()}</td>
+                    <td>{rec.paidAt ? new Date(rec.paidAt).toLocaleDateString() : '—'}</td>
                     <td><strong style={{ color: '#059669' }}>₹{rec.amount}</strong></td>
-                    <td><span className="institute-badge institute-badge--neutral">{rec.paymentMethod.toUpperCase()}</span></td>
+                    <td><span className="institute-badge institute-badge--neutral">{(rec.paymentMethod || '—').toUpperCase()}</span></td>
                     <td>{rec.transactionReference || '—'}</td>
                     <td>{rec.notes || '—'}</td>
                     <td style={{ textAlign: 'right' }}>
@@ -478,7 +543,7 @@ const InstituteStudentDetails = () => {
               </div>
               <div>
                 <span style={{ color: '#64748b' }}>Date of Payment:</span><br />
-                <strong>{new Date(viewingReceipt.paidAt).toLocaleDateString()}</strong>
+                <strong>{viewingReceipt.paidAt ? new Date(viewingReceipt.paidAt).toLocaleDateString() : '—'}</strong>
               </div>
               <div>
                 <span style={{ color: '#64748b' }}>Student Name:</span><br />
@@ -530,6 +595,129 @@ const InstituteStudentDetails = () => {
               Close
             </button>
           </div>
+        </Modal>
+      )}
+
+      {/* EDIT STUDENT / TRANSFER BATCH MODAL */}
+      {isEditModalOpen && (
+        <Modal
+          isOpen={isEditModalOpen}
+          onClose={() => setIsEditModalOpen(false)}
+          title={`Edit Student: ${student.name}`}
+          size="md"
+        >
+          <form className="institute-form" onSubmit={handleSaveEdit}>
+            {editError && <div className="institute-alert institute-alert--danger">{editError}</div>}
+            <div className="institute-form-row">
+              <label>
+                Full Name *
+                <input
+                  required
+                  value={editForm.name}
+                  onChange={(e) => setEditForm({ ...editForm, name: e.target.value })}
+                />
+              </label>
+              <label>
+                Phone *
+                <input
+                  required
+                  value={editForm.phone}
+                  onChange={(e) => setEditForm({ ...editForm, phone: e.target.value })}
+                />
+              </label>
+            </div>
+            <div className="institute-form-row">
+              <label>
+                Email
+                <input
+                  type="email"
+                  value={editForm.email}
+                  onChange={(e) => setEditForm({ ...editForm, email: e.target.value })}
+                />
+              </label>
+              <label>
+                Education Level
+                <input
+                  value={editForm.educationLevel}
+                  onChange={(e) => setEditForm({ ...editForm, educationLevel: e.target.value })}
+                />
+              </label>
+            </div>
+            <div className="institute-form-row">
+              <label>
+                Guardian Name
+                <input
+                  value={editForm.guardianName}
+                  onChange={(e) => setEditForm({ ...editForm, guardianName: e.target.value })}
+                />
+              </label>
+              <label>
+                Guardian Phone
+                <input
+                  value={editForm.guardianPhone}
+                  onChange={(e) => setEditForm({ ...editForm, guardianPhone: e.target.value })}
+                />
+              </label>
+            </div>
+            <div className="institute-form-row">
+              <label>
+                Assigned Batch
+                <select
+                  value={editForm.enrolledBatch}
+                  onChange={(e) => setEditForm({ ...editForm, enrolledBatch: e.target.value })}
+                >
+                  {availableBatches.length === 0 && student.enrolledBatch && (
+                    <option value={student.enrolledBatch._id}>{student.enrolledBatch.name}</option>
+                  )}
+                  {availableBatches.map((b) => (
+                    <option key={b._id} value={b._id}>
+                      {b.name} ({b.enrolledCount || 0}/{b.capacity || 30})
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <label>
+                Enrollment Status
+                <select
+                  value={editForm.status}
+                  onChange={(e) => setEditForm({ ...editForm, status: e.target.value })}
+                >
+                  <option value="enrolled">Enrolled</option>
+                  <option value="active">Active</option>
+                  <option value="completed">Completed</option>
+                  <option value="on_hold">On Hold</option>
+                  <option value="dropped">Dropped</option>
+                </select>
+              </label>
+            </div>
+            <label>
+              Address
+              <input
+                value={editForm.address}
+                onChange={(e) => setEditForm({ ...editForm, address: e.target.value })}
+              />
+            </label>
+            <label>
+              Notes
+              <textarea
+                value={editForm.notes}
+                onChange={(e) => setEditForm({ ...editForm, notes: e.target.value })}
+              />
+            </label>
+            <div className="institute-form-actions">
+              <button
+                type="button"
+                className="institute-btn-secondary"
+                onClick={() => setIsEditModalOpen(false)}
+                disabled={savingEdit}
+              >
+                Cancel
+              </button>
+              <button type="submit" className="institute-btn-primary" disabled={savingEdit}>
+                {savingEdit ? 'Saving…' : 'Save Changes'}
+              </button>
+            </div>
+          </form>
         </Modal>
       )}
     </div>

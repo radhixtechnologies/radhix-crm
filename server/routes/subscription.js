@@ -1,6 +1,7 @@
 const express = require('express');
 const router = express.Router();
 const { protect, authorize } = require('../middlewares/auth');
+const { subscriptionPaymentRateLimit } = require('../middlewares/rateLimits');
 const subscriptionController = require('../controllers/subscriptionController');
 
 // Public or logged-in plans catalog
@@ -10,6 +11,8 @@ router.get('/plans', subscriptionController.getPlans);
 router.get('/my-subscription', protect, authorize('super_admin', 'admin'), subscriptionController.getMySubscription);
 router.put('/company-settings', protect, authorize('super_admin', 'admin'), subscriptionController.updateCompanySettings);
 router.post('/change-plan', protect, authorize('super_admin', 'admin'), subscriptionController.changePlan);
+router.post('/payment-order', protect, authorize('super_admin', 'admin'), subscriptionPaymentRateLimit, subscriptionController.createPaymentOrder);
+router.post('/verify-payment', protect, authorize('super_admin', 'admin'), subscriptionPaymentRateLimit, subscriptionController.verifySubscriptionPayment);
 
 // SuperAdmin SaaS Management
 router.get('/tenants', protect, authorize('super_admin'), subscriptionController.getAllTenants);

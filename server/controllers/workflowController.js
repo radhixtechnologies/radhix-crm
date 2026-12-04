@@ -1,3 +1,4 @@
+const mongoose = require('mongoose');
 const WorkflowRule = require('../models/WorkflowRule');
 const Employee = require('../models/Employee');
 const Lead = require('../models/Lead');
@@ -5,6 +6,7 @@ const FollowUp = require('../models/FollowUp');
 const Notification = require('../models/Notification');
 const Company = require('../models/Company');
 const User = require('../models/User');
+const { applyTenantScope, getTenantCompanyId } = require('../utils/tenantHelper');
 
 const DEFAULT_WORKFLOWS = [
   {
@@ -60,18 +62,17 @@ const seedDefaultsForCompany = async (companyId, userId) => {
 // GET /api/workflows
 exports.getWorkflows = async (req, res) => {
   try {
-    const companyId = req.user.company;
+    const companyId = await getTenantCompanyId(req.user);
     if (companyId) {
       await seedDefaultsForCompany(companyId, req.user._id);
     }
 
-    const query = companyId ? { company: companyId } : {};
+    const query = await applyTenantScope({}, req.user, 'default');
     let workflows = await WorkflowRule.find(query).sort({ createdAt: -1 });
 
-    if (workflows.length === 0) {
-      // Return defaults even if no company attached
+    if (workflows.length === 0 && companyId) {
       workflows = await WorkflowRule.insertMany(
-        DEFAULT_WORKFLOWS.map(w => ({ ...w, createdBy: req.user._id }))
+        DEFAULT_WORKFLOWS.map(w => ({ ...w, company: companyId, createdBy: req.user._id }))
       );
     }
 
@@ -90,6 +91,7 @@ exports.createWorkflow = async (req, res) => {
       return res.status(400).json({ success: false, message: 'Name, trigger, and action are required' });
     }
 
+    const companyId = await getTenantCompanyId(req.user);
     const workflow = await WorkflowRule.create({
       name,
       description,
@@ -97,7 +99,7 @@ exports.createWorkflow = async (req, res) => {
       actionType,
       actionConfig: actionConfig || {},
       isActive: isActive !== undefined ? isActive : true,
-      company: req.user.company,
+      company: companyId || null,
       createdBy: req.user._id,
     });
 
@@ -111,14 +113,12 @@ exports.createWorkflow = async (req, res) => {
 // PUT /api/workflows/:id/toggle
 exports.toggleWorkflow = async (req, res) => {
   try {
-    const workflow = await WorkflowRule.findById(req.params.id);
+    if (!mongoose.isValidObjectId(req.params.id)) {
+      return res.status(400).json({ success: false, message: 'Invalid workflow id' });
+    }
+    const workflow = await WorkflowRule.findOne(await applyTenantScope({ _id: req.params.id }, req.user, 'default'));
     if (!workflow) {
       return res.status(404).json({ success: false, message: 'Workflow not found' });
-    }
-
-    const roleSlug = typeof req.user.role === 'object' ? req.user.role?.slug : req.user.role;
-    if (roleSlug !== 'super_admin' && workflow.company && String(workflow.company) !== String(req.user.company?._id || req.user.company || '')) {
-      return res.status(403).json({ success: false, message: 'Not authorized to modify this workflow' });
     }
 
     workflow.isActive = !workflow.isActive;
@@ -134,14 +134,12 @@ exports.toggleWorkflow = async (req, res) => {
 // DELETE /api/workflows/:id
 exports.deleteWorkflow = async (req, res) => {
   try {
-    const workflow = await WorkflowRule.findById(req.params.id);
+    if (!mongoose.isValidObjectId(req.params.id)) {
+      return res.status(400).json({ success: false, message: 'Invalid workflow id' });
+    }
+    const workflow = await WorkflowRule.findOne(await applyTenantScope({ _id: req.params.id }, req.user, 'default'));
     if (!workflow) {
       return res.status(404).json({ success: false, message: 'Workflow not found' });
-    }
-
-    const roleSlug = typeof req.user.role === 'object' ? req.user.role?.slug : req.user.role;
-    if (roleSlug !== 'super_admin' && workflow.company && String(workflow.company) !== String(req.user.company?._id || req.user.company || '')) {
-      return res.status(403).json({ success: false, message: 'Not authorized to delete this workflow' });
     }
 
     await workflow.deleteOne();
@@ -153,16 +151,15 @@ exports.deleteWorkflow = async (req, res) => {
 };
 
 /**
- * Resolve eligible active Sales employees for a tenant without leaking across tenants,
- * while supporting legacy Sales employees whose `company` field has not been backfilled.
+ * Resolve eligible active Sales employees for a tenant strictly within that company.
  */
 const getEligibleSalesEmployees = async (companyTarget) => {
   const baseFilter = { status: 'active', deletedAt: null };
   const sortOrder = { createdAt: 1, _id: 1 };
 
   if (!companyTarget) {
-    const sales = await Employee.find({ ...baseFilter, department: 'Sales' }).sort(sortOrder);
-    return sales.length > 0 ? sales : Employee.find(baseFilter).sort(sortOrder).limit(50);
+    const sales = await Employee.find({ ...baseFilter, department: 'Sales', company: null }).sort(sortOrder);
+    return sales;
   }
 
   const companyUsers = await User.find({ company: companyTarget }).select('_id').lean();
@@ -172,35 +169,15 @@ const getEligibleSalesEmployees = async (companyTarget) => {
     ...(companyUserIds.length > 0 ? [{ user: { $in: companyUserIds } }] : []),
   ];
 
-  // 1. Strict tenant-scoped Sales employees
-  let salesEmployees = await Employee.find({
+  // Strict tenant-scoped Sales employees first
+  const salesEmployees = await Employee.find({
     ...baseFilter,
     department: 'Sales',
     $or: companyScopeOr,
   }).sort(sortOrder);
   if (salesEmployees.length > 0) return salesEmployees;
 
-  // 2. Legacy unscoped Sales employees (only for the root/default company when sales reps have no company set)
-  const companyTargetStr = companyTarget.toString();
-  const rootCompany = await Company.findOne().sort({ createdAt: 1 }).select('_id').lean();
-  const isRootCompany = rootCompany && rootCompany._id.toString() === companyTargetStr;
-
-  if (isRootCompany) {
-    const legacySales = await Employee.find({
-      ...baseFilter,
-      department: 'Sales',
-      $or: [{ company: null }, { company: { $exists: false } }],
-    })
-      .populate('user', 'company')
-      .sort(sortOrder);
-
-    salesEmployees = legacySales.filter(
-      (emp) => !emp.user?.company || emp.user.company.toString() === companyTargetStr
-    );
-    if (salesEmployees.length > 0) return salesEmployees;
-  }
-
-  // 3. Fallback to any active tenant-scoped employees if no Sales department reps exist yet
+  // Fallback to any active employees belonging strictly to this tenant company
   return Employee.find({ ...baseFilter, $or: companyScopeOr }).sort(sortOrder).limit(50);
 };
 
@@ -212,14 +189,10 @@ exports.executeWorkflowEngine = async (triggerEvent, lead, extraContext = {}) =>
   try {
     const ruleQuery = { triggerEvent, isActive: true };
     if (lead?.tenantCompany) {
-      const hasCompanyRules = await WorkflowRule.exists({
-        triggerEvent,
-        isActive: true,
-        company: lead.tenantCompany,
-      });
-      if (hasCompanyRules) {
-        ruleQuery.company = lead.tenantCompany;
-      }
+      await seedDefaultsForCompany(lead.tenantCompany, lead.createdBy);
+      ruleQuery.company = lead.tenantCompany;
+    } else {
+      ruleQuery.company = null;
     }
 
     const rules = await WorkflowRule.find(ruleQuery);
@@ -234,7 +207,6 @@ exports.executeWorkflowEngine = async (triggerEvent, lead, extraContext = {}) =>
               const salesEmployees = await getEligibleSalesEmployees(companyTarget);
 
               if (salesEmployees.length > 0) {
-                // Round-robin selection based on rule.executionCount % salesEmployees.length
                 const targetIdx = rule.executionCount % salesEmployees.length;
                 const assignedEmployee = salesEmployees[targetIdx];
 
@@ -245,7 +217,6 @@ exports.executeWorkflowEngine = async (triggerEvent, lead, extraContext = {}) =>
                 rule.lastExecutedAt = new Date();
                 await rule.save();
 
-                // Send notification to employee user
                 if (assignedEmployee.user) {
                   await Notification.create({
                     user: assignedEmployee.user?._id || assignedEmployee.user,
@@ -270,6 +241,7 @@ exports.executeWorkflowEngine = async (triggerEvent, lead, extraContext = {}) =>
 
               if (creatorUserId) {
                 await FollowUp.create({
+                  company: lead.tenantCompany || rule.company || null,
                   type: 'lead',
                   relatedId: lead._id,
                   title: `Welcome Follow-up: ${lead.name}`,

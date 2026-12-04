@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { useNavigate, Link } from "react-router-dom";
 import { useAuth } from "../../context/AuthContext";
-import { authService } from "../../services/authService";
+
 import { MdEmail, MdLock, MdVisibility, MdVisibilityOff } from "react-icons/md";
 import { FiLogIn } from "react-icons/fi";
 import { IoShieldCheckmark } from "react-icons/io5";
@@ -42,11 +42,7 @@ const Login = () => {
       if (response && response.success) {
         // Wait a moment for context to update
         setTimeout(() => {
-          if (response.data.role === 'candidate') {
-            navigate("/candidate/my-applications");
-          } else {
-            navigate("/dashboard");
-          }
+          navigate("/dashboard");
         }, 100);
       } else {
         setError(

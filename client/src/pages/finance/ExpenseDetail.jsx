@@ -16,6 +16,12 @@ import {
   FiEdit
 } from 'react-icons/fi';
 import { financeService } from '../../services/financeService';
+import { SERVER_ORIGIN } from '../../services/api';
+import {
+  EXPENSE_SCOPE_LABELS,
+  getExpenseCategoryLabel,
+  inferExpenseType,
+} from '../../constants/expenseCategories';
 import Loader from '../../components/common/Loader';
 import { useAuth } from '../../context/AuthContext';
 import '../../styles/finance/invoice-details.css';
@@ -118,7 +124,7 @@ const ExpenseDetail = () => {
   if (loading) return <Loader />;
   if (!expense) return null;
 
-  const apiUrl = import.meta.env.VITE_API_URL || 'http://localhost:5000';
+  const apiUrl = SERVER_ORIGIN;
   const receiptUrl = expense.receipt?.url
     ? (expense.receipt.url.startsWith('http')
       ? expense.receipt.url
@@ -127,22 +133,7 @@ const ExpenseDetail = () => {
         : `${apiUrl}/uploads/expenses/${expense.receipt.url}`)
     : null;
 
-  const getCategoryLabel = (category) => {
-    const labels = {
-      hosting: 'Hosting',
-      domain: 'Domain',
-      travel: 'Travel',
-      tools: 'Tools & Software',
-      training: 'Training',
-      hardware: 'Hardware',
-      internet: 'Internet',
-      server: 'Server Charges',
-      marketing: 'Marketing',
-      office: 'Office Supplies',
-      other: 'Misc',
-    };
-    return labels[category] || category;
-  };
+  const getCategoryLabel = getExpenseCategoryLabel;
 
   const getStatusBadge = (status) => {
     const statusConfig = {
@@ -182,6 +173,14 @@ const ExpenseDetail = () => {
 
         <div className="header-actions-row">
           <div className="primary-actions">
+            {canEdit && (
+              <button
+                className="btn btn-outline btn-sm"
+                onClick={() => navigate(`/finance/expenses/${id}/edit`)}
+              >
+                <FiEdit /> <span className="btn-text">Edit</span>
+              </button>
+            )}
             {canApprove && expense.status === 'pending' && (
               <>
                 <button className="btn btn-success btn-sm" onClick={() => handleStatusUpdate('approved')} disabled={updatingStatus}>
@@ -261,12 +260,30 @@ const ExpenseDetail = () => {
                   <span className="info-value">{getCategoryLabel(expense.category)}</span>
                 </div>
                 <div className="info-row">
+                  <span className="info-label">Expense Scope</span>
+                  <span className="info-value">
+                    {EXPENSE_SCOPE_LABELS[inferExpenseType(expense.category, expense.relatedDeal, expense.expenseType)]}
+                  </span>
+                </div>
+                <div className="info-row">
                   <span className="info-label">Date</span>
                   <span className="info-value">{formatDate(expense.date)}</span>
                 </div>
                 <div className="info-row">
+                  <span className="info-label">Bill / Transaction Reference</span>
+                  <span className="info-value">{expense.reference || 'N/A'}</span>
+                </div>
+                <div className="info-row">
                   <span className="info-label">Payment Method</span>
                   <span className="info-value">{expense.paymentMethod || 'Bank Transfer'}</span>
+                </div>
+                <div className="info-row">
+                  <span className="info-label">Recurring</span>
+                  <span className="info-value">
+                    {expense.isRecurring
+                      ? `${expense.recurringFrequency} · next ${expense.nextRecurringDate ? formatDate(expense.nextRecurringDate) : 'scheduled'}`
+                      : expense.recurringSource ? 'Generated recurring entry' : 'No'}
+                  </span>
                 </div>
               </div>
 

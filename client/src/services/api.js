@@ -1,8 +1,10 @@
 import axios from 'axios';
 
-const API_URL = import.meta.env.VITE_API_URL || (
+export const API_URL = import.meta.env.VITE_API_URL || (
   import.meta.env.PROD ? 'https://api.radhix.com/api' : 'http://localhost:5000/api'
 );
+
+export const SERVER_ORIGIN = API_URL.replace(/\/api\/?$/, '');
 
 // Create axios instance
 const api = axios.create({
@@ -52,7 +54,7 @@ api.interceptors.response.use(
       localStorage.removeItem('user');
       localStorage.removeItem('sessionId');
       // Do not reload or redirect if already on login or public routes to prevent infinite refresh loops
-      const publicPaths = ['/login', '/forgot-password', '/reset-password', '/forms', '/quote', '/book'];
+      const publicPaths = ['/login', '/forgot-password', '/reset-password', '/forms', '/quote', '/book', '/offer'];
       const isPublicPath = publicPaths.some((p) => window.location.pathname.startsWith(p));
       if (!isPublicPath) {
         window.location.href = '/login';

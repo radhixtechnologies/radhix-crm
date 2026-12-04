@@ -1,9 +1,9 @@
 const express = require('express');
-const { protect, checkModuleAccess } = require('../middlewares/auth');
+const { protect, checkModuleAccess, requireIndustrySuite } = require('../middlewares/auth');
 const controller = require('../controllers/salonController');
 
 const router = express.Router();
-router.use(protect, checkModuleAccess('sales'));
+router.use(protect, checkModuleAccess('sales'), requireIndustrySuite('salon'));
 
 router.get('/summary', controller.getSummary);
 router.route('/services').get(controller.getServices).post(controller.createService);

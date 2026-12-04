@@ -44,19 +44,35 @@ export const IndustrySuiteProvider = ({ children }) => {
 
     const company = user.company;
     const companyIndustry = company?.industry?.toLowerCase()?.trim() || '';
-    const allowedSuitesList = Array.isArray(company?.subscription?.allowedSuites)
-      ? company.subscription.allowedSuites.map((s) => s.toLowerCase().trim()).filter((s) => s !== 'all')
+    const rawAllowedSuites = Array.isArray(company?.subscription?.allowedSuites)
+      ? company.subscription.allowedSuites.map((s) => String(s || '').toLowerCase().trim()).filter(Boolean)
       : [];
+    const maxSuites = Number(company?.subscription?.plan?.maxSuites) || 1;
+    const allowsAllSuites = rawAllowedSuites.includes('all') && maxSuites >= INDUSTRY_SUITES.length;
+    const allowedSuitesList = rawAllowedSuites.filter((s) => s !== 'all');
 
     let suites = [];
-    if (companyIndustry && companyIndustry !== 'all') {
-      suites = INDUSTRY_SUITES.filter((s) => s.id === companyIndustry);
-    }
-    if (suites.length === 0 && allowedSuitesList.length > 0) {
-      suites = INDUSTRY_SUITES.filter((s) => allowedSuitesList.includes(s.id));
+    if (allowsAllSuites) {
+      suites = INDUSTRY_SUITES;
+    } else {
+      const allowedIds = new Set([
+        ...(allowedSuitesList.length
+          ? allowedSuitesList
+          : (companyIndustry && companyIndustry !== 'general' && companyIndustry !== 'all' ? [companyIndustry] : [])),
+      ]);
+      const selectedIds = [...allowedIds];
+      suites = selectedIds.length > maxSuites
+        ? []
+        : INDUSTRY_SUITES.filter((s) => allowedIds.has(s.id));
     }
 
-    const primaryId = suites[0]?.id || 'all';
+    const primaryId =
+      (companyIndustry &&
+      companyIndustry !== 'all' &&
+      companyIndustry !== 'general' &&
+      suites.some((s) => s.id === companyIndustry)
+        ? companyIndustry
+        : suites[0]?.id) || 'all';
 
     return {
       availableSuites: suites,
@@ -73,7 +89,7 @@ export const IndustrySuiteProvider = ({ children }) => {
     }
   });
 
-  // Enforce suite restriction for tenant / non-sales users
+  // Enforce suite restriction for tenant / non-sales users without causing switch loops
   useEffect(() => {
     if (!canAccessIndustrySuites) {
       if (activeSuiteId !== 'all') {
@@ -87,15 +103,18 @@ export const IndustrySuiteProvider = ({ children }) => {
       return;
     }
 
-    if (!isSuperAdmin && defaultSuiteId && activeSuiteId !== defaultSuiteId) {
-      setActiveSuiteId(defaultSuiteId);
-      try {
-        localStorage.setItem(STORAGE_KEY, defaultSuiteId);
-      } catch (err) {
-        console.error(err);
+    if (!isSuperAdmin && defaultSuiteId) {
+      const isCurrentValid = availableSuites.some((s) => s.id === activeSuiteId);
+      if (!isCurrentValid && activeSuiteId !== defaultSuiteId) {
+        setActiveSuiteId(defaultSuiteId);
+        try {
+          localStorage.setItem(STORAGE_KEY, defaultSuiteId);
+        } catch (err) {
+          console.error(err);
+        }
       }
     }
-  }, [canAccessIndustrySuites, isSuperAdmin, defaultSuiteId, activeSuiteId]);
+  }, [canAccessIndustrySuites, isSuperAdmin, defaultSuiteId, activeSuiteId, availableSuites]);
 
   // Sync active suite with current route if user directly visits an industry path
   useEffect(() => {
@@ -108,7 +127,7 @@ export const IndustrySuiteProvider = ({ children }) => {
       return false;
     });
 
-    if (matchedSuite && activeSuiteId !== matchedSuite.id && activeSuiteId !== 'all') {
+    if (matchedSuite && activeSuiteId !== matchedSuite.id && (!isSuperAdmin || activeSuiteId !== 'all')) {
       setActiveSuiteId(matchedSuite.id);
       try {
         localStorage.setItem(STORAGE_KEY, matchedSuite.id);
@@ -116,7 +135,7 @@ export const IndustrySuiteProvider = ({ children }) => {
         console.error('Failed to persist active suite:', err);
       }
     }
-  }, [canAccessIndustrySuites, location.pathname, activeSuiteId, availableSuites]);
+  }, [canAccessIndustrySuites, isSuperAdmin, location.pathname, activeSuiteId, availableSuites]);
 
   const setSuite = useCallback(
     (suiteId, shouldNavigate = false) => {

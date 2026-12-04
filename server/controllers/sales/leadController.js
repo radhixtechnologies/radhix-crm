@@ -131,7 +131,7 @@ const leadAccessQuery = async (req, id) => {
   if (!canManageSalesTeam(req.user)) {
     query.assignedTo = { $in: await getOwnLeadAssignment(req.user) };
   }
-  return query;
+  return applyTenantScope(query, req.user, 'lead');
 };
 
 const findEmployeeAssignee = async (value) => {
@@ -149,7 +149,12 @@ exports.getLeadOwners = async (req, res) => {
     return res.status(403).json({ success: false, message: 'Only Sales managers can view the owner list' });
   }
   try {
-    const employees = await Employee.find({ department: 'Sales', status: 'active', deletedAt: null })
+    const ownerFilter = await applyTenantScope(
+      { department: { $regex: /sales/i }, status: 'active', deletedAt: null },
+      req.user,
+      'employee'
+    );
+    const employees = await Employee.find(ownerFilter)
       .select('user employeeId department designation')
       .populate('user', 'name email')
       .sort({ employeeId: 1 })
@@ -223,14 +228,21 @@ exports.getLead = async (req, res) => {
 exports.createLead = async (req, res) => {
   try {
     const leadCompanyId = await getTenantCompanyId(req.user);
-    const leadData = { ...req.body, tenantCompany: leadCompanyId || null, createdBy: req.user._id };
+    const body = { ...(req.body || {}) };
+    delete body._id;
+    delete body.tenantCompany;
+    delete body.createdBy;
+    delete body.isDeleted;
+    const leadData = { ...body, tenantCompany: leadCompanyId || null, createdBy: req.user._id };
     if (!canManageSalesTeam(req.user)) {
       const [employeeId] = await getOwnLeadAssignment(req.user);
       leadData.assignedTo = employeeId;
     } else if (canManageSalesTeam(req.user) && Object.prototype.hasOwnProperty.call(leadData, 'assignedTo')) {
       if (leadData.assignedTo) {
         const employee = await findEmployeeAssignee(leadData.assignedTo);
-        if (!employee) return res.status(400).json({ success: false, message: 'Sales owner not found' });
+        if (!employee || (leadCompanyId && String(employee.company || '') !== String(leadCompanyId))) {
+          return res.status(400).json({ success: false, message: 'Sales owner not found' });
+        }
         leadData.assignedTo = employee._id;
       } else {
         leadData.assignedTo = null;
@@ -300,6 +312,7 @@ exports.createLead = async (req, res) => {
 
     if (parsedFollowUpDate && typeof FollowUp.create === 'function') {
       await FollowUp.create({
+        company: data.tenantCompany || leadCompanyId || null,
         type: 'lead',
         relatedId: data._id,
         title: `Follow-up: ${data.name}`,
@@ -338,7 +351,15 @@ exports.createLead = async (req, res) => {
 
 exports.updateLead = async (req, res) => {
   try {
-    const updates = { ...req.body, updatedAt: new Date() };
+    if (!mongoose.isValidObjectId(req.params.id)) {
+      return res.status(400).json({ success: false, message: 'Invalid lead id' });
+    }
+    const leadCompanyId = await getTenantCompanyId(req.user);
+    const updates = { ...(req.body || {}), updatedAt: new Date() };
+    delete updates._id;
+    delete updates.tenantCompany;
+    delete updates.createdBy;
+    delete updates.isDeleted;
     const initialRemarkText = String(updates.initialRemark || '').trim();
     delete updates.initialRemark;
     if (Object.prototype.hasOwnProperty.call(updates, 'followUpDate')) {
@@ -349,7 +370,9 @@ exports.updateLead = async (req, res) => {
     else if (Object.prototype.hasOwnProperty.call(updates, 'assignedTo')) {
       if (updates.assignedTo) {
         const employee = await findEmployeeAssignee(updates.assignedTo);
-        if (!employee) return res.status(400).json({ success: false, message: 'Sales owner not found' });
+        if (!employee || (leadCompanyId && String(employee.company || '') !== String(leadCompanyId))) {
+          return res.status(400).json({ success: false, message: 'Sales owner not found' });
+        }
         updates.assignedTo = employee._id;
       } else {
         updates.assignedTo = null;
@@ -385,8 +408,11 @@ exports.deleteLead = async (req, res) => {
     return res.status(403).json({ success: false, message: 'Only Sales managers can delete leads' });
   }
   try {
+    if (!mongoose.isValidObjectId(req.params.id)) {
+      return res.status(400).json({ success: false, message: 'Invalid lead id' });
+    }
     const data = await Lead.findOneAndUpdate(
-      { _id: req.params.id, isDeleted: { $ne: true } },
+      await applyTenantScope({ _id: req.params.id, isDeleted: { $ne: true } }, req.user, 'lead'),
       { isDeleted: true, updatedAt: new Date() },
       { new: true },
     );
@@ -403,11 +429,17 @@ exports.assignLead = async (req, res) => {
     return res.status(403).json({ success: false, message: 'Only Sales managers can assign leads' });
   }
   try {
+    if (!mongoose.isValidObjectId(req.params.id)) {
+      return res.status(400).json({ success: false, message: 'Invalid lead id' });
+    }
+    const leadCompanyId = await getTenantCompanyId(req.user);
     const assignment = req.body.employeeId || req.body.assignedTo;
     const employee = await findEmployeeAssignee(assignment);
-    if (assignment && !employee) return res.status(400).json({ success: false, message: 'Sales owner not found' });
+    if (assignment && (!employee || (leadCompanyId && String(employee.company || '') !== String(leadCompanyId)))) {
+      return res.status(400).json({ success: false, message: 'Sales owner not found' });
+    }
     const data = await Lead.findOneAndUpdate(
-      { _id: req.params.id, isDeleted: { $ne: true } },
+      await applyTenantScope({ _id: req.params.id, isDeleted: { $ne: true } }, req.user, 'lead'),
       { assignedTo: employee?._id || null, updatedAt: new Date() },
       { new: true },
     );
@@ -426,6 +458,9 @@ exports.assignLead = async (req, res) => {
 
 exports.changeStatus = async (req, res) => {
   try {
+    if (!mongoose.isValidObjectId(req.params.id)) {
+      return res.status(400).json({ success: false, message: 'Invalid lead id' });
+    }
     const data = await Lead.findOneAndUpdate(
       await leadAccessQuery(req, req.params.id),
       { status: req.body.status, updatedAt: new Date() },
@@ -440,6 +475,9 @@ exports.changeStatus = async (req, res) => {
 
 exports.addNote = async (req, res) => {
   try {
+    if (!mongoose.isValidObjectId(req.params.id)) {
+      return res.status(400).json({ success: false, message: 'Invalid lead id' });
+    }
     const lead = await Lead.findOne(await leadAccessQuery(req, req.params.id));
     if (!lead) return res.status(404).json({ success: false, message: 'Lead not found' });
 
@@ -468,6 +506,9 @@ exports.addNote = async (req, res) => {
 
 exports.addCommunication = async (req, res) => {
   try {
+    if (!mongoose.isValidObjectId(req.params.id)) {
+      return res.status(400).json({ success: false, message: 'Invalid lead id' });
+    }
     const lead = await Lead.findOne(await leadAccessQuery(req, req.params.id));
     if (!lead) return res.status(404).json({ success: false, message: 'Lead not found' });
 
@@ -519,17 +560,28 @@ exports.addCommunication = async (req, res) => {
 
 exports.convertLead = async (req, res) => {
   try {
+    if (!mongoose.isValidObjectId(req.params.id)) {
+      return res.status(400).json({ success: false, message: 'Invalid lead id' });
+    }
     const lead = await Lead.findOne(await leadAccessQuery(req, req.params.id));
     if (!lead) return res.status(404).json({ success: false, message: 'Lead not found' });
+    const tenantCompanyId = lead.tenantCompany || (await getTenantCompanyId(req.user)) || null;
     const client = await Client.create({
+      company: tenantCompanyId,
       name: lead.name,
       email: lead.email,
       phone: lead.phone,
-      company: lead.company,
+      companyName: undefined,
       status: 'prospect',
+      createdBy: req.user._id,
     });
+    if (lead.company) {
+      client.company = lead.company;
+      await client.save().catch(() => {});
+    }
     const employee = lead.assignedTo ? await Employee.findById(lead.assignedTo).select('user') : null;
     const deal = await Deal.create({
+      tenantCompany: tenantCompanyId,
       title: req.body.title || `${lead.name} Deal`,
       name: lead.name,
       leadId: lead._id,
@@ -540,6 +592,7 @@ exports.convertLead = async (req, res) => {
       company: lead.company,
       value: lead.value || 0,
       assignedTo: employee?.user || req.user._id,
+      createdBy: req.user._id,
     });
     lead.convertedToClient = client._id;
     lead.status = 'converted';
@@ -557,27 +610,30 @@ exports.bulkAssignLeads = async (req, res) => {
   }
   try {
     const { leadIds, employeeId, assignedTo } = req.body;
-    if (!Array.isArray(leadIds) || leadIds.length === 0) {
+    const validLeadIds = Array.isArray(leadIds) ? leadIds.filter((id) => mongoose.isValidObjectId(id)) : [];
+    if (validLeadIds.length === 0) {
       return res.status(400).json({ success: false, message: 'Please provide an array of lead IDs to assign' });
     }
 
+    const leadCompanyId = await getTenantCompanyId(req.user);
     const target = employeeId || assignedTo;
     let employee = null;
     if (target) {
       employee = await findEmployeeAssignee(target);
-      if (!employee) {
+      if (!employee || (leadCompanyId && String(employee.company || '') !== String(leadCompanyId))) {
         return res.status(404).json({ success: false, message: 'Assigned employee was not found' });
       }
     }
 
     const assignedEmployeeId = employee ? employee._id : null;
+    const scopedFilter = await applyTenantScope({ _id: { $in: validLeadIds }, isDeleted: { $ne: true } }, req.user, 'lead');
     const result = await Lead.updateMany(
-      { _id: { $in: leadIds }, isDeleted: { $ne: true } },
+      scopedFilter,
       { assignedTo: assignedEmployeeId, updatedAt: new Date() }
     );
     if (typeof FollowUp.updateMany === 'function') {
       await FollowUp.updateMany(
-        { type: 'lead', relatedId: { $in: leadIds }, status: { $in: ['pending', 'overdue'] } },
+        { type: 'lead', relatedId: { $in: validLeadIds }, status: { $in: ['pending', 'overdue'] } },
         { $set: { assignedTo: assignedEmployeeId, updatedAt: new Date() } }
       ).catch(() => {});
     }
@@ -587,7 +643,7 @@ exports.bulkAssignLeads = async (req, res) => {
       await Notification.create({
         user: employee.user,
         title: '🎯 Leads Assigned',
-        message: `${leadIds.length} lead(s) have been assigned to you by Admin.`,
+        message: `${validLeadIds.length} lead(s) have been assigned to you by Admin.`,
         type: 'reminder',
         actionUrl: '/sales/leads',
       }).catch(() => {});
@@ -606,14 +662,16 @@ exports.bulkAssignLeads = async (req, res) => {
 exports.bulkUpdateStatus = async (req, res) => {
   try {
     const { leadIds, status } = req.body;
-    if (!Array.isArray(leadIds) || leadIds.length === 0 || !status) {
+    const validLeadIds = Array.isArray(leadIds) ? leadIds.filter((id) => mongoose.isValidObjectId(id)) : [];
+    if (validLeadIds.length === 0 || !status) {
       return res.status(400).json({ success: false, message: 'Please provide lead IDs and new status' });
     }
 
-    const query = { _id: { $in: leadIds }, isDeleted: { $ne: true } };
+    const baseQuery = { _id: { $in: validLeadIds }, isDeleted: { $ne: true } };
     if (!canManageSalesTeam(req.user)) {
-      query.assignedTo = { $in: await getOwnLeadAssignment(req.user) };
+      baseQuery.assignedTo = { $in: await getOwnLeadAssignment(req.user) };
     }
+    const query = await applyTenantScope(baseQuery, req.user, 'lead');
 
     const result = await Lead.updateMany(query, { status, updatedAt: new Date() });
     res.json({
@@ -632,12 +690,18 @@ exports.bulkDeleteLeads = async (req, res) => {
   }
   try {
     const { leadIds } = req.body;
-    if (!Array.isArray(leadIds) || leadIds.length === 0) {
+    const validLeadIds = Array.isArray(leadIds) ? leadIds.filter((id) => mongoose.isValidObjectId(id)) : [];
+    if (validLeadIds.length === 0) {
       return res.status(400).json({ success: false, message: 'Please provide lead IDs to delete' });
     }
 
+    const scopedFilter = await applyTenantScope(
+      { _id: { $in: validLeadIds }, isDeleted: { $ne: true } },
+      req.user,
+      'lead'
+    );
     const result = await Lead.updateMany(
-      { _id: { $in: leadIds } },
+      scopedFilter,
       { isDeleted: true, updatedAt: new Date() }
     );
 
@@ -647,7 +711,7 @@ exports.bulkDeleteLeads = async (req, res) => {
       'sales',
       'LeadBulk',
       null,
-      { count: result.modifiedCount, leadIds: leadIds.slice(0, 20) },
+      { count: result.modifiedCount, leadIds: validLeadIds.slice(0, 20) },
       req.ip
     );
 

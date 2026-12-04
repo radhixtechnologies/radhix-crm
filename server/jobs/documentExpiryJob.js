@@ -36,7 +36,7 @@ const documentExpiryJob = cron.schedule('0 9 * * *', async () => {
         return expiryDate <= warningDate && expiryDate >= today;
       });
 
-      if (expiringDocs.length > 0) {
+      if (expiringDocs.length > 0 && employee.user?._id) {
         try {
           const docNames = expiringDocs.map(d => d.name).join(', ');
           const daysUntilExpiry = Math.ceil(

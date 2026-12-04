@@ -63,6 +63,12 @@ const subscriptionPlanSchema = new mongoose.Schema(
         default: 1,
       },
     },
+    maxSuites: {
+      type: Number,
+      default: 1,
+      min: 1,
+      max: 11,
+    },
     allowedSuites: [
       {
         type: String,

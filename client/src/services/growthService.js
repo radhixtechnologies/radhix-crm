@@ -14,8 +14,8 @@ export const growthService = {
   sendWhatsAppReply: (data) => api.post('/marketing/whatsapp/inbox/send', data),
   simulateWhatsAppReply: (data) => api.post('/marketing/whatsapp/inbox/simulate-reply', data),
   getAuditLogs: (params = {}) => api.get('/employees/activity-logs', { params }),
-  getPublicBookingConfig: (vertical = '') =>
-    api.get(vertical ? `/industry-automation/public/book/${encodeURIComponent(vertical)}` : '/industry-automation/public/book'),
+  getPublicBookingConfig: (vertical = '', params = {}) =>
+    api.get(vertical ? `/industry-automation/public/book/${encodeURIComponent(vertical)}` : '/industry-automation/public/book', { params }),
   submitPublicBooking: (data) => api.post('/industry-automation/public/book', data),
   getIndustryAutomationDashboard: (params = {}) => api.get('/industry-automation/dashboard', { params }),
   updateIndustryBookingStatus: (id, status) => api.patch(`/industry-automation/bookings/${id}/status`, { status }),

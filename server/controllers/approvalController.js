@@ -1,8 +1,10 @@
+const mongoose = require('mongoose');
 const Leave = require('../models/Leave');
 const Expense = require('../models/Expense');
 const ExitRequest = require('../models/ExitRequest');
 const DailyUpdate = require('../models/DailyUpdate');
 const Employee = require('../models/Employee');
+const { applyTenantScope } = require('../utils/tenantHelper');
 
 const roleSlug = (user) => typeof user?.role === 'object' ? user.role?.slug : user?.role;
 const isManagerOrAdmin = (user) => {
@@ -25,8 +27,15 @@ exports.getPendingApprovals = async (req, res) => {
 
     const { type = 'all', page = 1, limit = 50 } = req.query;
 
+    const [leaveFilter, expenseFilter, exitFilter, standupFilter] = await Promise.all([
+      applyTenantScope({ status: 'pending' }, req.user, 'leave'),
+      applyTenantScope({ status: 'pending' }, req.user, 'default'),
+      applyTenantScope({ status: { $in: ['submitted', 'under_review'] } }, req.user, 'attendance'),
+      applyTenantScope({ status: 'submitted' }, req.user, 'attendance'),
+    ]);
+
     const [pendingLeaves, pendingExpenses, pendingExits, unreviewedUpdates] = await Promise.all([
-      Leave.find({ status: 'pending' })
+      Leave.find(leaveFilter)
         .populate({
           path: 'employee',
           select: 'employeeId department designation user',
@@ -36,7 +45,7 @@ exports.getPendingApprovals = async (req, res) => {
         .limit(50)
         .lean(),
 
-      Expense.find({ status: 'pending' })
+      Expense.find(expenseFilter)
         .populate({
           path: 'paidBy',
           select: 'employeeId department designation user',
@@ -47,7 +56,7 @@ exports.getPendingApprovals = async (req, res) => {
         .limit(50)
         .lean(),
 
-      ExitRequest.find({ status: { $in: ['submitted', 'under_review'] } })
+      ExitRequest.find(exitFilter)
         .populate({
           path: 'employee',
           select: 'employeeId department designation user',
@@ -57,7 +66,7 @@ exports.getPendingApprovals = async (req, res) => {
         .limit(50)
         .lean(),
 
-      DailyUpdate.find({ status: 'submitted' })
+      DailyUpdate.find(standupFilter)
         .populate({
           path: 'employee',
           select: 'employeeId department designation user',
@@ -212,11 +221,15 @@ exports.processApproval = async (req, res) => {
       throw fail('Action must be either "approve" or "reject"', 400);
     }
 
+    if (!mongoose.isValidObjectId(id)) {
+      throw fail('Invalid record id', 400);
+    }
+
     let updatedRecord = null;
     let successMessage = '';
 
     if (type === 'leave') {
-      const leave = await Leave.findById(id);
+      const leave = await Leave.findOne(await applyTenantScope({ _id: id }, req.user, 'leave'));
       if (!leave) throw fail('Leave request not found', 404);
 
       leave.status = action === 'approve' ? 'approved' : 'rejected';
@@ -229,7 +242,7 @@ exports.processApproval = async (req, res) => {
       updatedRecord = leave;
       successMessage = `Leave application ${action === 'approve' ? 'approved' : 'rejected'} successfully`;
     } else if (type === 'expense') {
-      const expense = await Expense.findById(id);
+      const expense = await Expense.findOne(await applyTenantScope({ _id: id }, req.user, 'default'));
       if (!expense) throw fail('Expense claim not found', 404);
 
       expense.status = action === 'approve' ? 'approved' : 'rejected';
@@ -238,7 +251,7 @@ exports.processApproval = async (req, res) => {
       updatedRecord = expense;
       successMessage = `Expense claim ${action === 'approve' ? 'approved' : 'rejected'} successfully`;
     } else if (type === 'exit') {
-      const exitReq = await ExitRequest.findById(id);
+      const exitReq = await ExitRequest.findOne(await applyTenantScope({ _id: id }, req.user, 'attendance'));
       if (!exitReq) throw fail('Exit request not found', 404);
 
       exitReq.status = action === 'approve' ? 'approved' : 'rejected';
@@ -252,7 +265,7 @@ exports.processApproval = async (req, res) => {
       updatedRecord = exitReq;
       successMessage = `Exit request ${action === 'approve' ? 'approved' : 'rejected'} successfully`;
     } else if (type === 'standup') {
-      const update = await DailyUpdate.findById(id);
+      const update = await DailyUpdate.findOne(await applyTenantScope({ _id: id }, req.user, 'attendance'));
       if (!update) throw fail('Daily work update not found', 404);
 
       update.status = 'reviewed';

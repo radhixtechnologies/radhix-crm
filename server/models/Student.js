@@ -4,7 +4,6 @@ const studentSchema = new mongoose.Schema({
   studentId: {
     type: String,
     required: [true, 'Student ID is required'],
-    unique: true,
     uppercase: true,
     trim: true,
   },
@@ -74,6 +73,7 @@ const studentSchema = new mongoose.Schema({
   },
 }, { timestamps: true });
 
+studentSchema.index({ company: 1, studentId: 1 }, { unique: true });
 studentSchema.index({ enrolledCourse: 1 });
 studentSchema.index({ enrolledBatch: 1 });
 studentSchema.index({ inquiry: 1 }, { sparse: true });

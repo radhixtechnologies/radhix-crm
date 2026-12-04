@@ -8,6 +8,7 @@ import {
   FiSearch,
   FiEye,
   FiPlus,
+  FiPrinter,
   FiTrendingUp,
   FiUsers,
 } from 'react-icons/fi';
@@ -48,6 +49,7 @@ const InstituteFees = () => {
   });
   const [savingPayment, setSavingPayment] = useState(false);
   const [paymentError, setPaymentError] = useState('');
+  const [viewingReceipt, setViewingReceipt] = useState(null);
 
   // Load courses & batches
   useEffect(() => {
@@ -108,9 +110,17 @@ const InstituteFees = () => {
     setPaymentError('');
 
     try {
-      await instituteService.recordPayment(selectedFee._id, paymentForm);
-      setSuccessMsg(`Payment of ₹${paymentForm.amount} recorded successfully for ${selectedFee.student?.name}!`);
+      const res = await instituteService.recordPayment(selectedFee._id, paymentForm);
+      setSuccessMsg(`Payment of ₹${paymentForm.amount} recorded successfully for ${selectedFee.student?.name || 'student'}!`);
       setTimeout(() => setSuccessMsg(''), 5000);
+      if (res.data?.receipt) {
+        setViewingReceipt({
+          receipt: res.data.receipt,
+          studentName: selectedFee.student?.name || 'Student',
+          studentId: selectedFee.student?.studentId || '',
+          courseName: selectedFee.course?.name || '',
+        });
+      }
       setSelectedFee(null);
       await fetchFees();
     } catch (err) {
@@ -325,7 +335,8 @@ const InstituteFees = () => {
                         <button
                           type="button"
                           className="institute-btn-secondary institute-btn-sm"
-                          onClick={() => navigate(`/institute/students/${student?._id}`)}
+                          disabled={!student?._id}
+                          onClick={() => student?._id && navigate(`/institute/students/${student._id}`)}
                         >
                           <FiEye /> View Ledger
                         </button>
@@ -413,6 +424,60 @@ const InstituteFees = () => {
               </button>
             </div>
           </form>
+        </Modal>
+      )}
+
+      {viewingReceipt && (
+        <Modal
+          isOpen={!!viewingReceipt}
+          onClose={() => setViewingReceipt(null)}
+          title="Payment Acknowledgment Receipt"
+          size="md"
+        >
+          <div style={{ padding: '16px', background: '#fafafa', border: '1px dashed #cbd5e1', borderRadius: '8px' }}>
+            <div style={{ textAlign: 'center', borderBottom: '1px solid #e2e8f0', paddingBottom: '12px', marginBottom: '14px' }}>
+              <h2 style={{ margin: '0 0 4px', fontSize: '18px', color: '#1e293b' }}>FEE RECEIPT</h2>
+              <div style={{ fontSize: '12px', color: '#64748b' }}>Fee Payment Acknowledgment</div>
+            </div>
+            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px', fontSize: '13px', marginBottom: '16px' }}>
+              <div>
+                <span style={{ color: '#64748b' }}>Receipt Number:</span><br />
+                <strong style={{ fontFamily: 'monospace', color: '#4f46e5' }}>{viewingReceipt.receipt.receiptNumber}</strong>
+              </div>
+              <div>
+                <span style={{ color: '#64748b' }}>Date of Payment:</span><br />
+                <strong>{viewingReceipt.receipt.paidAt ? new Date(viewingReceipt.receipt.paidAt).toLocaleDateString() : '—'}</strong>
+              </div>
+              <div>
+                <span style={{ color: '#64748b' }}>Student:</span><br />
+                <strong>{viewingReceipt.studentName} {viewingReceipt.studentId ? `(${viewingReceipt.studentId})` : ''}</strong>
+              </div>
+              <div>
+                <span style={{ color: '#64748b' }}>Course:</span><br />
+                <strong>{viewingReceipt.courseName || '—'}</strong>
+              </div>
+              <div>
+                <span style={{ color: '#64748b' }}>Payment Mode:</span><br />
+                <strong style={{ textTransform: 'uppercase' }}>{viewingReceipt.receipt.paymentMethod || '—'}</strong>
+              </div>
+              <div>
+                <span style={{ color: '#64748b' }}>Reference ID:</span><br />
+                <strong>{viewingReceipt.receipt.transactionReference || 'N/A'}</strong>
+              </div>
+            </div>
+            <div style={{ background: '#ecfdf5', border: '1px solid #a7f3d0', padding: '12px', borderRadius: '6px', textAlign: 'center', marginBottom: '12px' }}>
+              <div style={{ fontSize: '12px', color: '#065f46', textTransform: 'uppercase' }}>Amount Received</div>
+              <div style={{ fontSize: '24px', fontWeight: 800, color: '#059669' }}>₹{viewingReceipt.receipt.amount}</div>
+            </div>
+          </div>
+          <div className="institute-form-actions" style={{ marginTop: '16px' }}>
+            <button type="button" className="institute-btn-secondary" onClick={() => window.print()}>
+              <FiPrinter /> Print Receipt
+            </button>
+            <button type="button" className="institute-btn-primary" onClick={() => setViewingReceipt(null)}>
+              Close
+            </button>
+          </div>
         </Modal>
       )}
     </div>

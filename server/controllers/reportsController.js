@@ -1,7 +1,15 @@
 const Lead = require('../models/Lead');
 const Deal = require('../models/Deal');
 const Campaign = require('../models/Campaign');
+const Employee = require('../models/Employee');
 const User = require('../models/User');
+const { hasModulePermission } = require('../middlewares/auth');
+const {
+  applyTenantScope,
+  isTeamManagerOrAdmin,
+  intersectQuery,
+  resolveOwnAssigneeIds,
+} = require('../utils/tenantHelper');
 
 const getDateRange = (query) => {
   const range = {};
@@ -17,7 +25,18 @@ const getDateRange = (query) => {
 exports.getLeadConversionReport = async (req, res) => {
   try {
     const dateRange = getDateRange(req.query);
-    const match = dateRange ? { createdAt: dateRange } : {};
+    let baseMatch = { isDeleted: { $ne: true } };
+    if (dateRange) baseMatch.createdAt = dateRange;
+
+    if (!isTeamManagerOrAdmin(req.user)) {
+      const { ownUserId, assigneeIds } = await resolveOwnAssigneeIds(req.user);
+      const ownerCond = ownUserId
+        ? { $or: [{ assignedTo: { $in: assigneeIds } }, { createdBy: ownUserId }] }
+        : { assignedTo: { $in: assigneeIds } };
+      baseMatch = intersectQuery(baseMatch, ownerCond);
+    }
+
+    const match = await applyTenantScope(baseMatch, req.user, 'lead');
     const grouped = await Lead.aggregate([
       { $match: match },
       {
@@ -49,8 +68,22 @@ exports.getLeadConversionReport = async (req, res) => {
 exports.getSalesPerformanceReport = async (req, res) => {
   try {
     const dateRange = getDateRange(req.query);
+    let baseDealMatch = {
+      isDeleted: { $ne: true },
+      $or: [{ status: 'won' }, { stage: 'closed-won' }],
+    };
+
+    if (!isTeamManagerOrAdmin(req.user)) {
+      const { ownUserId, assigneeIds } = await resolveOwnAssigneeIds(req.user);
+      const ownerCond = ownUserId
+        ? { $or: [{ assignedTo: { $in: assigneeIds } }, { createdBy: ownUserId }] }
+        : { assignedTo: { $in: assigneeIds } };
+      baseDealMatch = intersectQuery(baseDealMatch, ownerCond);
+    }
+
+    const dealMatch = await applyTenantScope(baseDealMatch, req.user, 'deal');
     const pipeline = [
-      { $match: { status: 'won', isDeleted: { $ne: true } } },
+      { $match: dealMatch },
       {
         $addFields: {
           reportDate: { $ifNull: ['$closedDate', { $ifNull: ['$wonDate', '$updatedAt'] }] },
@@ -62,19 +95,30 @@ exports.getSalesPerformanceReport = async (req, res) => {
       $group: {
         _id: '$assignedTo',
         dealsWon: { $sum: 1 },
-        revenue: { $sum: '$value' },
+        revenue: { $sum: { $ifNull: ['$value', 0] } },
       },
     });
 
     const grouped = await Deal.aggregate(pipeline);
-    const assignedUserIds = grouped.map((item) => item._id).filter(Boolean);
-    const users = await User.find({ _id: { $in: assignedUserIds } }).select('name email').lean();
+    const assignedIds = grouped.map((item) => item._id).filter(Boolean);
+    const [users, employees] = assignedIds.length
+      ? await Promise.all([
+          User.find({ _id: { $in: assignedIds } }).select('name email').lean(),
+          Employee.find({ _id: { $in: assignedIds } }).populate('user', 'name email').select('employeeId user').lean(),
+        ])
+      : [[], []];
     const usersById = new Map(users.map((user) => [user._id.toString(), user]));
-    const data = grouped.map((item) => ({
-      name: usersById.get(item._id?.toString())?.name || 'Unassigned',
-      dealsWon: item.dealsWon,
-      revenue: item.revenue,
-    }));
+    const empsById = new Map(employees.map((emp) => [emp._id.toString(), emp]));
+    const data = grouped.map((item) => {
+      const key = item._id ? item._id.toString() : '';
+      const emp = empsById.get(key);
+      const usr = usersById.get(key);
+      return {
+        name: emp?.user?.name || usr?.name || emp?.employeeId || 'Unassigned',
+        dealsWon: item.dealsWon,
+        revenue: item.revenue,
+      };
+    });
 
     res.json({ success: true, data });
   } catch (error) {
@@ -84,8 +128,16 @@ exports.getSalesPerformanceReport = async (req, res) => {
 
 exports.getMarketingROIReport = async (req, res) => {
   try {
+    const canViewMarketing = isTeamManagerOrAdmin(req.user) || (await hasModulePermission(req.user, 'marketing'));
+    if (!canViewMarketing) {
+      return res.status(403).json({ success: false, message: 'Access denied to marketing ROI report' });
+    }
     const dateRange = getDateRange(req.query);
-    const query = dateRange ? { createdAt: dateRange } : {};
+    let baseQuery = dateRange ? { createdAt: dateRange } : {};
+    if (!isTeamManagerOrAdmin(req.user)) {
+      baseQuery = intersectQuery(baseQuery, { createdBy: req.user._id });
+    }
+    const query = await applyTenantScope(baseQuery, req.user, 'default');
     const data = await Campaign.find(query, 'name budget actualSpend roi metrics').sort({ createdAt: -1 });
     res.json({ success: true, data });
   } catch (error) {

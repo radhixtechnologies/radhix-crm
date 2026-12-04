@@ -6,9 +6,24 @@ const Lead = require('../../models/Lead');
 const Employee = require('../../models/Employee');
 const Company = require('../../models/Company');
 const SubscriptionPlan = require('../../models/SubscriptionPlan');
-const { getTenantCompanyId } = require('../../utils/tenantHelper');
+const {
+    applyTenantScope,
+    getTenantCompanyId,
+    isTeamManagerOrAdmin,
+    intersectQuery,
+    resolveOwnAssigneeIds,
+} = require('../../utils/tenantHelper');
 const { asyncHandler } = require('../../utils/asyncHandler');
 const AppError = require('../../utils/AppError');
+
+const removeUploadedFile = async (filePath) => {
+    if (!filePath) return;
+    try {
+        await fs.promises.unlink(filePath);
+    } catch (error) {
+        if (error.code !== 'ENOENT') throw error;
+    }
+};
 
 /**
  * Validate email format
@@ -357,10 +372,7 @@ exports.previewLeads = asyncHandler(async (req, res) => {
             };
         });
 
-        // Cleanup temp file safely
-        if (fs.existsSync(filePath)) {
-            try { fs.unlinkSync(filePath); } catch (_) {}
-        }
+        await removeUploadedFile(filePath);
 
         res.status(200).json({
             success: true,
@@ -373,9 +385,7 @@ exports.previewLeads = asyncHandler(async (req, res) => {
             },
         });
     } catch (error) {
-        if (fs.existsSync(filePath)) {
-            try { fs.unlinkSync(filePath); } catch (_) {}
-        }
+        await removeUploadedFile(filePath);
         if (error instanceof AppError) throw error;
         throw new AppError(`Preview failed: ${error.message}`, 500);
     }
@@ -519,10 +529,7 @@ exports.importLeads = asyncHandler(async (req, res) => {
             }
         }
 
-        // Cleanup temp file safely
-        if (fs.existsSync(filePath)) {
-            try { fs.unlinkSync(filePath); } catch (_) {}
-        }
+        await removeUploadedFile(filePath);
 
         const msg = `${results.total} rows parsed → ${results.success.length} successfully imported → ${results.failed.length} skipped${results.failed.length > 0 ? ' (duplicate or invalid)' : ''}`;
 
@@ -533,9 +540,7 @@ exports.importLeads = asyncHandler(async (req, res) => {
         });
 
     } catch (error) {
-        if (fs.existsSync(filePath)) {
-            try { fs.unlinkSync(filePath); } catch (_) {}
-        }
+        await removeUploadedFile(filePath);
         if (error instanceof AppError) throw error;
         throw new AppError(`Import process failed: ${error.message}`, 500);
     }
@@ -545,12 +550,22 @@ exports.importLeads = asyncHandler(async (req, res) => {
  * Export Leads to CSV
  */
 exports.exportLeads = asyncHandler(async (req, res) => {
-    const leadCompanyId = await getTenantCompanyId(req.user);
-    const filter = { isDeleted: { $ne: true } };
-    if (leadCompanyId) filter.tenantCompany = leadCompanyId;
+    let baseFilter = { isDeleted: { $ne: true } };
+    if (!isTeamManagerOrAdmin(req.user)) {
+        const { ownUserId, assigneeIds } = await resolveOwnAssigneeIds(req.user);
+        const ownerCond = ownUserId
+            ? { $or: [{ assignedTo: { $in: assigneeIds } }, { createdBy: ownUserId }] }
+            : { assignedTo: { $in: assigneeIds } };
+        baseFilter = intersectQuery(baseFilter, ownerCond);
+    }
+    const filter = await applyTenantScope(baseFilter, req.user, 'lead');
 
     const leads = await Lead.find(filter)
-        .populate('assignedTo', 'name email employeeId')
+        .populate({
+            path: 'assignedTo',
+            select: 'user employeeId',
+            populate: { path: 'user', select: 'name email' },
+        })
         .sort({ createdAt: -1 });
 
     const workbook = new ExcelJS.Workbook();
@@ -583,7 +598,7 @@ exports.exportLeads = asyncHandler(async (req, res) => {
             score: l.qualificationScore || 0,
             value: l.value || 0,
             source: l.source || 'website',
-            assignedTo: l.assignedTo?.name || l.assignedTo?.employeeId || 'Unassigned',
+            assignedTo: l.assignedTo?.user?.name || l.assignedTo?.name || l.assignedTo?.employeeId || 'Unassigned',
             createdAt: l.createdAt ? new Date(l.createdAt).toLocaleDateString('en-IN') : '',
         });
     });

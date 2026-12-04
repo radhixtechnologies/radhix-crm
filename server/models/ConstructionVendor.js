@@ -9,6 +9,7 @@ const constructionVendorSchema = new mongoose.Schema({
   address: { type: String, default: '', trim: true, maxlength: 300 },
   notes: { type: String, default: '', trim: true, maxlength: 2000 },
   status: { type: String, enum: ['active', 'inactive'], default: 'active' },
+  tenantCompany: { type: mongoose.Schema.Types.ObjectId, ref: 'Company', index: true, default: null },
   createdBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User', required: true },
 }, { timestamps: true });
 

@@ -23,7 +23,7 @@ const ProposalTable = ({
     try {
       await salesService.emailProposal(id);
       alert('Proposal email sent successfully');
-    } catch (error) {
+    } catch {
       alert('Failed to send email');
     }
   };
@@ -36,7 +36,7 @@ const ProposalTable = ({
           alert('Proposal converted to invoice successfully');
           navigate(`/finance/invoices/${res.data.data._id}`);
         }
-      } catch (error) {
+      } catch {
         alert('Failed to convert proposal');
       }
     }

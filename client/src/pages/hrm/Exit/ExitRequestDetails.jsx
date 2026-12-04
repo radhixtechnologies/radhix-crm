@@ -6,13 +6,12 @@ import { FiArrowLeft, FiCheckCircle, FiClock, FiFileText, FiDollarSign, FiLock, 
 import Loader from '../../../components/common/Loader';
 import { formatDate } from '../../../utils/format';
 import '../../../styles/hrm/exit.css';
-
-const API_ROOT = (import.meta.env.VITE_API_URL || 'http://localhost:5000/api').replace(/\/api\/?$/, '');
+import { SERVER_ORIGIN as API_ROOT } from '../../../services/api';
 
 const ExitRequestDetails = () => {
     const { id } = useParams();
     const navigate = useNavigate();
-    const { user, roleSlug } = useAuth();
+    const {  roleSlug } = useAuth();
     const [request, setRequest] = useState(null);
     const [tasks, setTasks] = useState([]);
     const [settlement, setSettlement] = useState(null);
@@ -41,7 +40,7 @@ const ExitRequestDetails = () => {
             setLoading(true);
             const [reqRes, tasksRes, settlementRes] = await Promise.all([
                 hrmService.getExitRequest(id),
-                hrmService.getExitTasks(id).catch(e => ({ data: { data: [] } })), // specific to exit ID
+                hrmService.getExitTasks(id).catch(() => ({ data: { data: [] } })), // specific to exit ID
                 hrmService.getFinalSettlement(id)
                     .then(res => ({ data: res.data }))
                     .catch(e => {

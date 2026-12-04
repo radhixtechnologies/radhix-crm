@@ -1,20 +1,46 @@
+const mongoose = require('mongoose');
 const Quotation = require('../../models/Quotation');
 const Company = require('../../models/Company');
 const Deal = require('../../models/Deal');
 const Notification = require('../../models/Notification');
+const {
+  applyTenantScope,
+  getTenantCompanyId,
+  isTeamManagerOrAdmin,
+  intersectQuery,
+  resolveOwnAssigneeIds,
+} = require('../../utils/tenantHelper');
+
+const buildQuotationAccessQuery = async (baseQuery, user) => {
+  let query = { ...(baseQuery || {}) };
+  if (!isTeamManagerOrAdmin(user)) {
+    const { ownUserId, assigneeIds } = await resolveOwnAssigneeIds(user);
+    const dealOwnerCond = ownUserId
+      ? { $or: [{ assignedTo: { $in: assigneeIds } }, { createdBy: ownUserId }] }
+      : { assignedTo: { $in: assigneeIds } };
+    const ownDealIds = await Deal.find(await applyTenantScope({ isDeleted: { $ne: true }, ...dealOwnerCond }, user, 'deal')).distinct('_id');
+    const conds = [
+      ...(ownUserId ? [{ createdBy: ownUserId }] : []),
+      ...(ownDealIds.length > 0 ? [{ deal: { $in: ownDealIds } }] : []),
+    ];
+    query = intersectQuery(query, conds.length > 0 ? { $or: conds } : { _id: null });
+  }
+  return applyTenantScope(query, user, 'quotation');
+};
 const crypto = require('crypto');
 const fs = require('fs');
 const path = require('path');
 
 const sendError = (res, error) => res.status(error.statusCode || 500).json({ success: false, message: error.message });
-const normalizeOptionalReferences = (body) => {
+const escapeRegex = (val) => String(val || '').replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+const normalizeOptionalReferences = (body = {}) => {
   const normalized = { ...body };
   ['client', 'contact', 'deal'].forEach((field) => {
     if (normalized[field] === '') normalized[field] = null;
   });
   return normalized;
 };
-const calculate = (body) => {
+const calculate = (body = {}) => {
   const items = Array.isArray(body.items) ? body.items : [];
   const subtotal = items.reduce((sum, item) => sum + (Number(item.quantity) || 0) * (Number(item.unitPrice) || 0), 0);
   const lineDiscount = items.reduce((sum, item) => { const amount = (Number(item.quantity) || 0) * (Number(item.unitPrice) || 0); return sum + amount * (Number(item.discount) || 0) / 100; }, 0);
@@ -27,16 +53,31 @@ const calculate = (body) => {
   const total = body.taxInclusive ? taxable : taxable + taxAmount;
   return { subtotal, totalDiscount, taxAmount, grandTotal: total, total };
 };
-const queryOptions = (req) => { const { page = 1, limit = 10, status, search } = req.query; const query = { isDeleted: { $ne: true } }; if (status) query.status = status; if (search) query.quotationName = { $regex: search, $options: 'i' }; return { query, page: Math.max(1, Number(page)), limit: Math.min(100, Math.max(1, Number(limit))) }; };
-exports.getQuotations = async (req, res) => { try { const { query, page, limit } = queryOptions(req); const [data, total] = await Promise.all([Quotation.find(query).sort({ createdAt: -1 }).skip((page - 1) * limit).limit(limit).populate('client', 'name company email').populate('deal', 'title name value').lean(), Quotation.countDocuments(query)]); res.json({ success: true, data, total, page, pages: Math.ceil(total / limit) }); } catch (e) { sendError(res, e); } };
-exports.getQuotation = async (req, res) => { try { const data = await Quotation.findOne({ _id: req.params.id, isDeleted: { $ne: true } }).populate('client').populate('contact').populate('deal'); if (!data) return res.status(404).json({ success: false, message: 'Quotation not found' }); res.json({ success: true, data }); } catch (e) { sendError(res, e); } };
-exports.createQuotation = async (req, res) => { try { const body = normalizeOptionalReferences(req.body); const count = await Quotation.countDocuments(); const data = await Quotation.create({ ...body, quotationNumber: `QUO-${String(count + 1).padStart(6, '0')}`, ...calculate(body) }); res.status(201).json({ success: true, data }); } catch (e) { sendError(res, e); } };
-exports.updateQuotation = async (req, res) => { try { const body = normalizeOptionalReferences(req.body); const data = await Quotation.findOneAndUpdate({ _id: req.params.id, isDeleted: { $ne: true } }, { ...body, ...calculate(body) }, { new: true, runValidators: true }); if (!data) return res.status(404).json({ success: false, message: 'Quotation not found' }); res.json({ success: true, data }); } catch (e) { sendError(res, e); } };
-exports.deleteQuotation = async (req, res) => { try { const data = await Quotation.findByIdAndUpdate(req.params.id, { isDeleted: true }, { new: true }); if (!data) return res.status(404).json({ success: false, message: 'Quotation not found' }); res.json({ success: true, message: 'Quotation deleted' }); } catch (e) { sendError(res, e); } };
-exports.sendQuotation = async (req, res) => { try { const data = await Quotation.findByIdAndUpdate(req.params.id, { status: 'sent', emailSent: true, emailSentAt: new Date() }, { new: true }); if (!data) return res.status(404).json({ success: false, message: 'Quotation not found' }); res.json({ success: true, data, message: 'Quotation marked as sent' }); } catch (e) { sendError(res, e); } };
+const nextPrefixedNumber = async (Model, field, prefix, scopeFilter) => {
+  const count = await Model.countDocuments(scopeFilter);
+  const latest = await Model.findOne(scopeFilter).sort({ createdAt: -1 }).select(field).lean();
+  const match = String(latest?.[field] || '').match(/(\d+)$/);
+  const nextSeq = Math.max(count + 1, match ? parseInt(match[1], 10) + 1 : 1);
+  return `${prefix}-${String(nextSeq).padStart(6, '0')}`;
+};
+const queryOptions = async (req) => {
+  const { page = 1, limit = 10, status, search } = req.query;
+  const query = { isDeleted: { $ne: true } };
+  if (status) query.status = status;
+  if (search) query.quotationName = { $regex: escapeRegex(String(search).trim()), $options: 'i' };
+  const scopedQuery = await buildQuotationAccessQuery(query, req.user);
+  return { query: scopedQuery, page: Math.max(1, Number(page) || 1), limit: Math.min(100, Math.max(1, Number(limit) || 10)) };
+};
+exports.getQuotations = async (req, res) => { try { const { query, page, limit } = await queryOptions(req); const [data, total] = await Promise.all([Quotation.find(query).sort({ createdAt: -1 }).skip((page - 1) * limit).limit(limit).populate('client', 'name company email').populate('deal', 'title name value').lean(), Quotation.countDocuments(query)]); res.json({ success: true, data, total, page, pages: Math.ceil(total / limit) }); } catch (e) { sendError(res, e); } };
+exports.getQuotation = async (req, res) => { try { if (!mongoose.isValidObjectId(req.params.id)) return res.status(400).json({ success: false, message: 'Invalid quotation id' }); const data = await Quotation.findOne(await buildQuotationAccessQuery({ _id: req.params.id, isDeleted: { $ne: true } }, req.user)).populate('client').populate('contact').populate('deal'); if (!data) return res.status(404).json({ success: false, message: 'Quotation not found' }); res.json({ success: true, data }); } catch (e) { sendError(res, e); } };
+exports.createQuotation = async (req, res) => { try { const body = normalizeOptionalReferences(req.body); delete body._id; delete body.tenantCompany; delete body.createdBy; const companyId = await getTenantCompanyId(req.user); const quotationNumber = await nextPrefixedNumber(Quotation, 'quotationNumber', 'QUO', companyId ? { tenantCompany: companyId } : { tenantCompany: null }); const data = await Quotation.create({ ...body, quotationNumber, tenantCompany: companyId || null, createdBy: req.user._id, ...calculate(body) }); res.status(201).json({ success: true, data }); } catch (e) { sendError(res, e); } };
+exports.updateQuotation = async (req, res) => { try { if (!mongoose.isValidObjectId(req.params.id)) return res.status(400).json({ success: false, message: 'Invalid quotation id' }); const body = normalizeOptionalReferences(req.body); delete body._id; delete body.tenantCompany; delete body.createdBy; delete body.quotationNumber; const data = await Quotation.findOneAndUpdate(await buildQuotationAccessQuery({ _id: req.params.id, isDeleted: { $ne: true } }, req.user), { ...body, ...calculate(body) }, { new: true, runValidators: true }); if (!data) return res.status(404).json({ success: false, message: 'Quotation not found' }); res.json({ success: true, data }); } catch (e) { sendError(res, e); } };
+exports.deleteQuotation = async (req, res) => { try { if (!mongoose.isValidObjectId(req.params.id)) return res.status(400).json({ success: false, message: 'Invalid quotation id' }); const data = await Quotation.findOneAndUpdate(await buildQuotationAccessQuery({ _id: req.params.id, isDeleted: { $ne: true } }, req.user), { isDeleted: true }, { new: true }); if (!data) return res.status(404).json({ success: false, message: 'Quotation not found' }); res.json({ success: true, message: 'Quotation deleted' }); } catch (e) { sendError(res, e); } };
+exports.sendQuotation = async (req, res) => { try { if (!mongoose.isValidObjectId(req.params.id)) return res.status(400).json({ success: false, message: 'Invalid quotation id' }); const data = await Quotation.findOneAndUpdate(await buildQuotationAccessQuery({ _id: req.params.id, isDeleted: { $ne: true } }, req.user), { status: 'sent', emailSent: true, emailSentAt: new Date() }, { new: true }); if (!data) return res.status(404).json({ success: false, message: 'Quotation not found' }); res.json({ success: true, data, message: 'Quotation marked as sent' }); } catch (e) { sendError(res, e); } };
 exports.generatePDF = async (req, res) => {
   try {
-    const quotation = await Quotation.findOne({ _id: req.params.id, isDeleted: { $ne: true } })
+    if (!mongoose.isValidObjectId(req.params.id)) return res.status(400).json({ success: false, message: 'Invalid quotation id' });
+    const quotation = await Quotation.findOne(await buildQuotationAccessQuery({ _id: req.params.id, isDeleted: { $ne: true } }, req.user))
       .populate('client')
       .populate('contact');
     if (!quotation) return res.status(404).json({ success: false, message: 'Quotation not found' });
@@ -58,7 +99,8 @@ exports.generatePDF = async (req, res) => {
 
 exports.shareQuotationLink = async (req, res) => {
   try {
-    const quotation = await Quotation.findOne({ _id: req.params.id, isDeleted: { $ne: true } });
+    if (!mongoose.isValidObjectId(req.params.id)) return res.status(400).json({ success: false, message: 'Invalid quotation id' });
+    const quotation = await Quotation.findOne(await buildQuotationAccessQuery({ _id: req.params.id, isDeleted: { $ne: true } }, req.user));
     if (!quotation) return res.status(404).json({ success: false, message: 'Quotation not found' });
 
     if (!quotation.publicToken) {
@@ -96,10 +138,11 @@ exports.getPublicQuotation = async (req, res) => {
       return res.status(404).json({ success: false, message: 'Quotation link is invalid or expired' });
     }
 
-    const company = await Company.findOne()
-      .sort({ createdAt: 1 })
-      .select('name logo upiId upiName address gstin bankDetails branding')
-      .lean();
+    const company = quotation.tenantCompany
+      ? await Company.findById(quotation.tenantCompany)
+          .select('name logo upiId upiName address gstin bankDetails branding')
+          .lean()
+      : null;
 
     res.json({
       success: true,
@@ -182,17 +225,26 @@ exports.respondPublicQuotation = async (req, res) => {
 
 exports.convertQuotationToInvoice = async (req, res) => {
   try {
+    if (!mongoose.isValidObjectId(req.params.id)) {
+      return res.status(400).json({ success: false, message: 'Invalid quotation id' });
+    }
     const Invoice = require('../../models/Invoice');
     const Client = require('../../models/Client');
     const logActivity = require('../../utils/activityLogger');
 
-    const quotation = await Quotation.findOne({ _id: req.params.id, isDeleted: { $ne: true } })
+    const quotation = await Quotation.findOne(
+      await buildQuotationAccessQuery({ _id: req.params.id, isDeleted: { $ne: true } }, req.user)
+    )
       .populate('client')
       .populate('deal');
     if (!quotation) return res.status(404).json({ success: false, message: 'Quotation not found' });
 
+    const tenantCompanyId = quotation.tenantCompany || (await getTenantCompanyId(req.user)) || null;
+
     if (quotation.convertedToInvoice) {
-      const existing = await Invoice.findById(quotation.convertedToInvoice);
+      const existing = await Invoice.findOne(
+        await applyTenantScope({ _id: quotation.convertedToInvoice }, req.user, 'default')
+      );
       if (existing) {
         return res.json({
           success: true,
@@ -210,19 +262,27 @@ exports.convertQuotationToInvoice = async (req, res) => {
     const clientAddress = quotation.customClientDetails?.address || '';
 
     if (!clientId) {
+      const { ownEmpId } = await resolveOwnAssigneeIds(req.user);
       const createdClient = await Client.create({
+        company: tenantCompanyId,
         name: clientName,
         email: clientEmail,
         phone: clientPhone,
-        company: quotation.customClientDetails?.company || clientName,
+        companyName: quotation.customClientDetails?.company || '',
         status: 'active',
+        ...(ownEmpId ? { assignedTo: ownEmpId } : {}),
+        createdBy: req.user._id,
       });
       clientId = createdClient._id;
       quotation.client = clientId;
     }
 
-    const invoiceCount = await Invoice.countDocuments();
-    const invoiceNumber = `INV-${String(invoiceCount + 1).padStart(6, '0')}`;
+    const invoiceNumber = await nextPrefixedNumber(
+      Invoice,
+      'invoiceNumber',
+      'INV',
+      tenantCompanyId ? { company: tenantCompanyId } : { company: null }
+    );
 
     const mappedItems = (Array.isArray(quotation.items) ? quotation.items : []).map((item) => {
       const qty = Number(item.quantity) || 1;
@@ -242,6 +302,7 @@ exports.convertQuotationToInvoice = async (req, res) => {
 
     const totalAmount = Number(quotation.grandTotal ?? quotation.total ?? 0);
     const invoice = await Invoice.create({
+      company: tenantCompanyId,
       invoiceNumber,
       client: clientId,
       relatedDeal: quotation.deal?._id || quotation.deal || null,

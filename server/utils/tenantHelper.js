@@ -131,6 +131,14 @@ async function applyTenantScope(query = {}, user, modelType = 'default') {
         ? { $and: [query, { _id: ownId }] }
         : { _id: ownId };
     }
+    if (modelType === 'attendance' || modelType === 'leave') {
+      const Employee = require('../models/Employee');
+      const selfEmp = await Employee.findOne({ user: user._id, deletedAt: null }).select('_id');
+      const ownEmpId = selfEmp?._id || new mongoose.Types.ObjectId();
+      return query && Object.keys(query).length > 0
+        ? { $and: [query, { employee: ownEmpId }] }
+        : { employee: ownEmpId };
+    }
     if (modelType === 'lead') {
       const Employee = require('../models/Employee');
       const selfEmp = await Employee.findOne({ user: user._id, deletedAt: null }).select('_id');
@@ -196,6 +204,13 @@ async function applyTenantScope(query = {}, user, modelType = 'default') {
         ...(userIds.length ? [{ assignedTo: { $in: userIds } }] : []),
       ],
     };
+  } else if (modelType === 'vendor' || modelType === 'quotation' || modelType === 'proposal') {
+    tenantCondition = {
+      $or: [
+        { tenantCompany: compObjId },
+        { createdBy: { $in: userIds } },
+      ],
+    };
   } else {
     // Default condition for all other industry & system models
     tenantCondition = {
@@ -221,9 +236,84 @@ async function applyTenantScope(query = {}, user, modelType = 'default') {
   return { $and: [query, tenantCondition] };
 }
 
+const TEAM_MANAGER_EXACT_ROLES = new Set(['super_admin', 'admin', 'manager']);
+
+function getRoleSlug(user) {
+  if (!user) return '';
+  if (typeof user.role === 'string') return user.role.toLowerCase().trim();
+  return String(user.role?.slug || user.role?.name || '').toLowerCase().trim();
+}
+
+function isSuperAdminUser(user) {
+  return getRoleSlug(user) === 'super_admin';
+}
+
+/**
+ * True for company/team admins and managers who can view team-wide records
+ * within their tenant. Individual salespersons and employees return false.
+ */
+function isTeamManagerOrAdmin(user) {
+  const slug = getRoleSlug(user);
+  if (!slug) return false;
+  if (TEAM_MANAGER_EXACT_ROLES.has(slug)) return true;
+  return slug.endsWith('_admin') || slug.endsWith('_manager');
+}
+
+/**
+ * Safely combine two Mongo filter objects using $and so neither's $or/$and keys overwrite the other.
+ */
+function intersectQuery(baseQuery = {}, extraCondition = {}) {
+  const hasBase = baseQuery && Object.keys(baseQuery).length > 0;
+  const hasExtra = extraCondition && Object.keys(extraCondition).length > 0;
+  if (!hasBase && !hasExtra) return {};
+  if (!hasBase) return extraCondition;
+  if (!hasExtra) return baseQuery;
+  if (Array.isArray(baseQuery.$and)) {
+    return {
+      ...baseQuery,
+      $and: [...baseQuery.$and, extraCondition],
+    };
+  }
+  return { $and: [baseQuery, extraCondition] };
+}
+
+/**
+ * Resolve the current user's own Employee._id, User._id, and combined assigneeIds array
+ * (handling legacy data where assignedTo may store either Employee._id or User._id).
+ */
+async function resolveOwnAssigneeIds(user) {
+  const ownUserId = user?._id || user?.id || null;
+  let ownEmpId = user?.employeeId?._id || user?.employeeId || null;
+
+  if (!ownEmpId && ownUserId) {
+    const Employee = require('../models/Employee');
+    const emp = await Employee.findOne({ user: ownUserId, deletedAt: null }).select('_id').lean();
+    if (emp?._id) ownEmpId = emp._id;
+  }
+
+  const seen = new Set();
+  const assigneeIds = [];
+  for (const candidate of [ownEmpId, ownUserId]) {
+    if (candidate) {
+      const key = String(candidate);
+      if (!seen.has(key)) {
+        seen.add(key);
+        assigneeIds.push(candidate);
+      }
+    }
+  }
+
+  return { ownUserId, ownEmpId, assigneeIds };
+}
+
 module.exports = {
   getTenantCompanyId,
   getTenantUserAndEmployeeIds,
   applyTenantScope,
   invalidateTenantCache,
+  getRoleSlug,
+  isSuperAdminUser,
+  isTeamManagerOrAdmin,
+  intersectQuery,
+  resolveOwnAssigneeIds,
 };

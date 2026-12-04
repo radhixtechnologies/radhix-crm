@@ -7,6 +7,7 @@ import {
     PieChart, Pie, Cell, LineChart, Line
 } from 'recharts';
 import { formatCurrency } from '../../utils/format';
+import { EXPENSE_SCOPE_LABELS, getExpenseCategoryLabel } from '../../constants/expenseCategories';
 import '../../styles/finance/finance-reports-modern.css';
 
 const FinanceReports = () => {
@@ -31,6 +32,8 @@ const FinanceReports = () => {
 
     const [incomeExpenseData, setIncomeExpenseData] = useState([]);
     const [expenseData, setExpenseData] = useState([]);
+    const [expenseScopeData, setExpenseScopeData] = useState([]);
+    const [expenseSummary, setExpenseSummary] = useState({ totalAmount: 0, count: 0, recurringCount: 0 });
     const [invoiceData, setInvoiceData] = useState([]);
 
     // Handle outside click for filters
@@ -77,6 +80,8 @@ const FinanceReports = () => {
             // 2. Expense Breakdown Data
             if (expenseStatsRes.data?.success) {
                 setExpenseData(expenseStatsRes.data.data.categoryWise || []);
+                setExpenseScopeData(expenseStatsRes.data.data.scopeWise || []);
+                setExpenseSummary(expenseStatsRes.data.data.summary || { totalAmount: 0, count: 0, recurringCount: 0 });
             }
 
             // 3. Invoice Status Data (Processed from invoices)
@@ -419,14 +424,33 @@ const FinanceReports = () => {
                             {activeFilters.reportType === 'expenses' && (
                                 <div className="report-card">
                                     <div className="report-card-header">
-                                        <h3 className="report-card-title">Expense Category Breakdown</h3>
+                                        <div>
+                                            <h3 className="report-card-title">Office &amp; Business Expense Breakdown</h3>
+                                            <p style={{ margin: '6px 0 0', color: '#64748b', fontSize: 13 }}>
+                                                {expenseSummary.count} records · {expenseSummary.recurringCount} recurring templates · Total {formatCurrency(expenseSummary.totalAmount)}
+                                            </p>
+                                        </div>
                                     </div>
+                                    {expenseScopeData.length > 0 && (
+                                        <div style={{ display: 'flex', flexWrap: 'wrap', gap: 12, padding: '0 20px 16px' }}>
+                                            {expenseScopeData.map((scope) => (
+                                                <div key={scope.expenseType} style={{ border: '1px solid #e2e8f0', borderRadius: 10, padding: '10px 14px', minWidth: 150 }}>
+                                                    <div style={{ color: '#64748b', fontSize: 12 }}>{EXPENSE_SCOPE_LABELS[scope.expenseType] || scope.expenseType}</div>
+                                                    <strong>{formatCurrency(scope.total)}</strong>
+                                                    <div style={{ color: '#64748b', fontSize: 11 }}>{scope.count} entries</div>
+                                                </div>
+                                            ))}
+                                        </div>
+                                    )}
                                     <div className="chart-container">
                                         {expenseData.length > 0 ? (
                                             <ResponsiveContainer width="100%" height="100%">
                                                 <PieChart>
                                                     <Pie
-                                                        data={expenseData}
+                                                        data={expenseData.map((entry) => ({
+                                                            ...entry,
+                                                            category: getExpenseCategoryLabel(entry.category),
+                                                        }))}
                                                         cx="50%"
                                                         cy="50%"
                                                         labelLine={false}

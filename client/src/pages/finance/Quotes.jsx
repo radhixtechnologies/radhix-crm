@@ -3,8 +3,7 @@ import { useNavigate } from 'react-router-dom';
 import axios from 'axios';
 import { FiFileText, FiCheckCircle, FiDollarSign, FiRefreshCw } from 'react-icons/fi';
 import '../../styles/finance/quotes.css';
-
-const API_URL = import.meta.env.VITE_API_URL || 'http://localhost:5000/api';
+import { API_URL } from '../../services/api';
 
 const Quotes = () => {
     const navigate = useNavigate();

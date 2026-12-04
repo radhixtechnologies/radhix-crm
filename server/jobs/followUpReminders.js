@@ -48,10 +48,15 @@ const notifySalesManagersOverdue = async (followUp, assigneeName, daysLate) => {
     }).select('_id').lean();
     if (managerRoles.length === 0) return;
 
-    const managers = await User.find({
+    const userFilter = {
       role: { $in: managerRoles.map((r) => r._id) },
       status: { $ne: 'inactive' },
-    }).select('_id').limit(10).lean();
+    };
+    if (followUp.company) {
+      userFilter.company = followUp.company;
+    }
+
+    const managers = await User.find(userFilter).select('_id').limit(10).lean();
 
     const assigneeUserId = String(followUp.assignedTo?.user?._id || '');
     const actionUrl = buildEntityActionUrl(followUp);

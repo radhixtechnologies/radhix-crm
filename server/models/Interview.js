@@ -1,6 +1,12 @@
 const mongoose = require('mongoose');
 
 const interviewSchema = new mongoose.Schema({
+  company: {
+    type: mongoose.Schema.Types.ObjectId,
+    ref: 'Company',
+    default: null,
+    index: true,
+  },
   application: {
     type: mongoose.Schema.Types.ObjectId,
     ref: 'JobApplication',

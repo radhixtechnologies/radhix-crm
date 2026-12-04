@@ -49,9 +49,6 @@ const LeadForm = ({ lead, onSubmit, onCancel, loading = false }) => {
         submitData.assignedTo = null;
       }
 
-      // Remove notes from submission (notes should be added via separate endpoint)
-      // If there's a notes string, we'll handle it separately after lead creation
-      const notesContent = submitData.notes;
       delete submitData.notes;
 
       // Convert empty string to null for followUpDate

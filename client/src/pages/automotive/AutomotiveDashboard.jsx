@@ -38,6 +38,7 @@ const AutomotiveDashboard = () => {
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
+  const [modalError, setModalError] = useState('');
   const [notice, setNotice] = useState('');
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState('');
@@ -71,7 +72,7 @@ const AutomotiveDashboard = () => {
       if (section === 'parts') {
         jobsToLoad.push(automotiveService.getParts({ search: search.trim() }).then((response) => setParts(response.data.data || [])));
       }
-      if (['jobs', 'vehicles'].includes(section)) {
+      if (['overview', 'jobs', 'vehicles'].includes(section)) {
         jobsToLoad.push(employeeService.getEmployees({ limit: 200, status: 'active' })
           .then((response) => setTechnicians(response.data?.data || [])));
       }
@@ -109,6 +110,7 @@ const AutomotiveDashboard = () => {
   const saveRecord = async (event, modal, form, service, setModal, message) => {
     event.preventDefault();
     setSaving(true);
+    setModalError('');
     try {
       if (modal?._id) await service.update(modal._id, form);
       else await service.create(form);
@@ -116,29 +118,33 @@ const AutomotiveDashboard = () => {
       flash(message);
       await fetchData();
     } catch (requestError) {
-      setError(requestError.response?.data?.message || 'Could not save this record.');
+      setModalError(requestError.response?.data?.message || 'Could not save this record.');
     } finally {
       setSaving(false);
     }
   };
 
   const openCustomer = (customer = null) => {
+    setModalError('');
     setCustomerForm(customer ? { ...emptyCustomer, ...customer } : emptyCustomer);
     setCustomerModal(customer || {});
   };
   const openVehicle = (vehicle = null) => {
-    setVehicleForm(vehicle ? { ...emptyVehicle, ...vehicle, customer: vehicle.customer?._id || '', year: String(vehicle.year || ''), odometerKm: String(vehicle.odometerKm || '') } : emptyVehicle);
+    setModalError('');
+    setVehicleForm(vehicle ? { ...emptyVehicle, ...vehicle, customer: vehicle.customer?._id || vehicle.customer || '', year: String(vehicle.year || ''), odometerKm: String(vehicle.odometerKm || '') } : emptyVehicle);
     setVehicleModal(vehicle || {});
   };
   const openJob = (job = null) => {
+    setModalError('');
     setJobForm(job ? {
-      ...emptyJob, ...job, customer: job.customer?._id || '', vehicle: job.vehicle?._id || '',
-      assignedTechnician: job.assignedTechnician?._id || '', scheduledAt: toDateInput(job.scheduledAt),
+      ...emptyJob, ...job, customer: job.customer?._id || job.customer || '', vehicle: job.vehicle?._id || job.vehicle || '',
+      assignedTechnician: job.assignedTechnician?._id || job.assignedTechnician || '', scheduledAt: toDateInput(job.scheduledAt),
       odometerKm: String(job.odometerKm || ''), laborCost: String(job.laborCost || ''), partsCost: String(job.partsCost || ''),
     } : emptyJob);
     setJobModal(job || {});
   };
   const openPart = (part = null) => {
+    setModalError('');
     setPartForm(part ? { ...emptyPart, ...part, quantity: String(part.quantity), reorderLevel: String(part.reorderLevel), unitCost: String(part.unitCost) } : emptyPart);
     setPartModal(part || {});
   };
@@ -165,13 +171,24 @@ const AutomotiveDashboard = () => {
     ...vehicleForm, year: vehicleForm.year ? Number(vehicleForm.year) : null,
     odometerKm: Number(vehicleForm.odometerKm || 0),
   }, vehicleService, setVehicleModal, vehicleModal?._id ? 'Vehicle profile updated.' : 'Vehicle added.');
-  const submitJob = (event) => saveRecord(event, jobModal, {
-    ...jobForm, scheduledAt: jobForm.scheduledAt ? new Date(jobForm.scheduledAt).toISOString() : '',
-    odometerKm: Number(jobForm.odometerKm || 0), laborCost: Number(jobForm.laborCost || 0),
-    partsCost: Number(jobForm.partsCost || 0), assignedTechnician: jobForm.assignedTechnician || null,
-  }, jobService, setJobModal, jobModal?._id ? 'Service job updated.' : 'Service job created.');
+  const submitJob = (event) => {
+    event.preventDefault();
+    const dt = jobForm.scheduledAt ? new Date(jobForm.scheduledAt) : null;
+    if (!dt || Number.isNaN(dt.getTime())) {
+      setModalError('Please enter a valid appointment date and time.');
+      return;
+    }
+    return saveRecord(event, jobModal, {
+      ...jobForm,
+      jobNumber: jobForm.jobNumber?.trim() || undefined,
+      scheduledAt: dt.toISOString(),
+      odometerKm: Number(jobForm.odometerKm || 0), laborCost: Number(jobForm.laborCost || 0),
+      partsCost: Number(jobForm.partsCost || 0), assignedTechnician: jobForm.assignedTechnician || null,
+    }, jobService, setJobModal, jobModal?._id ? 'Service job updated.' : 'Service job created.');
+  };
   const submitPart = (event) => saveRecord(event, partModal, {
-    ...partForm, quantity: Number(partForm.quantity || 0), reorderLevel: Number(partForm.reorderLevel || 0), unitCost: Number(partForm.unitCost || 0),
+    ...partForm, sku: partForm.sku?.trim() || undefined,
+    quantity: Number(partForm.quantity || 0), reorderLevel: Number(partForm.reorderLevel || 0), unitCost: Number(partForm.unitCost || 0),
   }, partService, setPartModal, partModal?._id ? 'Part inventory updated.' : 'Part added to inventory.');
 
   const removeRecord = async (label, id, remove, confirmText) => {
@@ -257,7 +274,7 @@ const AutomotiveDashboard = () => {
         </section>}
       </>}
 
-      {customerModal !== null && <Dialog title={customerModal?._id ? 'Edit customer' : 'Add customer'} onClose={() => setCustomerModal(null)}><form className="auto-form" onSubmit={submitCustomer}><div className="auto-form-grid">
+      {customerModal !== null && <Dialog title={customerModal?._id ? 'Edit customer' : 'Add customer'} onClose={() => setCustomerModal(null)}><form className="auto-form" onSubmit={submitCustomer}>{modalError && <div className="auto-alert auto-alert--error" role="alert"><span>{modalError}</span></div>}<div className="auto-form-grid">
         <Field label="Customer name" required><input required value={customerForm.name} onChange={(event) => setCustomerForm({ ...customerForm, name: event.target.value })} /></Field>
         <Field label="Phone number" required><input required value={customerForm.phone} onChange={(event) => setCustomerForm({ ...customerForm, phone: event.target.value })} /></Field>
         <Field label="Email"><input type="email" value={customerForm.email} onChange={(event) => setCustomerForm({ ...customerForm, email: event.target.value })} /></Field>
@@ -266,7 +283,7 @@ const AutomotiveDashboard = () => {
         <Field label="Notes" wide><textarea rows="3" value={customerForm.notes} onChange={(event) => setCustomerForm({ ...customerForm, notes: event.target.value })} /></Field>
       </div><FormActions onCancel={() => setCustomerModal(null)} saving={saving} label={customerModal?._id ? 'Save customer' : 'Add customer'} /></form></Dialog>}
 
-      {vehicleModal !== null && <Dialog title={vehicleModal?._id ? 'Edit vehicle profile' : 'Register vehicle'} onClose={() => setVehicleModal(null)}><form className="auto-form" onSubmit={submitVehicle}><div className="auto-form-grid">
+      {vehicleModal !== null && <Dialog title={vehicleModal?._id ? 'Edit vehicle profile' : 'Register vehicle'} onClose={() => setVehicleModal(null)}><form className="auto-form" onSubmit={submitVehicle}>{modalError && <div className="auto-alert auto-alert--error" role="alert"><span>{modalError}</span></div>}<div className="auto-form-grid">
         <Field label="Owner" required wide><select required value={vehicleForm.customer} onChange={(event) => setVehicleForm({ ...vehicleForm, customer: event.target.value })}><option value="">Select customer</option>{customers.map((customer) => <option key={customer._id} value={customer._id}>{customer.name} · {customer.phone}</option>)}</select></Field>
         <Field label="Registration number" required><input required value={vehicleForm.registrationNumber} onChange={(event) => setVehicleForm({ ...vehicleForm, registrationNumber: event.target.value })} placeholder="e.g. MH 02 AB 1234" /></Field>
         <Field label="Make" required><input required value={vehicleForm.make} onChange={(event) => setVehicleForm({ ...vehicleForm, make: event.target.value })} placeholder="Manufacturer" /></Field>
@@ -279,9 +296,9 @@ const AutomotiveDashboard = () => {
         <Field label="Notes" wide><textarea rows="3" value={vehicleForm.notes} onChange={(event) => setVehicleForm({ ...vehicleForm, notes: event.target.value })} /></Field>
       </div><FormActions onCancel={() => setVehicleModal(null)} saving={saving} label={vehicleModal?._id ? 'Save vehicle' : 'Register vehicle'} /></form></Dialog>}
 
-      {jobModal !== null && <Dialog title={jobModal?._id ? 'Update service job' : 'Book workshop service'} onClose={() => setJobModal(null)}><form className="auto-form" onSubmit={submitJob}><div className="auto-form-grid">
+      {jobModal !== null && <Dialog title={jobModal?._id ? 'Update service job' : 'Book workshop service'} onClose={() => setJobModal(null)}><form className="auto-form" onSubmit={submitJob}>{modalError && <div className="auto-alert auto-alert--error" role="alert"><span>{modalError}</span></div>}<div className="auto-form-grid">
         <Field label="Customer" required><select required value={jobForm.customer} onChange={(event) => setJobForm({ ...jobForm, customer: event.target.value, vehicle: '' })}><option value="">Select customer</option>{customers.map((customer) => <option key={customer._id} value={customer._id}>{customer.name} · {customer.phone}</option>)}</select></Field>
-        <Field label="Vehicle" required><select required value={jobForm.vehicle} onChange={(event) => setJobForm({ ...jobForm, vehicle: event.target.value })}><option value="">Select vehicle</option>{vehicles.filter((vehicle) => vehicle.customer?._id === jobForm.customer).map((vehicle) => <option key={vehicle._id} value={vehicle._id}>{vehicle.registrationNumber} · {vehicle.make} {vehicle.model}</option>)}</select></Field>
+        <Field label="Vehicle" required><select required value={jobForm.vehicle} onChange={(event) => setJobForm({ ...jobForm, vehicle: event.target.value })}><option value="">Select vehicle</option>{vehicles.filter((vehicle) => String(vehicle.customer?._id || vehicle.customer || '') === String(jobForm.customer || '')).map((vehicle) => <option key={vehicle._id} value={vehicle._id}>{vehicle.registrationNumber} · {vehicle.make} {vehicle.model}</option>)}</select></Field>
         <Field label="Job number"><input value={jobForm.jobNumber} onChange={(event) => setJobForm({ ...jobForm, jobNumber: event.target.value })} placeholder="Optional work-order ID" /></Field>
         <Field label="Service type"><select value={jobForm.serviceType} onChange={(event) => setJobForm({ ...jobForm, serviceType: event.target.value })}>{serviceTypes.map((type) => <option value={type} key={type}>{titleCase(type)}</option>)}</select></Field>
         <Field label="Appointment date & time" required><input required type="datetime-local" value={jobForm.scheduledAt} onChange={(event) => setJobForm({ ...jobForm, scheduledAt: event.target.value })} /></Field>
@@ -294,7 +311,7 @@ const AutomotiveDashboard = () => {
         <Field label="Workshop notes" wide><textarea rows="3" value={jobForm.notes} onChange={(event) => setJobForm({ ...jobForm, notes: event.target.value })} /></Field>
       </div><FormActions onCancel={() => setJobModal(null)} saving={saving} label={jobModal?._id ? 'Save service job' : 'Create job card'} /></form></Dialog>}
 
-      {partModal !== null && <Dialog title={partModal?._id ? 'Edit inventory part' : 'Add inventory part'} onClose={() => setPartModal(null)}><form className="auto-form" onSubmit={submitPart}><div className="auto-form-grid">
+      {partModal !== null && <Dialog title={partModal?._id ? 'Edit inventory part' : 'Add inventory part'} onClose={() => setPartModal(null)}><form className="auto-form" onSubmit={submitPart}>{modalError && <div className="auto-alert auto-alert--error" role="alert"><span>{modalError}</span></div>}<div className="auto-form-grid">
         <Field label="Part name" required><input required value={partForm.name} onChange={(event) => setPartForm({ ...partForm, name: event.target.value })} /></Field>
         <Field label="SKU"><input value={partForm.sku} onChange={(event) => setPartForm({ ...partForm, sku: event.target.value })} /></Field>
         <Field label="Category"><select value={partForm.category} onChange={(event) => setPartForm({ ...partForm, category: event.target.value })}>{partCategories.map((category) => <option value={category} key={category}>{titleCase(category)}</option>)}</select></Field>

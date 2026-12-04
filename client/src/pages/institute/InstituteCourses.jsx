@@ -24,6 +24,7 @@ const InstituteCourses = () => {
   const [isCourseModalOpen, setIsCourseModalOpen] = useState(false);
   const [editingCourse, setEditingCourse] = useState(null);
   const [savingCourse, setSavingCourse] = useState(false);
+  const [courseError, setCourseError] = useState('');
   const [courseForm, setCourseForm] = useState({
     name: '',
     code: '',
@@ -37,6 +38,7 @@ const InstituteCourses = () => {
   const [isBatchModalOpen, setIsBatchModalOpen] = useState(false);
   const [editingBatch, setEditingBatch] = useState(null);
   const [savingBatch, setSavingBatch] = useState(false);
+  const [batchError, setBatchError] = useState('');
   const [batchForm, setBatchForm] = useState({
     name: '',
     course: '',
@@ -84,6 +86,7 @@ const InstituteCourses = () => {
 
   // COURSE ACTIONS
   const handleOpenCourseModal = (course = null) => {
+    setCourseError('');
     setEditingCourse(course);
     if (course) {
       setCourseForm({
@@ -110,7 +113,7 @@ const InstituteCourses = () => {
   const handleSaveCourse = async (e) => {
     e.preventDefault();
     setSavingCourse(true);
-    setError('');
+    setCourseError('');
     try {
       if (editingCourse) {
         await instituteService.updateCourse(editingCourse._id, courseForm);
@@ -123,7 +126,7 @@ const InstituteCourses = () => {
       await fetchCourses();
     } catch (err) {
       console.error('Save course error:', err);
-      setError(err.response?.data?.message || 'Failed to save course.');
+      setCourseError(err.response?.data?.message || 'Failed to save course.');
     } finally {
       setSavingCourse(false);
     }
@@ -143,6 +146,7 @@ const InstituteCourses = () => {
 
   // BATCH ACTIONS
   const handleOpenBatchModal = (batch = null) => {
+    setBatchError('');
     setEditingBatch(batch);
     if (batch) {
       setBatchForm({
@@ -173,7 +177,7 @@ const InstituteCourses = () => {
   const handleSaveBatch = async (e) => {
     e.preventDefault();
     setSavingBatch(true);
-    setError('');
+    setBatchError('');
     try {
       if (editingBatch) {
         await instituteService.updateBatch(editingBatch._id, batchForm);
@@ -186,7 +190,7 @@ const InstituteCourses = () => {
       await fetchBatches();
     } catch (err) {
       console.error('Save batch error:', err);
-      setError(err.response?.data?.message || 'Failed to save batch.');
+      setBatchError(err.response?.data?.message || 'Failed to save batch.');
     } finally {
       setSavingBatch(false);
     }
@@ -489,6 +493,7 @@ const InstituteCourses = () => {
         size="md"
       >
         <form className="institute-form" onSubmit={handleSaveCourse}>
+          {courseError && <div className="institute-alert institute-alert--danger">{courseError}</div>}
           <div className="institute-form-row">
             <label>
               Course Name *
@@ -576,6 +581,7 @@ const InstituteCourses = () => {
         size="md"
       >
         <form className="institute-form" onSubmit={handleSaveBatch}>
+          {batchError && <div className="institute-alert institute-alert--danger">{batchError}</div>}
           <label>
             Select Course *
             <select
@@ -583,6 +589,7 @@ const InstituteCourses = () => {
               value={batchForm.course}
               onChange={(e) => setBatchForm({ ...batchForm, course: e.target.value })}
             >
+              <option value="">Choose a course</option>
               {courses.map((c) => (
                 <option key={c._id} value={c._id}>{c.name} ({c.code})</option>
               ))}

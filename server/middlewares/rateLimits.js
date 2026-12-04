@@ -16,4 +16,12 @@ const passwordRecoveryRateLimit = rateLimit({
   message: { success: false, message: 'Too many password recovery requests. Try again in an hour.' },
 });
 
-module.exports = { loginRateLimit, passwordRecoveryRateLimit };
+const subscriptionPaymentRateLimit = rateLimit({
+  windowMs: 10 * 60 * 1000,
+  limit: 10,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: { success: false, message: 'Too many payment requests. Try again in 10 minutes.' },
+});
+
+module.exports = { loginRateLimit, passwordRecoveryRateLimit, subscriptionPaymentRateLimit };

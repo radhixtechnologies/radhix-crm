@@ -76,12 +76,12 @@ const triggerLeadAutomations = (lead, label = 'Meta lead') => {
 };
 
 const verifyWebhook = (req, res) => {
-  const verifyToken = process.env.META_VERIFY_TOKEN || 'radhix_meta_token_2026';
+  const verifyToken = process.env.META_VERIFY_TOKEN || '';
 
   const mode = req.query['hub.mode'];
   const token = req.query['hub.verify_token'];
   const challenge = req.query['hub.challenge'];
-  if (mode === 'subscribe' && token === verifyToken && challenge) return res.status(200).send(challenge);
+  if (mode === 'subscribe' && verifyToken && token === verifyToken && challenge) return res.status(200).send(challenge);
   return res.sendStatus(403);
 };
 
@@ -218,10 +218,11 @@ const saveMetaLead = async (event, pageId) => {
 };
 
 const receiveWebhook = async (req, res) => {
-  // Check signature if secret is provided; otherwise allow with warning during initial setup
-  if (process.env.META_APP_SECRET && !hasValidSignature(req.body, req.get('x-hub-signature-256'))) {
-    console.warn('Meta webhook signature validation failed');
-    return res.sendStatus(401);
+  if (process.env.META_ALLOW_UNSIGNED !== 'true') {
+    if (!process.env.META_APP_SECRET || !hasValidSignature(req.body, req.get('x-hub-signature-256'))) {
+      console.warn('Meta webhook signature validation failed');
+      return res.sendStatus(401);
+    }
   }
 
   let payload;

@@ -57,15 +57,7 @@ router.get('/my-applications', getCandidateApplications);
 // Note: Specific routes must come before parameterized routes (:id)
 
 // Leaves - Must come before /:id
-// Main leave routes (must come before /:id/leaves to avoid route conflicts)
-router.post('/leaves', checkModuleAccess('employee'), createLeave);
-router.get('/leaves', checkModuleAccess('employee'), getLeaves);
-router.get('/leaves/:id', checkModuleAccess('employee'), getLeave); // Get single leave by leave ID
-router.put('/leaves/:id', checkModuleAccess('employee'), authorize('super_admin', 'admin'), updateLeave);
-// Route for getting leaves for a specific employee (must come after /leaves routes)
-router.get('/:id/leaves', checkModuleAccess('employee'), getLeaves);
-
-// Leave Balance & Reports - Must come before /:id
+// Main leave routes (must come before /:id/leaves and /leaves/:id to avoid route conflicts)
 const {
   getLeaveBalance,
   updateLeaveBalance,
@@ -74,10 +66,18 @@ const {
   getLeaveBalanceSummary,
   getLeaveReports,
 } = require('../controllers/leaveBalanceController');
+router.get('/leaves/summary', checkModuleAccess('employee'), authorize('super_admin', 'admin'), getLeaveBalanceSummary);
+router.post('/leaves', checkModuleAccess('employee'), createLeave);
+router.get('/leaves', checkModuleAccess('employee'), getLeaves);
+router.get('/leaves/:id', checkModuleAccess('employee'), getLeave); // Get single leave by leave ID
+router.put('/leaves/:id', checkModuleAccess('employee'), authorize('super_admin', 'admin'), updateLeave);
+// Route for getting leaves for a specific employee (must come after /leaves routes)
+router.get('/:id/leaves', checkModuleAccess('employee'), getLeaves);
+
+// Leave Balance & Reports - Must come before /:id
 // Leave balance route with :id (must come before /:id route)
 router.get('/leave-balance/:id', checkModuleAccess('employee'), getLeaveBalance);
 router.get('/leave-reports', checkModuleAccess('employee'), getLeaveReports);
-router.get('/leaves/summary', checkModuleAccess('employee'), authorize('super_admin', 'admin'), getLeaveBalanceSummary);
 
 // Leave Allocation routes - Must come before /:id routes
 const {

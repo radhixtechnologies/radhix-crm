@@ -40,9 +40,10 @@ exports.getUsers = asyncHandler(async (req, res) => {
   // Super admin can see all, admin can see only users in their own company
   if (userRole === 'admin') {
     const companyId = await getTenantCompanyId(req.user);
-    if (companyId) {
-      query.company = companyId;
+    if (!companyId) {
+      throw new AppError('Organization context required to list users', 403);
     }
+    query.company = companyId;
 
     const allowedRoles = ['admin', 'employee', 'sales_employee', 'hrm_employee', 'finance_employee', 'operations_employee', 'management_employee'];
 
@@ -74,6 +75,14 @@ exports.getUser = asyncHandler(async (req, res) => {
 
   if (!user) {
     throw new AppError('User not found', 404);
+  }
+
+  const callerRole = getRoleSlug(req.user);
+  if (callerRole !== 'super_admin') {
+    const callerCompanyId = await getTenantCompanyId(req.user);
+    if (!callerCompanyId || String(user.company || '') !== String(callerCompanyId)) {
+      throw new AppError('Not authorized to view users from another organization', 403);
+    }
   }
 
   res.status(200).json({
@@ -178,11 +187,11 @@ exports.updateUser = asyncHandler(async (req, res) => {
 
   const callerRole = getRoleSlug(req.user);
   if (callerRole !== 'super_admin') {
-    if (user.role === 'super_admin' || req.body.role === 'super_admin') {
-      throw new AppError('Not authorized to modify super admin privileges', 403);
+    if (user.role === 'super_admin' || req.body.role === 'super_admin' || req.body.role === 'admin') {
+      throw new AppError('Not authorized to modify admin/super admin privileges', 403);
     }
     const callerCompanyId = await getTenantCompanyId(req.user);
-    if (callerCompanyId && String(user.company || '') !== String(callerCompanyId)) {
+    if (!callerCompanyId || String(user.company || '') !== String(callerCompanyId)) {
       throw new AppError('Not authorized to modify users from another organization', 403);
     }
   }
@@ -247,7 +256,7 @@ exports.deleteUser = asyncHandler(async (req, res) => {
   const callerRole = getRoleSlug(req.user);
   if (callerRole !== 'super_admin') {
     const callerCompanyId = await getTenantCompanyId(req.user);
-    if (callerCompanyId && String(user.company || '') !== String(callerCompanyId)) {
+    if (!callerCompanyId || String(user.company || '') !== String(callerCompanyId)) {
       throw new AppError('Not authorized to delete users from another organization', 403);
     }
   }

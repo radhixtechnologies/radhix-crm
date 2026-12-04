@@ -469,6 +469,7 @@ exports.getSalesSummary = async (req, res) => {
 exports.getFinanceSummary = async (req, res) => {
   try {
     const now = new Date();
+    const Payment = require('../models/Payment');
 
     // Prepare 6-month ranges for income vs expense trend
     const monthRanges = [];
@@ -479,6 +480,20 @@ exports.getFinanceSummary = async (req, res) => {
     }
 
     const [
+      invBaseScope,
+      expBaseScope,
+      payBaseScope,
+      payrollBaseScope,
+    ] = await Promise.all([
+      applyTenantScope({}, req.user, 'default'),
+      applyTenantScope({}, req.user, 'default'),
+      applyTenantScope({}, req.user, 'default'),
+      applyTenantScope({ month: now.getMonth() + 1, year: now.getFullYear() }, req.user, 'attendance'),
+    ]);
+
+    const combineScope = (base, extra) => (base && Object.keys(base).length ? { $and: [base, extra] } : extra);
+
+    const [
       totalInvoices,
       paidInvoices,
       pendingInvoices,
@@ -486,55 +501,56 @@ exports.getFinanceSummary = async (req, res) => {
       expenseBreakdown,
       processedPayroll,
       pendingPayroll,
-      totalRevenueAgg,
+      paidInvoicesAgg,
+      directPaymentsAgg,
       totalExpensesAgg,
       trendData,
     ] = await Promise.all([
-      Invoice.countDocuments(),
-      Invoice.countDocuments({ status: 'paid' }),
-      Invoice.countDocuments({ status: 'sent' }),
-      Invoice.countDocuments({
+      Invoice.countDocuments(invBaseScope),
+      Invoice.countDocuments(combineScope(invBaseScope, { status: { $in: ['paid', 'Paid'] } })),
+      Invoice.countDocuments(combineScope(invBaseScope, { status: { $in: ['sent', 'pending'] } })),
+      Invoice.countDocuments(combineScope(invBaseScope, {
         status: { $in: ['sent', 'overdue'] },
         dueDate: { $lt: now },
-      }),
+      })),
       Expense.aggregate([
-        { $match: { status: 'approved' } },
-        { $group: { _id: '$category', total: { $sum: '$amount' } } },
+        { $match: combineScope(expBaseScope, { status: { $in: ['approved', 'paid', 'Approved', 'Paid'] } }) },
+        { $group: { _id: '$category', total: { $sum: { $ifNull: ['$total', '$amount'] } } } },
         { $sort: { total: -1 } },
       ]),
-      Payroll.countDocuments({
-        month: now.getMonth() + 1,
-        year: now.getFullYear(),
-        status: 'processed',
-      }),
-      Payroll.countDocuments({
-        month: now.getMonth() + 1,
-        year: now.getFullYear(),
-        status: 'pending',
-      }),
+      Payroll.countDocuments(combineScope(payrollBaseScope, { status: 'processed' })),
+      Payroll.countDocuments(combineScope(payrollBaseScope, { status: 'pending' })),
       Invoice.aggregate([
-        { $match: { status: { $in: ['paid', 'Paid'] } } },
-        { $group: { _id: null, total: { $sum: '$total' } } },
+        { $match: combineScope(invBaseScope, { status: { $in: ['paid', 'Paid', 'partially-paid'] } }) },
+        { $group: { _id: null, total: { $sum: { $cond: [{ $gt: ['$amountPaid', 0] }, '$amountPaid', { $cond: [{ $in: ['$status', ['paid', 'Paid']] }, '$total', 0] }] } } } },
+      ]),
+      Payment.aggregate([
+        { $match: combineScope(payBaseScope, { invoice: null, status: { $ne: 'refunded' } }) },
+        { $group: { _id: null, total: { $sum: { $subtract: ['$amount', { $ifNull: ['$refundedAmount', 0] }] } } } },
       ]),
       Expense.aggregate([
-        { $match: { status: { $in: ['approved', 'Approved'] } } },
-        { $group: { _id: null, total: { $sum: '$amount' } } },
+        { $match: combineScope(expBaseScope, { status: { $in: ['approved', 'paid', 'Approved', 'Paid'] } }) },
+        { $group: { _id: null, total: { $sum: { $ifNull: ['$total', '$amount'] } } } },
       ]),
       Promise.all(
         monthRanges.map(async (r) => {
-          const [income, expense] = await Promise.all([
+          const [invIncome, directIncome, expense] = await Promise.all([
             Invoice.aggregate([
-              { $match: { status: 'paid', paidDate: { $gte: r.monthStart, $lt: r.monthEnd } } },
+              { $match: combineScope(invBaseScope, { status: { $in: ['paid', 'Paid'] }, paymentDate: { $gte: r.monthStart, $lt: r.monthEnd } }) },
               { $group: { _id: null, total: { $sum: '$total' } } },
             ]),
+            Payment.aggregate([
+              { $match: combineScope(payBaseScope, { invoice: null, status: { $ne: 'refunded' }, paidAt: { $gte: r.monthStart, $lt: r.monthEnd } }) },
+              { $group: { _id: null, total: { $sum: { $subtract: ['$amount', { $ifNull: ['$refundedAmount', 0] }] } } } },
+            ]),
             Expense.aggregate([
-              { $match: { status: 'approved', date: { $gte: r.monthStart, $lt: r.monthEnd } } },
-              { $group: { _id: null, total: { $sum: '$amount' } } },
+              { $match: combineScope(expBaseScope, { status: { $in: ['approved', 'paid', 'Approved', 'Paid'] }, date: { $gte: r.monthStart, $lt: r.monthEnd } }) },
+              { $group: { _id: null, total: { $sum: { $ifNull: ['$total', '$amount'] } } } },
             ]),
           ]);
           return {
             month: r.monthStart.toLocaleDateString('en-US', { month: 'short' }),
-            income: income[0]?.total || 0,
+            income: (invIncome[0]?.total || 0) + (directIncome[0]?.total || 0),
             expense: expense[0]?.total || 0,
           };
         })
@@ -559,7 +575,7 @@ exports.getFinanceSummary = async (req, res) => {
           processed: processedPayroll,
           pending: pendingPayroll,
         },
-        totalRevenue: totalRevenueAgg[0]?.total || 0,
+        totalRevenue: (paidInvoicesAgg[0]?.total || 0) + (directPaymentsAgg[0]?.total || 0),
         totalExpenses: totalExpensesAgg[0]?.total || 0,
       },
     });
@@ -579,6 +595,13 @@ exports.getNotifications = async (req, res) => {
     const yesterday = new Date(Date.now() - 24 * 60 * 60 * 1000);
     const now = new Date();
 
+    const [leaveScope, jobAppScope, invoiceScope, payrollScope] = await Promise.all([
+      applyTenantScope({ status: 'pending' }, req.user, 'leave'),
+      applyTenantScope({ status: 'applied', createdAt: { $gte: yesterday } }, req.user, 'default'),
+      applyTenantScope({ status: { $in: ['sent', 'overdue'] }, dueDate: { $lt: now } }, req.user, 'default'),
+      applyTenantScope({ status: 'pending' }, req.user, 'attendance'),
+    ]);
+
     const [
       notifications,
       pendingLeaves,
@@ -587,25 +610,16 @@ exports.getNotifications = async (req, res) => {
       unprocessedPayroll,
     ] = await Promise.all([
       Notification.find({
-        recipient: req.user._id,
-        read: false,
+        user: req.user._id,
+        isRead: false,
       })
         .sort({ createdAt: -1 })
         .limit(50)
-        .populate('sender', 'name email')
         .lean(),
-      Leave.countDocuments({ status: 'pending' }),
-      JobApplication.countDocuments({
-        status: 'applied',
-        createdAt: { $gte: yesterday },
-      }),
-      Invoice.countDocuments({
-        status: { $in: ['sent', 'overdue'] },
-        dueDate: { $lt: now },
-      }),
-      Payroll.countDocuments({
-        status: 'pending',
-      }),
+      Leave.countDocuments(leaveScope),
+      JobApplication.countDocuments(jobAppScope),
+      Invoice.countDocuments(invoiceScope),
+      Payroll.countDocuments(payrollScope),
     ]);
 
     res.status(200).json({
@@ -616,7 +630,7 @@ exports.getNotifications = async (req, res) => {
           type: n.type,
           title: n.title,
           message: n.message,
-          sender: n.sender,
+          actionUrl: n.actionUrl,
           createdAt: n.createdAt,
         })),
         systemAlerts: {

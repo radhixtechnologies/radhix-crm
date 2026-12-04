@@ -23,7 +23,7 @@ const QuotationTable = ({
         try {
             await salesService.sendQuotation(id);
             alert('Quotation sent to client successfully');
-        } catch (error) {
+        } catch {
             alert('Failed to send quotation');
         }
     };

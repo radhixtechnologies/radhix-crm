@@ -36,12 +36,12 @@ import {
   FiBriefcase as FiSkills,
 } from 'react-icons/fi';
 import Loader from '../components/common/Loader';
-import { formatCurrency, formatNumber, formatDate } from '../utils/format';
+
 import '../styles/dashboard.css';
 
 const Dashboard = () => {
   const { user, isAdmin, isSuperAdmin, isEmployee, hasModuleAccess, roleSlug } = useAuth();
-  const { activeSuiteId } = useIndustrySuite();
+  const { availableSuites, activeSuiteId } = useIndustrySuite();
   const [loading, setLoading] = useState(false);
 
   useEffect(() => {
@@ -69,7 +69,15 @@ const Dashboard = () => {
 
   // Tenant Industry Dashboard routing ONLY for users with Sales vertical access
   // Regular employees (e.g. Developers), HR, Finance, and Operations users never get routed to Sales verticals
-  const companyIndustry = user?.company?.industry?.toLowerCase()?.trim() || (activeSuiteId !== 'all' ? activeSuiteId : '');
+  const rawCompanyIndustry = user?.company?.industry?.toLowerCase()?.trim() || '';
+  const candidateIndustry =
+    activeSuiteId && activeSuiteId !== 'all'
+      ? activeSuiteId
+      : rawCompanyIndustry && rawCompanyIndustry !== 'general' && rawCompanyIndustry !== 'all'
+      ? rawCompanyIndustry
+      : '';
+  const isSuiteAllowedForUser = !candidateIndustry || (availableSuites || []).some((s) => s.id === candidateIndustry);
+  const companyIndustry = isSuiteAllowedForUser ? candidateIndustry : '';
   if (hasSalesAccess && !isNonSalesDepartmentRole && companyIndustry && companyIndustry !== 'all') {
     switch (companyIndustry) {
       case 'real-estate':

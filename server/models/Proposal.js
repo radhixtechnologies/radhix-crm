@@ -1,7 +1,8 @@
 const mongoose = require('mongoose');
 
 const proposalSchema = new mongoose.Schema({
-  proposalNumber: { type: String, unique: true },
+  tenantCompany: { type: mongoose.Schema.Types.ObjectId, ref: 'Company', default: null, index: true },
+  proposalNumber: { type: String, required: true },
   title: { type: String, required: true, trim: true },
   proposalType: { type: String, default: 'standard' },
   client: { type: mongoose.Schema.Types.ObjectId, ref: 'Client', default: null },
@@ -62,5 +63,7 @@ const proposalSchema = new mongoose.Schema({
   convertedToInvoice: { type: mongoose.Schema.Types.ObjectId, ref: 'Invoice', default: null },
   isDeleted: { type: Boolean, default: false }
 }, { timestamps: true });
+
+proposalSchema.index({ tenantCompany: 1, proposalNumber: 1 }, { unique: true });
 
 module.exports = mongoose.model('Proposal', proposalSchema);

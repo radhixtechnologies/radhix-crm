@@ -1,7 +1,7 @@
 const mongoose = require('mongoose');
 
 const automotiveServiceJobSchema = new mongoose.Schema({
-  jobNumber: { type: String, trim: true, uppercase: true, unique: true, sparse: true, maxlength: 40 },
+  jobNumber: { type: String, trim: true, uppercase: true, maxlength: 40 },
   customer: { type: mongoose.Schema.Types.ObjectId, ref: 'AutomotiveCustomer', required: true, index: true },
   vehicle: { type: mongoose.Schema.Types.ObjectId, ref: 'AutomotiveVehicle', required: true, index: true },
   serviceType: { type: String, enum: ['maintenance', 'repair', 'diagnostics', 'inspection', 'bodywork', 'other'], default: 'maintenance' },
@@ -19,5 +19,6 @@ const automotiveServiceJobSchema = new mongoose.Schema({
 }, { timestamps: true });
 
 automotiveServiceJobSchema.index({ scheduledAt: 1, status: 1 });
+automotiveServiceJobSchema.index({ company: 1, jobNumber: 1 }, { unique: true, sparse: true });
 
 module.exports = mongoose.model('AutomotiveServiceJob', automotiveServiceJobSchema);

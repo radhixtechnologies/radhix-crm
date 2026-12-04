@@ -167,5 +167,4 @@ export const useBranding = () => {
   return context;
 };
 
-export default BrandingContext;
 

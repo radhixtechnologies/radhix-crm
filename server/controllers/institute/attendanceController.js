@@ -3,11 +3,29 @@ const Batch = require('../../models/Batch');
 const Student = require('../../models/Student');
 const { applyTenantScope, getTenantCompanyId } = require('../../utils/tenantHelper');
 
-const sendError = (res, error) => res.status(error.statusCode || 500).json({ success: false, message: error.message });
+const sendError = (res, error) => {
+  if (error?.name === 'ValidationError') {
+    const msg = Object.values(error.errors || {}).map((e) => e.message).join(', ') || error.message;
+    return res.status(400).json({ success: false, message: msg });
+  }
+  if (error?.name === 'CastError') {
+    return res.status(400).json({ success: false, message: 'Invalid attendance ID' });
+  }
+  return res.status(error.statusCode || 500).json({ success: false, message: error.message });
+};
 
 const normalizeDate = (dateStr) => {
-  const d = dateStr ? new Date(dateStr) : new Date();
-  return new Date(Date.UTC(d.getFullYear(), d.getMonth(), d.getDate(), 0, 0, 0, 0));
+  if (!dateStr) {
+    const now = new Date();
+    return new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate(), 0, 0, 0, 0));
+  }
+  if (typeof dateStr === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(dateStr.trim())) {
+    const [y, m, day] = dateStr.trim().split('-').map(Number);
+    return new Date(Date.UTC(y, m - 1, day, 0, 0, 0, 0));
+  }
+  const d = new Date(dateStr);
+  if (Number.isNaN(d.getTime())) return null;
+  return new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate(), 0, 0, 0, 0));
 };
 
 // GET /api/institute/attendance/roster/:batchId
@@ -16,7 +34,8 @@ exports.getBatchRoster = async (req, res) => {
     const { batchId } = req.params;
     const { date } = req.query;
 
-    const batch = await Batch.findById(batchId)
+    const batchScope = await applyTenantScope({ _id: batchId }, req.user);
+    const batch = await Batch.findOne(batchScope)
       .populate('course', 'name code duration')
       .lean();
 
@@ -25,6 +44,9 @@ exports.getBatchRoster = async (req, res) => {
     }
 
     const targetDate = normalizeDate(date);
+    if (!targetDate) {
+      return res.status(400).json({ success: false, message: 'Invalid attendance date' });
+    }
 
     // Get all enrolled students in this batch
     const students = await Student.find({
@@ -75,7 +97,7 @@ exports.getBatchRoster = async (req, res) => {
 // POST /api/institute/attendance
 exports.saveBatchAttendance = async (req, res) => {
   try {
-    const { batchId, date, records } = req.body;
+    const { batchId, date, records } = req.body || {};
 
     if (!batchId) {
       return res.status(400).json({ success: false, message: 'Batch ID is required' });
@@ -84,12 +106,16 @@ exports.saveBatchAttendance = async (req, res) => {
       return res.status(400).json({ success: false, message: 'Attendance records are required' });
     }
 
-    const batch = await Batch.findById(batchId);
+    const batchScope = await applyTenantScope({ _id: batchId }, req.user);
+    const batch = await Batch.findOne(batchScope);
     if (!batch) {
       return res.status(404).json({ success: false, message: 'Batch not found' });
     }
 
     const targetDate = normalizeDate(date);
+    if (!targetDate) {
+      return res.status(400).json({ success: false, message: 'Invalid attendance date' });
+    }
 
     // Deduplicate student records if any
     const seenStudents = new Set();
@@ -105,6 +131,8 @@ exports.saveBatchAttendance = async (req, res) => {
       }
     }
 
+    const companyId = batch.company || (await getTenantCompanyId(req.user)) || null;
+
     // Atomic upsert to prevent duplicate attendance sheet for the batch & date
     const attendance = await StudentAttendance.findOneAndUpdate(
       { batch: batch._id, date: targetDate },
@@ -113,6 +141,8 @@ exports.saveBatchAttendance = async (req, res) => {
         date: targetDate,
         records: cleanRecords,
         markedBy: req.user?._id,
+        company: companyId,
+        createdBy: req.user?._id || null,
       },
       { upsert: true, new: true, setDefaultsOnInsert: true }
     );
@@ -136,8 +166,16 @@ exports.getAttendanceHistory = async (req, res) => {
     if (batchId) query.batch = batchId;
     if (startDate || endDate) {
       query.date = {};
-      if (startDate) query.date.$gte = normalizeDate(startDate);
-      if (endDate) query.date.$lte = normalizeDate(endDate);
+      if (startDate) {
+        const s = normalizeDate(startDate);
+        if (!s) return res.status(400).json({ success: false, message: 'Invalid start date' });
+        query.date.$gte = s;
+      }
+      if (endDate) {
+        const e = normalizeDate(endDate);
+        if (!e) return res.status(400).json({ success: false, message: 'Invalid end date' });
+        query.date.$lte = e;
+      }
     }
 
     query = await applyTenantScope(query, req.user);

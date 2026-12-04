@@ -31,6 +31,7 @@ const RetailDashboard = () => {
   const [statusFilter, setStatusFilter] = useState('');
   const [notice, setNotice] = useState('');
   const [error, setError] = useState('');
+  const [modalError, setModalError] = useState('');
   const [modal, setModal] = useState(null);
   const [form, setForm] = useState({});
 
@@ -74,20 +75,23 @@ const RetailDashboard = () => {
     window.setTimeout(() => setNotice(''), 3500);
   };
   const openProduct = (record = null) => {
+    setModalError('');
     setForm(record
       ? { ...emptyProduct, ...record, stockQuantity: String(record.stockQuantity), reorderLevel: String(record.reorderLevel), costPrice: String(record.costPrice), salePrice: String(record.salePrice) }
       : { ...emptyProduct });
     setModal({ type: 'product', record });
   };
   const openOrder = () => {
-    setForm({ ...emptyOrder, items: activeProducts.length ? [{ product: activeProducts[0]._id, quantity: 1 }] : [] });
+    setModalError('');
+    const inStockProduct = activeProducts.find((p) => Number(p.stockQuantity) > 0);
+    setForm({ ...emptyOrder, items: inStockProduct ? [{ product: inStockProduct._id, quantity: 1 }] : [] });
     setModal({ type: 'order', record: null });
   };
 
   const submit = async (event) => {
     event.preventDefault();
     setSaving(true);
-    setError('');
+    setModalError('');
     try {
       if (modal.type === 'product') {
         const data = { ...form, stockQuantity: Number(form.stockQuantity), reorderLevel: Number(form.reorderLevel), costPrice: Number(form.costPrice), salePrice: Number(form.salePrice) };
@@ -95,13 +99,17 @@ const RetailDashboard = () => {
         else await retailService.createProduct(data);
         flash(modal.record ? 'Product updated.' : 'Product added to catalog.');
       } else {
-        await retailService.createOrder({ ...form, items: form.items.map((line) => ({ product: line.product, quantity: Number(line.quantity) })) });
+        await retailService.createOrder({
+          ...form,
+          orderNumber: form.orderNumber?.trim() || undefined,
+          items: form.items.map((line) => ({ product: line.product, quantity: Number(line.quantity) })),
+        });
         flash('Order placed and stock reserved.');
       }
       setModal(null);
       await fetchData();
     } catch (requestError) {
-      setError(requestError.response?.data?.message || 'Could not save this record.');
+      setModalError(requestError.response?.data?.message || 'Could not save this record.');
     } finally {
       setSaving(false);
     }
@@ -162,8 +170,9 @@ const RetailDashboard = () => {
       {section === 'orders' && <section className="retail-panel"><div className="retail-toolbar"><Search value={search} onChange={setSearch} placeholder="Search order number or customer" /><select value={statusFilter} onChange={(e) => setStatusFilter(e.target.value)} aria-label="Filter order status"><option value="">All order statuses</option>{statuses.map((status) => <option key={status} value={status}>{titleCase(status)}</option>)}</select><span className="retail-count">{orders.length} orders</span></div>{orders.length ? <div className="retail-order-list">{orders.map((order) => <OrderRow key={order._id} order={order} onStatus={(status) => updateOrder(order, { status })} onPayment={(paymentStatus) => updateOrder(order, { paymentStatus })} />)}</div> : <Empty icon={FiShoppingBag} title="No orders found" text="Create an order from available products to start tracking fulfilment." action="Create order" click={openOrder} />}</section>}
     </>}
     {modal && <Dialog title={`${modal.record ? 'Edit' : 'Add'} ${modal.type}`} onClose={() => setModal(null)}><form className="retail-form" onSubmit={submit}>
+      {modalError && <div className="retail-alert retail-alert--error" role="alert"><span>{modalError}</span></div>}
       {modal.type === 'product' && <div className="retail-form-grid"><Field label="Product name" required><input required value={form.name} onChange={(e) => setField('name', e.target.value)} /></Field><Field label="SKU" required><input required value={form.sku} onChange={(e) => setField('sku', e.target.value)} /></Field><Field label="Category"><input value={form.category} onChange={(e) => setField('category', e.target.value)} /></Field><Field label="Sale price (INR)" required><input required min="0" type="number" value={form.salePrice} onChange={(e) => setField('salePrice', e.target.value)} /></Field><Field label="Stock quantity"><input min="0" type="number" value={form.stockQuantity} onChange={(e) => setField('stockQuantity', e.target.value)} /></Field><Field label="Reorder level"><input min="0" type="number" value={form.reorderLevel} onChange={(e) => setField('reorderLevel', e.target.value)} /></Field><Field label="Cost price"><input min="0" type="number" value={form.costPrice} onChange={(e) => setField('costPrice', e.target.value)} /></Field><Field label="Status"><select value={form.status} onChange={(e) => setField('status', e.target.value)}><option value="active">Active</option><option value="inactive">Inactive</option></select></Field><Field label="Description" wide><textarea value={form.description} onChange={(e) => setField('description', e.target.value)} /></Field></div>}
-      {modal.type === 'order' && <div className="retail-form-grid"><Field label="Customer name" required><input required value={form.customerName} onChange={(e) => setField('customerName', e.target.value)} /></Field><Field label="Phone"><input value={form.customerPhone} onChange={(e) => setField('customerPhone', e.target.value)} /></Field><Field label="Email"><input type="email" value={form.customerEmail} onChange={(e) => setField('customerEmail', e.target.value)} /></Field><Field label="Payment method"><select value={form.paymentMethod} onChange={(e) => setField('paymentMethod', e.target.value)}>{['cash', 'card', 'upi', 'online', 'other'].map((item) => <option key={item} value={item}>{titleCase(item)}</option>)}</select></Field><Field label="Payment status"><select value={form.paymentStatus} onChange={(e) => setField('paymentStatus', e.target.value)}><option value="unpaid">Unpaid</option><option value="paid">Paid</option></select></Field><Field label="Shipping address" wide><textarea value={form.shippingAddress} onChange={(e) => setField('shippingAddress', e.target.value)} /></Field><div className="retail-lines retail-field--wide"><div><strong>Order items</strong><button type="button" className="retail-link" disabled={!activeProducts.length} onClick={addLine}><FiPlus /> Add item</button></div>{!activeProducts.length && <small>Add active products before taking an order.</small>}{form.items.map((line, index) => <div className="retail-line" key={index}><select required value={line.product} onChange={(e) => changeLine(index, 'product', e.target.value)}><option value="">Select product</option>{activeProducts.map((product) => <option key={product._id} value={product._id}>{product.name} · {money(product.salePrice)} · stock {product.stockQuantity}</option>)}</select><input aria-label="Quantity" required min="1" max={activeProducts.find((product) => product._id === line.product)?.stockQuantity || 1} type="number" value={line.quantity} onChange={(e) => changeLine(index, 'quantity', e.target.value)} /><button type="button" className="retail-icon-button" disabled={form.items.length < 2} onClick={() => removeLine(index)} aria-label="Remove item"><FiX /></button></div>)}<strong className="retail-total">Order total: {money(total)}</strong></div><Field label="Order note" wide><textarea value={form.notes} onChange={(e) => setField('notes', e.target.value)} /></Field></div>}
+      {modal.type === 'order' && <div className="retail-form-grid"><Field label="Customer name" required><input required value={form.customerName} onChange={(e) => setField('customerName', e.target.value)} /></Field><Field label="Phone"><input value={form.customerPhone} onChange={(e) => setField('customerPhone', e.target.value)} /></Field><Field label="Email"><input type="email" value={form.customerEmail} onChange={(e) => setField('customerEmail', e.target.value)} /></Field><Field label="Payment method"><select value={form.paymentMethod} onChange={(e) => setField('paymentMethod', e.target.value)}>{['cash', 'card', 'upi', 'online', 'other'].map((item) => <option key={item} value={item}>{titleCase(item)}</option>)}</select></Field><Field label="Payment status"><select value={form.paymentStatus} onChange={(e) => setField('paymentStatus', e.target.value)}><option value="unpaid">Unpaid</option><option value="paid">Paid</option></select></Field><Field label="Shipping address" wide><textarea value={form.shippingAddress} onChange={(e) => setField('shippingAddress', e.target.value)} /></Field><div className="retail-lines retail-field--wide"><div><strong>Order items</strong><button type="button" className="retail-link" disabled={!activeProducts.length} onClick={addLine}><FiPlus /> Add item</button></div>{!activeProducts.length && <small>Add active products before taking an order.</small>}{form.items.map((line, index) => { const selectedProduct = activeProducts.find((product) => product._id === line.product); return <div className="retail-line" key={index}><select required value={line.product} onChange={(e) => changeLine(index, 'product', e.target.value)}><option value="">Select product</option>{activeProducts.map((product) => <option key={product._id} value={product._id} disabled={Number(product.stockQuantity) < 1}>{product.name} · {money(product.salePrice)} · stock {product.stockQuantity}</option>)}</select><input aria-label="Quantity" required min="1" max={selectedProduct ? selectedProduct.stockQuantity : undefined} type="number" value={line.quantity} onChange={(e) => changeLine(index, 'quantity', e.target.value)} /><button type="button" className="retail-icon-button" disabled={form.items.length < 2} onClick={() => removeLine(index)} aria-label="Remove item"><FiX /></button></div>; })}<strong className="retail-total">Order total: {money(total)}</strong></div><Field label="Order note" wide><textarea value={form.notes} onChange={(e) => setField('notes', e.target.value)} /></Field></div>}
       <div className="retail-form-actions"><button type="button" className="retail-button retail-button--neutral" onClick={() => setModal(null)} disabled={saving}>Cancel</button><button type="submit" className="retail-button retail-button--primary" disabled={saving || (modal.type === 'order' && (!activeProducts.length || !form.items.length))}>{saving ? 'Saving…' : modal.type === 'order' ? 'Place order' : 'Save product'}</button></div>
     </form></Dialog>}
   </main>;

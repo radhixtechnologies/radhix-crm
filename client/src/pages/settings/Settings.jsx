@@ -5,7 +5,8 @@ import { FiPlus, FiSearch, FiUsers, FiCheckCircle, FiDollarSign, FiBriefcase, Fi
 import Modal from '../../components/common/Modal';
 import Loader from '../../components/common/Loader';
 import AdminTable from '../../components/Settings/AdminTable';
-import ResetUserPasswordModal, { createStrongPassword } from '../../components/common/ResetUserPasswordModal';
+import ResetUserPasswordModal from '../../components/common/ResetUserPasswordModal';
+import { createStrongPassword } from '../../utils/createStrongPassword';
 import { ADMIN_MODULES } from '../../constants/adminModules';
 import '../../styles/employee/employees.css'; // Uses employee styles for consistency
 import '../../styles/forms.css';
@@ -197,12 +198,7 @@ const Settings = () => {
                 name: '',
                 email: '',
                 password: '',
-                modulesAccess: {
-                    employee: false,
-                    finance: false,
-                    sales: false,
-                    hrm: false,
-                },
+                modulesAccess: getModuleAccess(),
             });
             fetchAdmins();
             alert('Admin updated successfully!');

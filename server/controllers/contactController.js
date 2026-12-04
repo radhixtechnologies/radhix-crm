@@ -1,7 +1,39 @@
+const mongoose = require('mongoose');
 const Contact = require('../models/Contact');
 const Lead = require('../models/Lead');
 const Deal = require('../models/Deal');
 const Employee = require('../models/Employee');
+const {
+    applyTenantScope,
+    getTenantCompanyId,
+    isTeamManagerOrAdmin,
+    intersectQuery,
+    resolveOwnAssigneeIds,
+} = require('../utils/tenantHelper');
+
+const escapeRegex = (val) => String(val || '').replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
+const buildContactAccessQuery = async (baseQuery, user) => {
+    let query = { ...(baseQuery || {}) };
+    if (!isTeamManagerOrAdmin(user)) {
+        const { ownUserId, assigneeIds } = await resolveOwnAssigneeIds(user);
+        const ownerCond = ownUserId
+            ? { $or: [{ assignedTo: { $in: assigneeIds } }, { createdBy: ownUserId }] }
+            : { assignedTo: { $in: assigneeIds } };
+        query = intersectQuery(query, ownerCond);
+    }
+    return applyTenantScope(query, user, 'default');
+};
+
+const canAccessContactOrLead = async (doc, user) => {
+    if (isTeamManagerOrAdmin(user)) return true;
+    const { ownUserId, assigneeIds } = await resolveOwnAssigneeIds(user);
+    const assignedId = String(doc?.assignedTo?._id || doc?.assignedTo || '');
+    const creatorId = String(doc?.createdBy?._id || doc?.createdBy || '');
+    const matchesAssignee = Boolean(assignedId && assigneeIds.some((id) => String(id) === assignedId));
+    const matchesCreator = Boolean(creatorId && ownUserId && creatorId === String(ownUserId));
+    return matchesAssignee || matchesCreator;
+};
 
 // @desc    Get all contacts
 // @route   GET /api/contacts
@@ -21,15 +53,16 @@ exports.getAllContacts = async (req, res) => {
         } = req.query;
 
         // Build query
-        const query = {};
+        let query = {};
 
         // Search by name, email, or company
         if (search) {
+            const safeRx = escapeRegex(String(search).trim());
             query.$or = [
-                { firstName: { $regex: search, $options: 'i' } },
-                { lastName: { $regex: search, $options: 'i' } },
-                { email: { $regex: search, $options: 'i' } },
-                { company: { $regex: search, $options: 'i' } },
+                { firstName: { $regex: safeRx, $options: 'i' } },
+                { lastName: { $regex: safeRx, $options: 'i' } },
+                { email: { $regex: safeRx, $options: 'i' } },
+                { company: { $regex: safeRx, $options: 'i' } },
             ];
         }
 
@@ -43,8 +76,8 @@ exports.getAllContacts = async (req, res) => {
             query.lifecycleStage = lifecycleStage;
         }
 
-        // Filter by assigned employee
-        if (assignedTo) {
+        // Filter by assigned employee (managers/admins only)
+        if (assignedTo && isTeamManagerOrAdmin(req.user)) {
             query.assignedTo = assignedTo;
         }
 
@@ -53,21 +86,12 @@ exports.getAllContacts = async (req, res) => {
             query.client = client;
         }
 
-        // Role-based filtering
-        const roleSlug = typeof req.user.role === 'object' ? req.user.role?.slug : req.user.role;
-        
-        if (roleSlug === 'employee' || roleSlug === 'sales_employee' || 
-            roleSlug === 'hrm_employee' || roleSlug === 'finance_employee' ||
-            roleSlug === 'operations_employee' || roleSlug === 'management_employee') {
-            // Employees can only see their assigned contacts
-            const employee = await Employee.findOne({ user: req.user._id });
-            if (employee) {
-                query.assignedTo = employee._id;
-            }
-        }
+        query = await buildContactAccessQuery(query, req.user);
 
         // Pagination
-        const skip = (page - 1) * limit;
+        const parsedPage = Math.max(1, parseInt(page, 10) || 1);
+        const parsedLimit = Math.min(100, Math.max(1, parseInt(limit, 10) || 10));
+        const skip = (parsedPage - 1) * parsedLimit;
         const sort = { [sortBy]: sortOrder === 'asc' ? 1 : -1 };
 
         // Execute query
@@ -83,7 +107,7 @@ exports.getAllContacts = async (req, res) => {
             .populate('campaign', 'name type')
             .sort(sort)
             .skip(skip)
-            .limit(parseInt(limit))
+            .limit(parsedLimit)
             .lean();
 
         // Get total count
@@ -94,10 +118,10 @@ exports.getAllContacts = async (req, res) => {
             data: {
                 contacts,
                 pagination: {
-                    currentPage: parseInt(page),
-                    totalPages: Math.ceil(totalItems / limit),
+                    currentPage: parsedPage,
+                    totalPages: Math.ceil(totalItems / parsedLimit),
                     totalItems,
-                    itemsPerPage: parseInt(limit),
+                    itemsPerPage: parsedLimit,
                 },
             },
         });
@@ -119,7 +143,10 @@ exports.getAllContacts = async (req, res) => {
 // @access  Private
 exports.getContactById = async (req, res) => {
     try {
-        const contact = await Contact.findById(req.params.id)
+        if (!mongoose.isValidObjectId(req.params.id)) {
+            return res.status(400).json({ success: false, error: { code: 'INVALID_ID', message: 'Invalid contact id' } });
+        }
+        const contact = await Contact.findOne(await applyTenantScope({ _id: req.params.id }, req.user, 'default'))
             .populate({
                 path: 'assignedTo',
                 select: 'employeeId user department designation',
@@ -147,21 +174,14 @@ exports.getContactById = async (req, res) => {
         }
 
         // Check permissions
-        const roleSlug = typeof req.user.role === 'object' ? req.user.role?.slug : req.user.role;
-        
-        if (roleSlug === 'employee' || roleSlug === 'sales_employee' || 
-            roleSlug === 'hrm_employee' || roleSlug === 'finance_employee' ||
-            roleSlug === 'operations_employee' || roleSlug === 'management_employee') {
-            const employee = await Employee.findOne({ user: req.user._id });
-            if (employee && contact.assignedTo.toString() !== employee._id.toString()) {
-                return res.status(403).json({
-                    success: false,
-                    error: {
-                        code: 'FORBIDDEN',
-                        message: 'You do not have permission to view this contact',
-                    },
-                });
-            }
+        if (!(await canAccessContactOrLead(contact, req.user))) {
+            return res.status(403).json({
+                success: false,
+                error: {
+                    code: 'FORBIDDEN',
+                    message: 'You do not have permission to view this contact',
+                },
+            });
         }
 
         res.status(200).json({
@@ -186,8 +206,21 @@ exports.getContactById = async (req, res) => {
 // @access  Private
 exports.createContact = async (req, res) => {
     try {
+        const companyId = await getTenantCompanyId(req.user);
+        const payload = { ...(req.body || {}) };
+        delete payload._id;
+        delete payload.company;
+        const isManager = isTeamManagerOrAdmin(req.user);
+        const { ownEmpId } = await resolveOwnAssigneeIds(req.user);
+        if (!isManager) {
+            if (ownEmpId) payload.assignedTo = ownEmpId;
+            else delete payload.assignedTo;
+        } else if (!payload.assignedTo && ownEmpId) {
+            payload.assignedTo = ownEmpId;
+        }
         const contactData = {
-            ...req.body,
+            ...payload,
+            company: companyId || null,
             createdBy: req.user._id,
         };
 
@@ -227,7 +260,10 @@ exports.createContact = async (req, res) => {
 // @access  Private
 exports.updateContact = async (req, res) => {
     try {
-        const contact = await Contact.findById(req.params.id);
+        if (!mongoose.isValidObjectId(req.params.id)) {
+            return res.status(400).json({ success: false, error: { code: 'INVALID_ID', message: 'Invalid contact id' } });
+        }
+        const contact = await Contact.findOne(await buildContactAccessQuery({ _id: req.params.id }, req.user));
 
         if (!contact) {
             return res.status(404).json({
@@ -240,25 +276,25 @@ exports.updateContact = async (req, res) => {
         }
 
         // Check permissions
-        const roleSlug = typeof req.user.role === 'object' ? req.user.role?.slug : req.user.role;
-        
-        if (roleSlug === 'employee' || roleSlug === 'sales_employee' || 
-            roleSlug === 'hrm_employee' || roleSlug === 'finance_employee' ||
-            roleSlug === 'operations_employee' || roleSlug === 'management_employee') {
-            const employee = await Employee.findOne({ user: req.user._id });
-            if (employee && contact.assignedTo.toString() !== employee._id.toString()) {
-                return res.status(403).json({
-                    success: false,
-                    error: {
-                        code: 'FORBIDDEN',
-                        message: 'You do not have permission to update this contact',
-                    },
-                });
-            }
+        if (!(await canAccessContactOrLead(contact, req.user))) {
+            return res.status(403).json({
+                success: false,
+                error: {
+                    code: 'FORBIDDEN',
+                    message: 'You do not have permission to update this contact',
+                },
+            });
         }
 
         // Update contact
-        Object.assign(contact, req.body);
+        const updates = { ...(req.body || {}) };
+        delete updates._id;
+        delete updates.company;
+        delete updates.createdBy;
+        if (!isTeamManagerOrAdmin(req.user)) {
+            delete updates.assignedTo;
+        }
+        Object.assign(contact, updates);
         await contact.save();
 
         res.status(200).json({
@@ -284,7 +320,10 @@ exports.updateContact = async (req, res) => {
 // @access  Private (Admin/SuperAdmin)
 exports.deleteContact = async (req, res) => {
     try {
-        const contact = await Contact.findById(req.params.id);
+        if (!mongoose.isValidObjectId(req.params.id)) {
+            return res.status(400).json({ success: false, error: { code: 'INVALID_ID', message: 'Invalid contact id' } });
+        }
+        const contact = await Contact.findOne(await buildContactAccessQuery({ _id: req.params.id }, req.user));
 
         if (!contact) {
             return res.status(404).json({
@@ -292,6 +331,16 @@ exports.deleteContact = async (req, res) => {
                 error: {
                     code: 'NOT_FOUND',
                     message: 'Contact not found',
+                },
+            });
+        }
+
+        if (!(await canAccessContactOrLead(contact, req.user))) {
+            return res.status(403).json({
+                success: false,
+                error: {
+                    code: 'FORBIDDEN',
+                    message: 'You do not have permission to delete this contact',
                 },
             });
         }
@@ -320,7 +369,10 @@ exports.deleteContact = async (req, res) => {
 // @access  Private
 exports.convertLeadToContact = async (req, res) => {
     try {
-        const lead = await Lead.findById(req.params.leadId);
+        if (!mongoose.isValidObjectId(req.params.leadId)) {
+            return res.status(400).json({ success: false, error: { code: 'INVALID_ID', message: 'Invalid lead id' } });
+        }
+        const lead = await Lead.findOne(await applyTenantScope({ _id: req.params.leadId, isDeleted: { $ne: true } }, req.user, 'lead'));
 
         if (!lead) {
             return res.status(404).json({
@@ -328,6 +380,16 @@ exports.convertLeadToContact = async (req, res) => {
                 error: {
                     code: 'NOT_FOUND',
                     message: 'Lead not found',
+                },
+            });
+        }
+
+        if (!(await canAccessContactOrLead(lead, req.user))) {
+            return res.status(403).json({
+                success: false,
+                error: {
+                    code: 'FORBIDDEN',
+                    message: 'You do not have permission to convert this lead',
                 },
             });
         }
@@ -343,19 +405,27 @@ exports.convertLeadToContact = async (req, res) => {
         }
 
         // Split name into first and last name
-        const nameParts = lead.name.split(' ');
-        const firstName = nameParts[0];
+        const nameParts = String(lead.name || 'Contact').trim().split(' ');
+        const firstName = nameParts[0] || 'Contact';
         const lastName = nameParts.slice(1).join(' ') || firstName;
+        const tenantCompanyId = lead.tenantCompany || (await getTenantCompanyId(req.user)) || null;
+
+        const isManager = isTeamManagerOrAdmin(req.user);
+        const { ownEmpId } = await resolveOwnAssigneeIds(req.user);
+        const contactAssignedTo = isManager
+            ? (req.body?.assignedTo || lead.assignedTo || ownEmpId)
+            : (lead.assignedTo || ownEmpId);
 
         // Create contact from lead
         const contactData = {
+            companyId: undefined,
             firstName,
             lastName,
             email: lead.email,
             phone: lead.phone,
             company: lead.company,
-            assignedTo: req.body.assignedTo || lead.assignedTo,
-            lifecycleStage: req.body.lifecycleStage || 'sales-qualified',
+            assignedTo: contactAssignedTo,
+            lifecycleStage: req.body?.lifecycleStage || 'sales-qualified',
             source: lead.source,
             campaign: lead.campaign,
             convertedFromLead: lead._id,
@@ -363,6 +433,7 @@ exports.convertLeadToContact = async (req, res) => {
             tags: lead.tags || [],
             createdBy: req.user._id,
         };
+        delete contactData.companyId;
 
         const contact = await Contact.create(contactData);
 
@@ -374,11 +445,15 @@ exports.convertLeadToContact = async (req, res) => {
 
         // Create deal if requested
         let deal = null;
-        if (req.body.createDeal && req.body.dealDetails) {
+        if (req.body?.createDeal && req.body?.dealDetails) {
+            const dealDetails = { ...(req.body.dealDetails || {}) };
+            delete dealDetails._id;
+            delete dealDetails.tenantCompany;
             deal = await Deal.create({
-                ...req.body.dealDetails,
+                ...dealDetails,
+                tenantCompany: tenantCompanyId,
                 contact: contact._id,
-                assignedTo: contact.assignedTo,
+                assignedTo: req.user._id,
                 createdBy: req.user._id,
             });
 
@@ -414,7 +489,10 @@ exports.convertLeadToContact = async (req, res) => {
 // @access  Private
 exports.addCommunication = async (req, res) => {
     try {
-        const contact = await Contact.findById(req.params.id);
+        if (!mongoose.isValidObjectId(req.params.id)) {
+            return res.status(400).json({ success: false, error: { code: 'INVALID_ID', message: 'Invalid contact id' } });
+        }
+        const contact = await Contact.findOne(await buildContactAccessQuery({ _id: req.params.id }, req.user));
 
         if (!contact) {
             return res.status(404).json({
@@ -427,7 +505,7 @@ exports.addCommunication = async (req, res) => {
         }
 
         const communication = {
-            ...req.body,
+            ...(req.body || {}),
             addedBy: req.user._id,
             createdAt: new Date(),
         };
@@ -459,7 +537,10 @@ exports.addCommunication = async (req, res) => {
 // @access  Private
 exports.addNote = async (req, res) => {
     try {
-        const contact = await Contact.findById(req.params.id);
+        if (!mongoose.isValidObjectId(req.params.id)) {
+            return res.status(400).json({ success: false, error: { code: 'INVALID_ID', message: 'Invalid contact id' } });
+        }
+        const contact = await Contact.findOne(await buildContactAccessQuery({ _id: req.params.id }, req.user));
 
         if (!contact) {
             return res.status(404).json({
@@ -472,8 +553,8 @@ exports.addNote = async (req, res) => {
         }
 
         const note = {
-            content: req.body.content,
-            isPinned: req.body.isPinned || false,
+            content: req.body?.content,
+            isPinned: req.body?.isPinned || false,
             addedBy: req.user._id,
             addedAt: new Date(),
         };
@@ -504,7 +585,10 @@ exports.addNote = async (req, res) => {
 // @access  Private
 exports.getContactTimeline = async (req, res) => {
     try {
-        const contact = await Contact.findById(req.params.id)
+        if (!mongoose.isValidObjectId(req.params.id)) {
+            return res.status(400).json({ success: false, error: { code: 'INVALID_ID', message: 'Invalid contact id' } });
+        }
+        const contact = await Contact.findOne(await buildContactAccessQuery({ _id: req.params.id }, req.user))
             .populate('communicationHistory.addedBy', 'name')
             .populate('notes.addedBy', 'name')
             .populate('linkedDeals')
@@ -522,23 +606,23 @@ exports.getContactTimeline = async (req, res) => {
 
         // Combine all timeline events
         const timeline = [
-            ...contact.communicationHistory.map(comm => ({
+            ...(contact.communicationHistory || []).map(comm => ({
                 type: 'communication',
                 subType: comm.type,
                 date: comm.date || comm.createdAt,
                 data: comm,
             })),
-            ...contact.notes.map(note => ({
+            ...(contact.notes || []).map(note => ({
                 type: 'note',
                 date: note.addedAt,
                 data: note,
             })),
-            ...contact.linkedDeals.map(deal => ({
+            ...(contact.linkedDeals || []).map(deal => ({
                 type: 'deal',
                 date: deal.createdAt,
                 data: deal,
             })),
-            ...contact.linkedTickets.map(ticket => ({
+            ...(contact.linkedTickets || []).map(ticket => ({
                 type: 'ticket',
                 date: ticket.createdAt,
                 data: ticket,

@@ -9,7 +9,7 @@ const orderLineSchema = new mongoose.Schema({
 }, { _id: false });
 
 const manufacturingOrderSchema = new mongoose.Schema({
-  orderNumber: { type: String, trim: true, uppercase: true, unique: true, sparse: true, maxlength: 50 },
+  orderNumber: { type: String, trim: true, uppercase: true, maxlength: 50 },
   type: { type: String, enum: ['sales', 'purchase'], required: true, index: true },
   partnerName: { type: String, required: true, trim: true, maxlength: 180 },
   partnerPhone: { type: String, default: '', trim: true, maxlength: 40 },
@@ -28,5 +28,6 @@ const manufacturingOrderSchema = new mongoose.Schema({
 }, { timestamps: true });
 
 manufacturingOrderSchema.index({ type: 1, status: 1, createdAt: -1 });
+manufacturingOrderSchema.index({ company: 1, orderNumber: 1 }, { unique: true, sparse: true });
 
 module.exports = mongoose.model('ManufacturingOrder', manufacturingOrderSchema);

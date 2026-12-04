@@ -10,6 +10,20 @@ const Attendance = require('../models/Attendance');
 const attendanceRepository = require('../repositories/attendanceRepository');
 const attendanceService = require('../services/attendanceService');
 
+const getPreviousIstShift = (now, checkInHour = 9) => {
+  const istOffsetMs = 5.5 * 60 * 60 * 1000;
+  const istToday = new Date(now.getTime() + istOffsetMs);
+  const previousIstDay = Date.UTC(
+    istToday.getUTCFullYear(),
+    istToday.getUTCMonth(),
+    istToday.getUTCDate() - 1
+  );
+  return {
+    date: new Date(previousIstDay - istOffsetMs),
+    checkIn: new Date(previousIstDay + checkInHour * 60 * 60 * 1000 - istOffsetMs),
+  };
+};
+
 describe('Attendance Verification & Check-in Fix Test Suite', () => {
   let adminUser;
   let testUser;
@@ -75,11 +89,10 @@ describe('Attendance Verification & Check-in Fix Test Suite', () => {
     if (mongoose.connection.readyState !== 1) return t.skip('DB offline');
 
     const now = new Date();
-    // Simulate yesterday shift (16 hours ago)
-    const yesterdayDate = new Date(now.getTime() - 24 * 3600000);
-    yesterdayDate.setHours(0, 0, 0, 0);
-    const yesterdayCheckIn = new Date(now.getTime() - 16 * 3600000);
-    const yesterdayCheckOut = new Date(now.getTime() - 8 * 3600000);
+    const yesterdayShift = getPreviousIstShift(now);
+    const yesterdayDate = yesterdayShift.date;
+    const yesterdayCheckIn = yesterdayShift.checkIn;
+    const yesterdayCheckOut = new Date(yesterdayCheckIn.getTime() + 8 * 3600000);
 
     const pastAttendance = await Attendance.create({
       employee: testEmployee._id,
@@ -101,10 +114,10 @@ describe('Attendance Verification & Check-in Fix Test Suite', () => {
 
     const now = new Date();
     // Create yesterday completed attendance
-    const yesterdayDate = new Date(now.getTime() - 24 * 3600000);
-    yesterdayDate.setHours(0, 0, 0, 0);
-    const yesterdayCheckIn = new Date(now.getTime() - 18 * 3600000);
-    const yesterdayCheckOut = new Date(now.getTime() - 10 * 3600000);
+    const yesterdayShift = getPreviousIstShift(now);
+    const yesterdayDate = yesterdayShift.date;
+    const yesterdayCheckIn = yesterdayShift.checkIn;
+    const yesterdayCheckOut = new Date(yesterdayCheckIn.getTime() + 8 * 3600000);
 
     const pastAttendance = await Attendance.create({
       employee: testEmployee._id,
@@ -152,9 +165,9 @@ describe('Attendance Verification & Check-in Fix Test Suite', () => {
 
     const now = new Date();
     // Yesterday shift that was never checked out
-    const yesterdayDate = new Date(now.getTime() - 24 * 3600000);
-    yesterdayDate.setHours(0, 0, 0, 0);
-    const yesterdayCheckIn = new Date(now.getTime() - 20 * 3600000);
+    const yesterdayShift = getPreviousIstShift(now, 4);
+    const yesterdayDate = yesterdayShift.date;
+    const yesterdayCheckIn = yesterdayShift.checkIn;
 
     const unclosedShift = await Attendance.create({
       employee: testEmployee._id,

@@ -19,6 +19,12 @@ const commentSchema = new mongoose.Schema({
 });
 
 const announcementSchema = new mongoose.Schema({
+  company: {
+    type: mongoose.Schema.Types.ObjectId,
+    ref: 'Company',
+    default: null,
+    index: true,
+  },
   title: {
     type: String,
     required: [true, 'Announcement title is required'],

@@ -34,7 +34,7 @@ import {
 } from 'react-icons/fi';
 import { PieChart, Pie, Cell, Tooltip, Legend, ResponsiveContainer, BarChart, Bar, XAxis, YAxis } from 'recharts';
 import Loader from '../../components/common/Loader';
-import { formatCurrency, formatNumber, formatDate } from '../../utils/format';
+import { formatCurrency, formatNumber } from '../../utils/format';
 import QuickActions from '../../components/dashboard/QuickActions';
 import NotificationsPanel from '../../components/dashboard/NotificationsPanel';
 import ActivityLogTable from '../../components/dashboard/ActivityLogTable';
@@ -46,6 +46,7 @@ import VolumeServiceBarChart from '../../components/dashboard/Charts/VolumeServi
 import RevenueAnalysisChart from '../../components/dashboard/Charts/RevenueAnalysisChart';
 import KPIBadge from '../../components/dashboard/KPIBadge';
 import ExecutivePulse from '../../components/dashboard/ExecutivePulse';
+import SuperAdminCashflowManager from '../../components/dashboard/SuperAdminCashflowManager';
 import '../../styles/dashboard/superadmin-dashboard-new.css';
 
 const SuperAdminDashboard = () => {
@@ -57,6 +58,7 @@ const SuperAdminDashboard = () => {
   // Define available tabs based on permissions
   const availableTabs = [
     { id: 'summary', label: 'Summary', access: true }, // Summary usually always visible or at least default
+    { id: 'cashflow', label: 'Deal Cashflow & Expenses', access: isSuperAdmin },
     { id: 'finance', label: 'Finance', access: hasModuleAccess('finance') || isSuperAdmin },
     { id: 'sales', label: 'Sales', access: hasModuleAccess('sales') || isSuperAdmin },
     { id: 'hrm', label: 'HRM', access: hasModuleAccess('hrm') || isSuperAdmin },
@@ -136,25 +138,22 @@ const SuperAdminDashboard = () => {
 
   if (loading) return <Loader />;
 
-  const getInitials = (name) => {
-    if (!name) return 'A';
-    return name.split(' ').map(n => n[0]).join('').toUpperCase().slice(0, 2);
-  };
+  
 
   // Calculate KPI data from real data
   const totalRevenue = finance?.totalRevenue || 0;
   const totalExpenses = finance?.totalExpenses || 0;
-  const netProfit = totalRevenue - totalExpenses;
+  
   const totalEmployees = overview?.employees?.total || 0;
-  const activeEmployees = overview?.employees?.active || 0;
+  
   const newHires = overview?.employees?.newHiresThisMonth || 0;
   const totalLeads = sales?.leads?.total || 0;
   const pendingInvoices = finance?.invoices?.pending || 0;
-  const overdueInvoices = finance?.invoices?.overdue || 0;
+  
   const pendingLeaves = hrm?.pendingLeaves || 0;
   const openJobs = hrm?.openJobPosts || 0;
-  const totalApplicants = hrm?.totalApplicants || 0;
-  const pendingPayroll = finance?.payroll?.pending || 0;
+  
+  
   const processedPayroll = finance?.payroll?.processed || 0;
 
   // Prepare chart data from real data
@@ -165,11 +164,7 @@ const SuperAdminDashboard = () => {
   })) || [];
 
   // Attendance trend data
-  const attendanceData = attendance?.attendanceTrend?.map((item) => ({
-    month: item.date || 'N/A',
-    lastMonth: item.present || 0,
-    thisMonth: item.present || 0,
-  })) || [];
+  
 
   // Prepare Attendance Pie Data
   const presentCount = attendance?.today?.present || 0;
@@ -182,24 +177,13 @@ const SuperAdminDashboard = () => {
   ];
 
   // Employee headcount trend
-  const headcountData = overview?.employees?.headcountTrend?.map((item) => {
-    const baseValue = item.count || 0;
-    return {
-      month: item.month?.substring(0, 3) || 'N/A',
-      reality: baseValue,
-      target: Math.round(baseValue * 1.15),
-    };
-  }) || [];
+  
 
   // Visitor Insights data - mapped from Lead Trend
   const visitorInsightsData = sales?.leadTrend || [];
 
   // Leave summary data
-  const leaveSummaryData = hrm?.leaveSummary?.map((item) => ({
-    category: item.month?.substring(0, 3) || 'N/A',
-    volume: item.count || 0,
-    service: 0,
-  })) || [];
+  
 
   // Sales Analytics table data - mapped from Top Products
   const totalProductSales = sales?.topProducts?.reduce((acc, curr) => acc + curr.sales, 0) || 1;
@@ -212,7 +196,7 @@ const SuperAdminDashboard = () => {
   })) || [];
 
   // Top performers data
-  const topPerformers = sales?.topPerformers?.slice(0, 5) || [];
+  
 
   const revenueAnalysisData = finance?.incomeExpenseTrend?.map(item => ({
     month: item.month || 'N/A',
@@ -222,31 +206,10 @@ const SuperAdminDashboard = () => {
   })) || [];
 
   // Calculate Today's Sales KPIs
-  const totalSales = finance?.totalRevenue || 0;
+  
   const totalOrders = sales?.totalOrders || 0;
-  const productsSold = sales?.productsSold || 0;
-  const newCustomers = sales?.leads?.closed || 0; // Won leads treated as New Customers
-
-  // Calculate percentage changes
-  const calcChange = (arr, key) => {
-    if (!arr || arr.length < 2) return 0;
-    const current = arr[arr.length - 1][key] || 0;
-    const prev = arr[arr.length - 2][key] || 0;
-    if (prev === 0) return 0;
-    return Math.round(((current - prev) / prev) * 100);
-  };
-
-  const revenueTrend = finance?.incomeExpenseTrend || [];
-  const salesChangeVal = calcChange(revenueTrend, 'income');
-  const salesChange = `${salesChangeVal >= 0 ? '+' : ''}${salesChangeVal}%`;
-
-  const leadTrend = sales?.leadTrend || [];
-  const customersChangeVal = calcChange(leadTrend, 'loyal');
-  const customersChange = `${customersChangeVal >= 0 ? '+' : ''}${customersChangeVal}%`;
-
-  const ordersChange = '0%'; // Trend not tracked yet
-  const productsChange = '0%'; // Trend not tracked yet
-
+  
+   // Won leads treated as New Customers
 
   return (
     <div className="superadmin-dashboard-new">
@@ -293,57 +256,63 @@ const SuperAdminDashboard = () => {
         </nav>
 
         {/* Dynamic KPI Cards based on Tab - Using a grid similar to Profile */}
-        <div style={{
-          display: 'grid',
-          gridTemplateColumns: 'repeat(auto-fit, minmax(240px, 1fr))',
-          gap: '16px',
-          marginBottom: '24px'
-        }}>
-          {activeTab === 'summary' && (
-            <>
-              <KPIBadge icon={<FiUsers />} label="Total Staff" value={formatNumber(totalEmployees)} color="blue" />
-              <KPIBadge icon={<FiDollarSign />} label="MTD Revenue" value={formatCurrency(totalRevenue)} color="green" />
-              <KPIBadge icon={<FiLayers />} label="Total Leads" value={formatNumber(totalLeads)} color="yellow" />
-              <KPIBadge icon={<FiActivity />} label="System Load" value="2.4%" color="purple" />
-            </>
-          )}
-          {activeTab === 'finance' && (
-            <>
-              <KPIBadge icon={<FiDollarSign />} label="Revenue" value={formatCurrency(totalRevenue)} color="green" />
-              <KPIBadge icon={<FiCreditCard />} label="Expenses" value={formatCurrency(totalExpenses)} color="orange" />
-              <KPIBadge icon={<FiFileText />} label="Pending Invoices" value={formatNumber(pendingInvoices)} color="yellow" />
-              <KPIBadge icon={<FiCheckCircle />} label="Processed Payroll" value={formatNumber(processedPayroll)} color="blue" />
-            </>
-          )}
-          {activeTab === 'sales' && (
-            <>
-              <KPIBadge icon={<FiLayers />} label="Leads" value={formatNumber(totalLeads)} color="yellow" />
-              <KPIBadge icon={<FiTarget />} label="Conversions" value="18%" color="green" />
-              <KPIBadge icon={<FiShoppingCart />} label="Orders" value={formatNumber(totalOrders)} color="blue" />
-              <KPIBadge icon={<FiTrendingUp />} label="Pipeline Val" value={formatCurrency(totalRevenue * 1.5)} color="purple" />
-            </>
-          )}
-          {activeTab === 'hrm' && (
-            <>
-              <KPIBadge icon={<FiUsers />} label="Employees" value={formatNumber(totalEmployees)} color="blue" />
-              <KPIBadge icon={<FiClock />} label="On Leave" value={formatNumber(pendingLeaves)} color="yellow" />
-              <KPIBadge icon={<FiBriefcase />} label="Open Roles" value={formatNumber(openJobs)} color="orange" />
-              <KPIBadge icon={<FiUserPlus />} label="New Hires" value={formatNumber(newHires)} color="green" />
-            </>
-          )}
-          {activeTab === 'system' && (
-            <>
-              <KPIBadge icon={<FiZap />} label="Uptime" value="99.9%" color="green" />
-              <KPIBadge icon={<FiActivity />} label="API Latency" value="45ms" color="blue" />
-              <KPIBadge icon={<FiAlertCircle />} label="Alerts" value={formatNumber(notifications?.systemAlerts?.length || 0)} color="orange" />
-              <KPIBadge icon={<FiShield />} label="Threats" value="0" color="purple" />
-            </>
-          )}
-        </div>
+        {activeTab !== 'cashflow' && (
+          <div style={{
+            display: 'grid',
+            gridTemplateColumns: 'repeat(auto-fit, minmax(240px, 1fr))',
+            gap: '16px',
+            marginBottom: '24px'
+          }}>
+            {activeTab === 'summary' && (
+              <>
+                <KPIBadge icon={<FiUsers />} label="Total Staff" value={formatNumber(totalEmployees)} color="blue" />
+                <KPIBadge icon={<FiDollarSign />} label="MTD Revenue" value={formatCurrency(totalRevenue)} color="green" />
+                <KPIBadge icon={<FiLayers />} label="Total Leads" value={formatNumber(totalLeads)} color="yellow" />
+                <KPIBadge icon={<FiActivity />} label="System Load" value="2.4%" color="purple" />
+              </>
+            )}
+            {activeTab === 'finance' && (
+              <>
+                <KPIBadge icon={<FiDollarSign />} label="Revenue" value={formatCurrency(totalRevenue)} color="green" />
+                <KPIBadge icon={<FiCreditCard />} label="Expenses" value={formatCurrency(totalExpenses)} color="orange" />
+                <KPIBadge icon={<FiFileText />} label="Pending Invoices" value={formatNumber(pendingInvoices)} color="yellow" />
+                <KPIBadge icon={<FiCheckCircle />} label="Processed Payroll" value={formatNumber(processedPayroll)} color="blue" />
+              </>
+            )}
+            {activeTab === 'sales' && (
+              <>
+                <KPIBadge icon={<FiLayers />} label="Leads" value={formatNumber(totalLeads)} color="yellow" />
+                <KPIBadge icon={<FiTarget />} label="Conversions" value="18%" color="green" />
+                <KPIBadge icon={<FiShoppingCart />} label="Orders" value={formatNumber(totalOrders)} color="blue" />
+                <KPIBadge icon={<FiTrendingUp />} label="Pipeline Val" value={formatCurrency(totalRevenue * 1.5)} color="purple" />
+              </>
+            )}
+            {activeTab === 'hrm' && (
+              <>
+                <KPIBadge icon={<FiUsers />} label="Employees" value={formatNumber(totalEmployees)} color="blue" />
+                <KPIBadge icon={<FiClock />} label="On Leave" value={formatNumber(pendingLeaves)} color="yellow" />
+                <KPIBadge icon={<FiBriefcase />} label="Open Roles" value={formatNumber(openJobs)} color="orange" />
+                <KPIBadge icon={<FiUserPlus />} label="New Hires" value={formatNumber(newHires)} color="green" />
+              </>
+            )}
+            {activeTab === 'system' && (
+              <>
+                <KPIBadge icon={<FiZap />} label="Uptime" value="99.9%" color="green" />
+                <KPIBadge icon={<FiActivity />} label="API Latency" value="45ms" color="blue" />
+                <KPIBadge icon={<FiAlertCircle />} label="Alerts" value={formatNumber(notifications?.systemAlerts?.length || 0)} color="orange" />
+                <KPIBadge icon={<FiShield />} label="Threats" value="0" color="purple" />
+              </>
+            )}
+          </div>
+        )}
 
         <div className="dashboard-layout-container">
           <main className="dashboard-main-content">
             <main className="ep-content-area">
+              {activeTab === 'cashflow' && (
+                <SuperAdminCashflowManager onChanged={fetchAllData} />
+              )}
+
               {activeTab === 'summary' && (
                 <div className="ep-grid-2">
                   <div className="ep-card">
@@ -366,7 +335,19 @@ const SuperAdminDashboard = () => {
               )}
 
               {activeTab === 'finance' && (
-                <div className="ep-grid-2">
+                <div style={{ display: 'flex', flexDirection: 'column', gap: '20px' }}>
+                  {isSuperAdmin && (
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '12px', padding: '14px 18px', borderRadius: '12px', border: '1px solid #e2e8f0', background: 'var(--card-bg, #ffffff)' }}>
+                      <div>
+                        <div style={{ fontWeight: 700, fontSize: 15 }}>Manage Expenses &amp; Closed Deal Collections</div>
+                        <div style={{ fontSize: 13, color: '#64748b' }}>Record payments received on won deals, track expenses, and monitor net balance.</div>
+                      </div>
+                      <button type="button" className="btn-primary-sm" onClick={() => setActiveTab('cashflow')}>
+                        Open Deal Cashflow &amp; Expenses
+                      </button>
+                    </div>
+                  )}
+                  <div className="ep-grid-2">
                   <div className="ep-card">
                     <div className="ep-card-header"><div className="ep-card-title">Income vs Expense</div></div>
                     <div className="ep-card-body" style={{ height: '350px' }}>
@@ -393,6 +374,7 @@ const SuperAdminDashboard = () => {
                         </PieChart>
                       </ResponsiveContainer>
                     </div>
+                  </div>
                   </div>
                 </div>
               )}

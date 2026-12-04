@@ -4,7 +4,13 @@ const Client = require('../../models/Client');
 const Activity = require('../../models/Activity');
 const FollowUp = require('../../models/FollowUp');
 const Employee = require('../../models/Employee');
+const User = require('../../models/User');
 const { getIstDayRange } = require('../../utils/followUpSync');
+const {
+    applyTenantScope,
+    isTeamManagerOrAdmin,
+    resolveOwnAssigneeIds,
+} = require('../../utils/tenantHelper');
 const mongoose = require('mongoose');
 
 let Quotation;
@@ -15,6 +21,18 @@ try {
 } catch (error) {
     console.warn('Quotation/Proposal models unavailable; dashboard document metrics will be zero.');
 }
+
+const withScope = (baseScope, extra = {}) => {
+    const cleanBase = baseScope || {};
+    const hasExtra = extra && Object.keys(extra).length > 0;
+    const hasBase = Object.keys(cleanBase).length > 0;
+    if (!hasBase) return hasExtra ? { ...extra } : {};
+    if (!hasExtra) return { ...cleanBase };
+    if (Array.isArray(cleanBase.$and)) {
+        return { ...cleanBase, $and: [...cleanBase.$and, extra] };
+    }
+    return { $and: [cleanBase, extra] };
+};
 
 exports.getDashboardStats = async (req, res) => {
     try {
@@ -34,6 +52,74 @@ exports.getDashboardStats = async (req, res) => {
         const firstDayCurrentMonth = new Date(new Date().getFullYear(), new Date().getMonth(), 1);
         const firstDayLastMonth = new Date(new Date().getFullYear(), new Date().getMonth() - 1, 1);
         const lastDayLastMonth = new Date(new Date().getFullYear(), new Date().getMonth(), 0);
+
+        const isManager = isTeamManagerOrAdmin(req.user);
+        const { ownUserId, assigneeIds } = isManager
+            ? { ownUserId: null, assigneeIds: [] }
+            : await resolveOwnAssigneeIds(req.user);
+
+        const ownOwnerOrCreator = ownUserId
+            ? { $or: [{ assignedTo: { $in: assigneeIds } }, { createdBy: ownUserId }] }
+            : { assignedTo: { $in: assigneeIds } };
+
+        const ownActivityFilter = ownUserId
+            ? { $or: [{ assignedTo: { $in: assigneeIds } }, { participants: { $in: assigneeIds } }, { createdBy: ownUserId }] }
+            : { $or: [{ assignedTo: { $in: assigneeIds } }, { participants: { $in: assigneeIds } }] };
+
+        let [
+            leadScope,
+            clientScope,
+            dealScope,
+            activityScope,
+            followUpScope,
+            employeeScope,
+            proposalScope,
+            quotationScope,
+        ] = await Promise.all([
+            applyTenantScope({ isDeleted: { $ne: true } }, req.user, 'lead'),
+            applyTenantScope({ isDeleted: { $ne: true } }, req.user, 'default'),
+            applyTenantScope({ isDeleted: { $ne: true } }, req.user, 'deal'),
+            applyTenantScope({ isDeleted: { $ne: true } }, req.user, 'default'),
+            applyTenantScope({}, req.user, 'default'),
+            applyTenantScope({ department: { $regex: /sales/i }, status: 'active', deletedAt: null }, req.user, 'employee'),
+            applyTenantScope({ isDeleted: { $ne: true } }, req.user, 'proposal'),
+            applyTenantScope({ isDeleted: { $ne: true } }, req.user, 'quotation'),
+        ]);
+
+        if (!isManager) {
+            leadScope = withScope(leadScope, ownOwnerOrCreator);
+            clientScope = withScope(clientScope, ownOwnerOrCreator);
+            dealScope = withScope(dealScope, ownOwnerOrCreator);
+            activityScope = withScope(activityScope, ownActivityFilter);
+            followUpScope = withScope(followUpScope, ownOwnerOrCreator);
+
+            const ownDealIds = await Deal.find(dealScope).distinct('_id');
+            const dealCond = ownDealIds.length > 0 ? [{ deal: { $in: ownDealIds } }] : [];
+
+            proposalScope = withScope(proposalScope, {
+                $or: [
+                    ...(ownUserId ? [{ proposalOwner: ownUserId }, { createdBy: ownUserId }] : []),
+                    ...dealCond,
+                ].length > 0
+                    ? [
+                        ...(ownUserId ? [{ proposalOwner: ownUserId }, { createdBy: ownUserId }] : []),
+                        ...dealCond,
+                    ]
+                    : [{ _id: null }],
+            });
+
+            quotationScope = withScope(quotationScope, {
+                $or: [
+                    ...(ownUserId ? [{ createdBy: ownUserId }] : []),
+                    ...dealCond,
+                ].length > 0
+                    ? [
+                        ...(ownUserId ? [{ createdBy: ownUserId }] : []),
+                        ...dealCond,
+                    ]
+                    : [{ _id: null }],
+            });
+        }
 
         // Run all independent queries in parallel using Promise.all
         const [
@@ -61,21 +147,19 @@ exports.getDashboardStats = async (req, res) => {
             totalQuotations,
             acceptedQuotations,
         ] = await Promise.all([
-            Lead.countDocuments({ isDeleted: { $ne: true } }),
-            Client.countDocuments({ isDeleted: { $ne: true } }),
-            Deal.countDocuments({ isDeleted: { $ne: true } }),
-            Deal.find({ stage: 'closed-won', isDeleted: { $ne: true } }).select('value').lean(),
-            Deal.countDocuments({ stage: 'closed-lost', isDeleted: { $ne: true } }),
-            Lead.countDocuments({
+            Lead.countDocuments(leadScope),
+            Client.countDocuments(clientScope),
+            Deal.countDocuments(dealScope),
+            Deal.find(withScope(dealScope, { stage: 'closed-won' })).select('value').lean(),
+            Deal.countDocuments(withScope(dealScope, { stage: 'closed-lost' })),
+            Lead.countDocuments(withScope(leadScope, {
                 $or: [{ convertedToClient: { $ne: null } }, { convertedToContact: { $ne: null } }],
-                isDeleted: { $ne: true }
-            }),
-            Activity.countDocuments({
+            })),
+            Activity.countDocuments(withScope(activityScope, {
                 status: 'scheduled',
-                isDeleted: { $ne: true }
-            }),
+            })),
             Deal.aggregate([
-                { $match: { isDeleted: { $ne: true } } },
+                { $match: dealScope },
                 {
                     $group: {
                         _id: "$stage",
@@ -88,14 +172,13 @@ exports.getDashboardStats = async (req, res) => {
             ]),
             Deal.aggregate([
                 {
-                    $match: {
+                    $match: withScope(dealScope, {
                         stage: 'closed-won',
-                        isDeleted: { $ne: true },
                         updatedAt: {
                             $gte: new Date(`${currentYear}-01-01`),
                             $lte: new Date(`${currentYear}-12-31`)
                         }
-                    }
+                    })
                 },
                 {
                     $group: {
@@ -110,7 +193,7 @@ exports.getDashboardStats = async (req, res) => {
                 { $sort: { "_id.year": 1, "_id.month": 1 } }
             ]),
             Lead.aggregate([
-                { $match: { isDeleted: { $ne: true } } },
+                { $match: leadScope },
                 {
                     $group: {
                         _id: "$source",
@@ -133,75 +216,68 @@ exports.getDashboardStats = async (req, res) => {
                 },
                 { $sort: { count: -1 } }
             ]),
-            Lead.find({ isDeleted: { $ne: true } })
+            Lead.find(leadScope)
                 .sort({ createdAt: -1 })
                 .limit(10)
                 .select('name status createdAt company email phone source temperature value currency')
                 .lean(),
-            Deal.find({ isDeleted: { $ne: true } })
+            Deal.find(dealScope)
                 .sort({ updatedAt: -1 })
                 .limit(10)
                 .populate('client', 'name email')
                 .populate('contact', 'name email')
                 .select('title value stage updatedAt client contact probability currency')
                 .lean(),
-            Activity.find({
+            Activity.find(withScope(activityScope, {
                 status: 'scheduled',
                 dueDate: { $gte: new Date() },
-                isDeleted: { $ne: true }
-            })
+            }))
                 .sort({ dueDate: 1 })
                 .limit(10)
                 .populate('assignedTo', 'name')
                 .select('type subject dueDate status assignedTo relatedTo')
                 .lean(),
-            Lead.countDocuments({
+            Lead.countDocuments(withScope(leadScope, {
                 createdAt: { $gte: firstDayCurrentMonth },
-                isDeleted: { $ne: true }
-            }),
+            })),
             Deal.aggregate([
                 {
-                    $match: {
+                    $match: withScope(dealScope, {
                         stage: 'closed-won',
-                        isDeleted: { $ne: true },
                         updatedAt: { $gte: firstDayCurrentMonth }
-                    }
+                    })
                 },
                 { $group: { _id: null, total: { $sum: "$value" } } }
             ]),
-            Lead.countDocuments({
+            Lead.countDocuments(withScope(leadScope, {
                 createdAt: { $gte: firstDayLastMonth, $lte: lastDayLastMonth },
-                isDeleted: { $ne: true }
-            }),
+            })),
             Deal.aggregate([
                 {
-                    $match: {
+                    $match: withScope(dealScope, {
                         stage: 'closed-won',
-                        isDeleted: { $ne: true },
                         updatedAt: { $gte: firstDayLastMonth, $lte: lastDayLastMonth }
-                    }
+                    })
                 },
                 { $group: { _id: null, total: { $sum: "$value" } } }
             ]),
-            Deal.find({
+            Deal.find(withScope(dealScope, {
                 stage: { $in: ['closed-won', 'closed-lost'] },
-                isDeleted: { $ne: true },
                 createdAt: { $exists: true },
                 updatedAt: { $exists: true }
-            }).select('createdAt updatedAt').lean(),
-            Deal.find({
+            })).select('createdAt updatedAt').lean(),
+            Deal.find(withScope(dealScope, {
                 stage: 'closed-won',
-                isDeleted: { $ne: true }
-            })
+            }))
                 .sort({ value: -1 })
                 .limit(5)
                 .populate('client', 'name')
                 .select('title value client updatedAt')
                 .lean(),
-            Proposal ? Proposal.countDocuments({ isDeleted: { $ne: true } }) : Promise.resolve(0),
-            Proposal ? Proposal.countDocuments({ status: 'accepted', isDeleted: { $ne: true } }) : Promise.resolve(0),
-            Quotation ? Quotation.countDocuments({ isDeleted: { $ne: true } }) : Promise.resolve(0),
-            Quotation ? Quotation.countDocuments({ status: 'accepted', isDeleted: { $ne: true } }) : Promise.resolve(0),
+            Proposal ? Proposal.countDocuments(proposalScope) : Promise.resolve(0),
+            Proposal ? Proposal.countDocuments(withScope(proposalScope, { status: 'accepted' })) : Promise.resolve(0),
+            Quotation ? Quotation.countDocuments(quotationScope) : Promise.resolve(0),
+            Quotation ? Quotation.countDocuments(withScope(quotationScope, { status: 'accepted' })) : Promise.resolve(0),
         ]);
 
         const wonDealsCount = wonDeals.length;
@@ -252,120 +328,173 @@ exports.getDashboardStats = async (req, res) => {
             leadStatsByEmp,
             fuStatsByEmp,
         ] = await Promise.all([
-            FollowUp.countDocuments({ status: 'pending', scheduledDate: { $gte: istTodayStart, $lt: istTodayEnd } }),
-            FollowUp.countDocuments({
+            FollowUp.countDocuments(withScope(followUpScope, { status: 'pending', scheduledDate: { $gte: istTodayStart, $lt: istTodayEnd } })),
+            FollowUp.countDocuments(withScope(followUpScope, {
                 $or: [
                     { status: 'overdue' },
                     { status: 'pending', scheduledDate: { $lt: istTodayStart } },
                 ],
-            }),
-            FollowUp.countDocuments({ status: 'pending', scheduledDate: { $gte: istTodayEnd } }),
-            FollowUp.countDocuments({ status: 'completed', completedAt: { $gte: istTodayStart, $lt: istTodayEnd } }),
-            Lead.countDocuments({
-                isDeleted: { $ne: true },
+            })),
+            FollowUp.countDocuments(withScope(followUpScope, { status: 'pending', scheduledDate: { $gte: istTodayEnd } })),
+            FollowUp.countDocuments(withScope(followUpScope, { status: 'completed', completedAt: { $gte: istTodayStart, $lt: istTodayEnd } })),
+            Lead.countDocuments(withScope(leadScope, {
                 status: { $nin: ['converted', 'lost'] },
                 $or: [
                     { lastActivityDate: null },
                     { lastActivityDate: { $lt: staleCutoff } },
                 ],
-            }),
-            Employee.find({ department: 'Sales', status: 'active', deletedAt: null })
-                .select('user employeeId department designation')
-                .populate('user', 'name email')
-                .lean(),
-            Lead.aggregate([
-                { $match: { isDeleted: { $ne: true }, assignedTo: { $ne: null } } },
-                {
-                    $group: {
-                        _id: '$assignedTo',
-                        assignedLeads: { $sum: 1 },
-                        contactedToday: {
-                            $sum: {
-                                $cond: [{ $gte: ['$lastActivityDate', istTodayStart] }, 1, 0],
+            })),
+            isManager
+                ? Employee.find(employeeScope)
+                    .select('user employeeId department designation')
+                    .populate('user', 'name email')
+                    .lean()
+                : Promise.resolve([]),
+            isManager
+                ? Lead.aggregate([
+                    { $match: withScope(leadScope, { assignedTo: { $ne: null } }) },
+                    {
+                        $group: {
+                            _id: '$assignedTo',
+                            assignedLeads: { $sum: 1 },
+                            contactedToday: {
+                                $sum: {
+                                    $cond: [{ $gte: ['$lastActivityDate', istTodayStart] }, 1, 0],
+                                },
                             },
-                        },
-                        convertedLeads: {
-                            $sum: {
-                                $cond: [
-                                    {
-                                        $or: [
-                                            { $eq: ['$status', 'converted'] },
-                                            { $ne: ['$convertedToClient', null] },
-                                        ],
-                                    },
-                                    1,
-                                    0,
-                                ],
+                            convertedLeads: {
+                                $sum: {
+                                    $cond: [
+                                        {
+                                            $or: [
+                                                { $eq: ['$status', 'converted'] },
+                                                { $ne: ['$convertedToClient', null] },
+                                            ],
+                                        },
+                                        1,
+                                        0,
+                                    ],
+                                },
                             },
                         },
                     },
-                },
-            ]),
-            FollowUp.aggregate([
-                { $match: { assignedTo: { $ne: null } } },
-                {
-                    $group: {
-                        _id: '$assignedTo',
-                        openFollowUps: {
-                            $sum: { $cond: [{ $in: ['$status', ['pending', 'overdue']] }, 1, 0] },
-                        },
-                        dueToday: {
-                            $sum: {
-                                $cond: [
-                                    {
-                                        $and: [
-                                            { $eq: ['$status', 'pending'] },
-                                            { $gte: ['$scheduledDate', istTodayStart] },
-                                            { $lt: ['$scheduledDate', istTodayEnd] },
-                                        ],
-                                    },
-                                    1,
-                                    0,
-                                ],
+                ])
+                : Promise.resolve([]),
+            isManager
+                ? FollowUp.aggregate([
+                    { $match: withScope(followUpScope, { assignedTo: { $ne: null } }) },
+                    {
+                        $group: {
+                            _id: '$assignedTo',
+                            openFollowUps: {
+                                $sum: { $cond: [{ $in: ['$status', ['pending', 'overdue']] }, 1, 0] },
                             },
-                        },
-                        overdue: {
-                            $sum: {
-                                $cond: [
-                                    {
-                                        $or: [
-                                            { $eq: ['$status', 'overdue'] },
-                                            { $and: [{ $eq: ['$status', 'pending'] }, { $lt: ['$scheduledDate', istTodayStart] }] },
-                                        ],
-                                    },
-                                    1,
-                                    0,
-                                ],
+                            dueToday: {
+                                $sum: {
+                                    $cond: [
+                                        {
+                                            $and: [
+                                                { $eq: ['$status', 'pending'] },
+                                                { $gte: ['$scheduledDate', istTodayStart] },
+                                                { $lt: ['$scheduledDate', istTodayEnd] },
+                                            ],
+                                        },
+                                        1,
+                                        0,
+                                    ],
+                                },
                             },
-                        },
-                        completedFollowUps: {
-                            $sum: { $cond: [{ $eq: ['$status', 'completed'] }, 1, 0] },
+                            overdue: {
+                                $sum: {
+                                    $cond: [
+                                        {
+                                            $or: [
+                                                { $eq: ['$status', 'overdue'] },
+                                                { $and: [{ $eq: ['$status', 'pending'] }, { $lt: ['$scheduledDate', istTodayStart] }] },
+                                            ],
+                                        },
+                                        1,
+                                        0,
+                                    ],
+                                },
+                            },
+                            completedFollowUps: {
+                                $sum: { $cond: [{ $eq: ['$status', 'completed'] }, 1, 0] },
+                            },
                         },
                     },
-                },
-            ]),
+                ])
+                : Promise.resolve([]),
         ]);
 
         const leadStatMap = new Map(leadStatsByEmp.map((row) => [String(row._id), row]));
         const fuStatMap = new Map(fuStatsByEmp.map((row) => [String(row._id), row]));
-        const employeeCallingStats = salesEmployees
-            .map((emp) => {
-                const l = leadStatMap.get(String(emp._id)) || {};
-                const f = fuStatMap.get(String(emp._id)) || {};
-                return {
-                    employeeId: String(emp._id),
-                    name: emp.user?.name || emp.employeeId || 'Team Member',
-                    department: emp.department || 'Sales',
-                    assignedLeads: l.assignedLeads || 0,
-                    contactedToday: l.contactedToday || 0,
-                    convertedLeads: l.convertedLeads || 0,
-                    openFollowUps: f.openFollowUps || 0,
-                    dueToday: f.dueToday || 0,
-                    overdue: f.overdue || 0,
-                    completedFollowUps: f.completedFollowUps || 0,
-                };
-            })
-            .sort((a, b) => (b.dueToday + b.overdue + b.assignedLeads) - (a.dueToday + a.overdue + a.assignedLeads));
+        const employeeCallingStats = isManager
+            ? salesEmployees
+                .map((emp) => {
+                    const l = leadStatMap.get(String(emp._id)) || {};
+                    const f = fuStatMap.get(String(emp._id)) || {};
+                    return {
+                        employeeId: String(emp._id),
+                        name: emp.user?.name || emp.employeeId || 'Team Member',
+                        department: emp.department || 'Sales',
+                        assignedLeads: l.assignedLeads || 0,
+                        contactedToday: l.contactedToday || 0,
+                        convertedLeads: l.convertedLeads || 0,
+                        openFollowUps: f.openFollowUps || 0,
+                        dueToday: f.dueToday || 0,
+                        overdue: f.overdue || 0,
+                        completedFollowUps: f.completedFollowUps || 0,
+                    };
+                })
+                .sort((a, b) => (b.dueToday + b.overdue + b.assignedLeads) - (a.dueToday + a.overdue + a.assignedLeads))
+            : [];
+
+        // Real tenant leaderboard ONLY for managers/admins; individual salespersons never see peer numbers
+        let leaderboard = [];
+        if (isManager) {
+            const rawLeaders = await Deal.aggregate([
+                { $match: withScope(dealScope, { stage: 'closed-won', assignedTo: { $ne: null } }) },
+                {
+                    $group: {
+                        _id: '$assignedTo',
+                        dealsClosed: { $sum: 1 },
+                        revenue: { $sum: { $ifNull: ['$value', 0] } },
+                    },
+                },
+                { $sort: { revenue: -1, dealsClosed: -1 } },
+                { $limit: 8 },
+            ]);
+
+            if (rawLeaders.length > 0) {
+                const repIds = rawLeaders.map((row) => row._id).filter(Boolean);
+                const [empDocs, userDocs] = await Promise.all([
+                    Employee.find({ _id: { $in: repIds } })
+                        .populate('user', 'name')
+                        .select('user designation department')
+                        .lean(),
+                    User.find({ _id: { $in: repIds } })
+                        .select('name')
+                        .lean(),
+                ]);
+                const empMap = new Map(empDocs.map((e) => [String(e._id), e]));
+                const userMap = new Map(userDocs.map((u) => [String(u._id), u]));
+
+                leaderboard = rawLeaders.map((row, index) => {
+                    const key = String(row._id);
+                    const emp = empMap.get(key);
+                    const usr = userMap.get(key);
+                    return {
+                        rank: index + 1,
+                        name: emp?.user?.name || usr?.name || 'Sales Rep',
+                        role: emp?.designation || emp?.department || 'Sales',
+                        dealsClosed: row.dealsClosed || 0,
+                        revenue: row.revenue || 0,
+                        targetAchievement: totalRevenue > 0 ? Math.round(((row.revenue || 0) / totalRevenue) * 100) : 0,
+                    };
+                });
+            }
+        }
 
         const followUpMetrics = {
             totalOpen: fuDueToday + fuOverdue + fuUpcoming,
@@ -414,6 +543,8 @@ exports.getDashboardStats = async (req, res) => {
                 topDeals,
                 followUpMetrics,
                 employeeCallingStats,
+                leaderboard,
+                isPersonalView: !isManager,
             }
         });
     } catch (error) {

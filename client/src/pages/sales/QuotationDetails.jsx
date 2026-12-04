@@ -4,6 +4,7 @@ import { FiEdit, FiX, FiCalendar, FiDollarSign, FiFileText, FiUser, FiMail, FiPh
 import { salesService } from '../../services/salesService';
 import { growthService } from '../../services/growthService';
 import { formatCurrency, formatDate } from '../../utils/format';
+import { SERVER_ORIGIN } from '../../services/api';
 import Loader from '../../components/common/Loader';
 import '../../styles/sales/quotation-view.css';
 
@@ -15,7 +16,7 @@ const QuotationDetails = () => {
     const [sharingLink, setSharingLink] = useState(false);
     const [shareFeedback, setShareFeedback] = useState('');
     const [convertingInvoice, setConvertingInvoice] = useState(false);
-    const API_URL = import.meta.env.VITE_API_URL ? import.meta.env.VITE_API_URL.replace('/api', '') : 'http://localhost:5000';
+    const API_URL = SERVER_ORIGIN;
 
     useEffect(() => {
         fetchQuotation();

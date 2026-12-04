@@ -1,7 +1,8 @@
 const mongoose = require('mongoose');
 
 const quotationSchema = new mongoose.Schema({
-  quotationNumber: { type: String, unique: true },
+  tenantCompany: { type: mongoose.Schema.Types.ObjectId, ref: 'Company', default: null, index: true },
+  quotationNumber: { type: String, required: true },
   quotationName: { type: String, required: true, trim: true },
   client: { type: mongoose.Schema.Types.ObjectId, ref: 'Client', default: null },
   contact: { type: mongoose.Schema.Types.ObjectId, ref: 'Contact', default: null },
@@ -43,7 +44,10 @@ const quotationSchema = new mongoose.Schema({
   },
   convertedToInvoice: { type: mongoose.Schema.Types.ObjectId, ref: 'Invoice', default: null },
   convertedAt: Date,
+  createdBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User', default: null },
   isDeleted: { type: Boolean, default: false }
 }, { timestamps: true });
+
+quotationSchema.index({ tenantCompany: 1, quotationNumber: 1 }, { unique: true });
 
 module.exports = mongoose.model('Quotation', quotationSchema);

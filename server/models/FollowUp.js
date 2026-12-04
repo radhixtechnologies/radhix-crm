@@ -62,6 +62,12 @@ const followUpSchema = new mongoose.Schema({
     ref: 'User',
     default: null,
   },
+  company: {
+    type: mongoose.Schema.Types.ObjectId,
+    ref: 'Company',
+    default: null,
+    index: true,
+  },
   outcome: {
     type: String,
     default: '',

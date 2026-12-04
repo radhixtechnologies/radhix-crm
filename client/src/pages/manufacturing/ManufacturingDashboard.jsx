@@ -27,6 +27,7 @@ const ManufacturingDashboard = () => {
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
+  const [modalError, setModalError] = useState('');
   const [notice, setNotice] = useState('');
   const [search, setSearch] = useState('');
   const [typeFilter, setTypeFilter] = useState('');
@@ -86,12 +87,14 @@ const ManufacturingDashboard = () => {
   };
 
   const openProduct = (product = null) => {
+    setModalError('');
     setProductForm(product ? { ...emptyProduct, ...product, stockQuantity: String(product.stockQuantity), reorderLevel: String(product.reorderLevel), costPrice: String(product.costPrice), salePrice: String(product.salePrice) } : emptyProduct);
     setProductModal(product || {});
   };
   const saveProduct = async (event) => {
     event.preventDefault();
     setSaving(true);
+    setModalError('');
     try {
       const payload = { ...productForm, stockQuantity: Number(productForm.stockQuantity), reorderLevel: Number(productForm.reorderLevel), costPrice: Number(productForm.costPrice), salePrice: Number(productForm.salePrice) };
       if (productModal?._id) await manufacturingService.updateProduct(productModal._id, payload);
@@ -100,7 +103,7 @@ const ManufacturingDashboard = () => {
       flash(productModal?._id ? 'Product updated.' : 'Product added to catalog.');
       await fetchData();
     } catch (requestError) {
-      setError(requestError.response?.data?.message || 'Could not save product.');
+      setModalError(requestError.response?.data?.message || 'Could not save product.');
     } finally {
       setSaving(false);
     }
@@ -108,13 +111,14 @@ const ManufacturingDashboard = () => {
   const adjustStock = async (event) => {
     event.preventDefault();
     setSaving(true);
+    setModalError('');
     try {
       await manufacturingService.adjustStock(stockModal._id, { ...stockForm, quantity: Number(stockForm.quantity) });
       setStockModal(null);
       flash('Stock level adjusted.');
       await fetchData();
     } catch (requestError) {
-      setError(requestError.response?.data?.message || 'Could not adjust stock.');
+      setModalError(requestError.response?.data?.message || 'Could not adjust stock.');
     } finally {
       setSaving(false);
     }
@@ -131,12 +135,14 @@ const ManufacturingDashboard = () => {
   };
 
   const openSupplier = (supplier = null) => {
+    setModalError('');
     setSupplierForm(supplier ? { ...emptySupplier, ...supplier } : emptySupplier);
     setSupplierModal(supplier || {});
   };
   const saveSupplier = async (event) => {
     event.preventDefault();
     setSaving(true);
+    setModalError('');
     try {
       if (supplierModal?._id) await manufacturingService.updateSupplier(supplierModal._id, supplierForm);
       else await manufacturingService.createSupplier(supplierForm);
@@ -144,7 +150,7 @@ const ManufacturingDashboard = () => {
       flash(supplierModal?._id ? 'Supplier profile updated.' : 'Supplier added.');
       await fetchData();
     } catch (requestError) {
-      setError(requestError.response?.data?.message || 'Could not save supplier.');
+      setModalError(requestError.response?.data?.message || 'Could not save supplier.');
     } finally {
       setSaving(false);
     }
@@ -161,6 +167,7 @@ const ManufacturingDashboard = () => {
   };
 
   const openOrder = (order = null, type = 'sales') => {
+    setModalError('');
     if (!order) {
       setOrderForm({ ...emptyOrder, type, items: [{ ...emptyLine }] });
     } else {
@@ -177,6 +184,7 @@ const ManufacturingDashboard = () => {
   const saveOrder = async (event) => {
     event.preventDefault();
     setSaving(true);
+    setModalError('');
     try {
       const payload = {
         ...orderForm,
@@ -196,7 +204,7 @@ const ManufacturingDashboard = () => {
       flash(orderModal?._id ? 'Order updated.' : 'Order created.');
       await fetchData();
     } catch (requestError) {
-      setError(requestError.response?.data?.message || 'Could not save order.');
+      setModalError(requestError.response?.data?.message || 'Could not save order.');
     } finally {
       setSaving(false);
     }
@@ -267,13 +275,13 @@ const ManufacturingDashboard = () => {
             {stats.recentOrders?.length ? <div className="mfg-order-list">{stats.recentOrders.map((order) => <OrderRow key={order._id} order={order} onEdit={() => openOrder(order)} />)}</div> : <EmptyState icon={FiBriefcase} title="No open orders" description="Create a sales order or supplier purchase order to start tracking operations." action="Create order" onClick={() => openOrder()} />}
           </section>
           <section className="mfg-panel"><div className="mfg-panel__heading"><div><span className="mfg-kicker">STOCK WATCH</span><h2>Products that need attention</h2></div><Link className="mfg-inline-link" to="/manufacturing/products">Manage catalog <FiArrowUpRight /></Link></div>
-            {products.filter((product) => product.stockQuantity <= product.reorderLevel).length ? <div className="mfg-stock-watch">{products.filter((product) => product.stockQuantity <= product.reorderLevel).slice(0, 5).map((product) => <StockRow key={product._id} product={product} onAdjust={() => { setStockModal(product); setStockForm({ direction: 'in', quantity: '' }); }} />)}</div> : <EmptyState icon={FiPackage} title="Stock levels look healthy" description="Products at their reorder level will appear here." />}
+            {products.filter((product) => product.stockQuantity <= product.reorderLevel).length ? <div className="mfg-stock-watch">{products.filter((product) => product.stockQuantity <= product.reorderLevel).slice(0, 5).map((product) => <StockRow key={product._id} product={product} onAdjust={() => { setModalError(''); setStockModal(product); setStockForm({ direction: 'in', quantity: '' }); }} />)}</div> : <EmptyState icon={FiPackage} title="Stock levels look healthy" description="Products at their reorder level will appear here." />}
           </section>
         </section>}
 
         {section === 'products' && <section className="mfg-panel">
           <div className="mfg-toolbar mfg-toolbar--inside"><label className="mfg-search"><FiSearch /><input type="search" placeholder="Search products, SKU, or category" value={search} onChange={(event) => setSearch(event.target.value)} /></label><span className="mfg-count">{products.length} catalog items</span></div>
-          {products.length ? <div className="mfg-table-wrap"><table className="mfg-table"><thead><tr><th>Product</th><th>SKU</th><th>Category</th><th>Stock</th><th>Reorder at</th><th>Cost / Sale</th><th>Status</th><th /></tr></thead><tbody>{products.map((product) => <tr key={product._id}><td><strong>{product.name}</strong><small>{product.description || product.unit}</small></td><td>{product.sku}</td><td>{product.category || 'General'}</td><td><span className={product.stockQuantity <= product.reorderLevel ? 'mfg-stock-low' : ''}>{Number(product.stockQuantity).toLocaleString()} {product.unit}</span>{product.stockQuantity <= product.reorderLevel && <small className="mfg-low-note">Reorder needed</small>}</td><td>{Number(product.reorderLevel).toLocaleString()}</td><td>{money(product.costPrice)} / {money(product.salePrice)}</td><td><span className={`mfg-status mfg-status--${product.status}`}>{titleCase(product.status)}</span></td><td><button className="mfg-icon-action" onClick={() => { setStockModal(product); setStockForm({ direction: 'in', quantity: '' }); }} aria-label={`Adjust stock for ${product.name}`}><FiArrowUp /></button><button className="mfg-icon-action" onClick={() => openProduct(product)} aria-label={`Edit ${product.name}`}><FiEdit2 /></button>{product.status === 'active' && <button className="mfg-icon-action mfg-icon-action--danger" onClick={() => deactivateProduct(product)} aria-label={`Deactivate ${product.name}`}><FiX /></button>}</td></tr>)}</tbody></table></div> : <EmptyState icon={FiPackage} title="Product catalog is empty" description="Add your first product, SKU, pricing, and stock levels." action="Add product" onClick={() => openProduct()} />}
+          {products.length ? <div className="mfg-table-wrap"><table className="mfg-table"><thead><tr><th>Product</th><th>SKU</th><th>Category</th><th>Stock</th><th>Reorder at</th><th>Cost / Sale</th><th>Status</th><th /></tr></thead><tbody>{products.map((product) => <tr key={product._id}><td><strong>{product.name}</strong><small>{product.description || product.unit}</small></td><td>{product.sku}</td><td>{product.category || 'General'}</td><td><span className={product.stockQuantity <= product.reorderLevel ? 'mfg-stock-low' : ''}>{Number(product.stockQuantity).toLocaleString()} {product.unit}</span>{product.stockQuantity <= product.reorderLevel && <small className="mfg-low-note">Reorder needed</small>}</td><td>{Number(product.reorderLevel).toLocaleString()}</td><td>{money(product.costPrice)} / {money(product.salePrice)}</td><td><span className={`mfg-status mfg-status--${product.status}`}>{titleCase(product.status)}</span></td><td><button className="mfg-icon-action" onClick={() => { setModalError(''); setStockModal(product); setStockForm({ direction: 'in', quantity: '' }); }} aria-label={`Adjust stock for ${product.name}`}><FiArrowUp /></button><button className="mfg-icon-action" onClick={() => openProduct(product)} aria-label={`Edit ${product.name}`}><FiEdit2 /></button>{product.status === 'active' && <button className="mfg-icon-action mfg-icon-action--danger" onClick={() => deactivateProduct(product)} aria-label={`Deactivate ${product.name}`}><FiX /></button>}</td></tr>)}</tbody></table></div> : <EmptyState icon={FiPackage} title="Product catalog is empty" description="Add your first product, SKU, pricing, and stock levels." action="Add product" onClick={() => openProduct()} />}
         </section>}
 
         {section === 'orders' && <section className="mfg-panel">
@@ -287,7 +295,7 @@ const ManufacturingDashboard = () => {
         </section>}
       </>}
 
-      {productModal !== null && <Dialog title={productModal?._id ? 'Edit catalog product' : 'Add catalog product'} onClose={() => setProductModal(null)}><form className="mfg-form" onSubmit={saveProduct}><div className="mfg-form-grid">
+      {productModal !== null && <Dialog title={productModal?._id ? 'Edit catalog product' : 'Add catalog product'} onClose={() => setProductModal(null)}><form className="mfg-form" onSubmit={saveProduct}>{modalError && <div className="mfg-alert mfg-alert--error" role="alert"><span>{modalError}</span></div>}<div className="mfg-form-grid">
         <Field label="Product name" required><input required value={productForm.name} onChange={(e) => setProductForm({ ...productForm, name: e.target.value })} /></Field>
         <Field label="SKU" required><input required value={productForm.sku} onChange={(e) => setProductForm({ ...productForm, sku: e.target.value })} /></Field>
         <Field label="Category"><input value={productForm.category} onChange={(e) => setProductForm({ ...productForm, category: e.target.value })} placeholder="e.g. Components" /></Field>
@@ -300,9 +308,9 @@ const ManufacturingDashboard = () => {
         <Field label="Description" wide><textarea rows="3" value={productForm.description} onChange={(e) => setProductForm({ ...productForm, description: e.target.value })} /></Field>
       </div><FormActions onCancel={() => setProductModal(null)} saving={saving} label={productModal?._id ? 'Save product' : 'Add product'} /></form></Dialog>}
 
-      {stockModal && <Dialog title={`Adjust stock · ${stockModal.name}`} onClose={() => setStockModal(null)}><form className="mfg-form" onSubmit={adjustStock}><p className="mfg-stock-current">Current stock: <strong>{stockModal.stockQuantity} {stockModal.unit}</strong></p><div className="mfg-form-grid"><Field label="Adjustment"><select value={stockForm.direction} onChange={(e) => setStockForm({ ...stockForm, direction: e.target.value })}><option value="in">Stock in</option><option value="out">Stock out</option></select></Field><Field label="Quantity" required><input required min="1" type="number" value={stockForm.quantity} onChange={(e) => setStockForm({ ...stockForm, quantity: e.target.value })} /></Field></div><FormActions onCancel={() => setStockModal(null)} saving={saving} label="Update stock" /></form></Dialog>}
+      {stockModal && <Dialog title={`Adjust stock · ${stockModal.name}`} onClose={() => setStockModal(null)}><form className="mfg-form" onSubmit={adjustStock}>{modalError && <div className="mfg-alert mfg-alert--error" role="alert"><span>{modalError}</span></div>}<p className="mfg-stock-current">Current stock: <strong>{stockModal.stockQuantity} {stockModal.unit}</strong></p><div className="mfg-form-grid"><Field label="Adjustment"><select value={stockForm.direction} onChange={(e) => setStockForm({ ...stockForm, direction: e.target.value })}><option value="in">Stock in</option><option value="out">Stock out</option></select></Field><Field label="Quantity" required><input required min="1" type="number" value={stockForm.quantity} onChange={(e) => setStockForm({ ...stockForm, quantity: e.target.value })} /></Field></div><FormActions onCancel={() => setStockModal(null)} saving={saving} label="Update stock" /></form></Dialog>}
 
-      {supplierModal !== null && <Dialog title={supplierModal?._id ? 'Edit supplier profile' : 'Add supplier'} onClose={() => setSupplierModal(null)}><form className="mfg-form" onSubmit={saveSupplier}><div className="mfg-form-grid">
+      {supplierModal !== null && <Dialog title={supplierModal?._id ? 'Edit supplier profile' : 'Add supplier'} onClose={() => setSupplierModal(null)}><form className="mfg-form" onSubmit={saveSupplier}>{modalError && <div className="mfg-alert mfg-alert--error" role="alert"><span>{modalError}</span></div>}<div className="mfg-form-grid">
         <Field label="Contact name" required><input required value={supplierForm.name} onChange={(e) => setSupplierForm({ ...supplierForm, name: e.target.value })} /></Field>
         <Field label="Company"><input value={supplierForm.company} onChange={(e) => setSupplierForm({ ...supplierForm, company: e.target.value })} /></Field>
         <Field label="Category"><input value={supplierForm.category} onChange={(e) => setSupplierForm({ ...supplierForm, category: e.target.value })} placeholder="Materials, components..." /></Field>
@@ -313,7 +321,7 @@ const ManufacturingDashboard = () => {
         <Field label="Notes" wide><textarea rows="3" value={supplierForm.notes} onChange={(e) => setSupplierForm({ ...supplierForm, notes: e.target.value })} /></Field>
       </div><FormActions onCancel={() => setSupplierModal(null)} saving={saving} label={supplierModal?._id ? 'Save supplier' : 'Add supplier'} /></form></Dialog>}
 
-      {orderModal !== null && <Dialog title={orderModal?._id ? 'Edit order' : `Create ${orderForm.type} order`} onClose={() => setOrderModal(null)}><form className="mfg-form" onSubmit={saveOrder}><div className="mfg-form-grid">
+      {orderModal !== null && <Dialog title={orderModal?._id ? 'Edit order' : `Create ${orderForm.type} order`} onClose={() => setOrderModal(null)}><form className="mfg-form" onSubmit={saveOrder}>{modalError && <div className="mfg-alert mfg-alert--error" role="alert"><span>{modalError}</span></div>}<div className="mfg-form-grid">
         <Field label="Order type"><select disabled={!!orderModal?._id} value={orderForm.type} onChange={(e) => setOrderForm({ ...orderForm, type: e.target.value, items: orderForm.items.map((line) => { const product = activeProducts.find((item) => item._id === line.product); return { ...line, unitPrice: String(e.target.value === 'purchase' ? product?.costPrice || 0 : product?.salePrice || 0) }; }) })}><option value="sales">Sales order</option><option value="purchase">Purchase order</option></select></Field>
         <Field label="Order number"><input value={orderForm.orderNumber} onChange={(e) => setOrderForm({ ...orderForm, orderNumber: e.target.value })} placeholder="Optional reference" /></Field>
         <Field label={orderForm.type === 'sales' ? 'Customer / dealer' : 'Supplier contact'} required><input required value={orderForm.partnerName} onChange={(e) => setOrderForm({ ...orderForm, partnerName: e.target.value })} /></Field>

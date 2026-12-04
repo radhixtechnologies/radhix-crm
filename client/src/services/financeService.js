@@ -1,10 +1,6 @@
-import api from './api';
+import api, { API_URL, SERVER_ORIGIN } from './api';
 
-const API_URL = import.meta.env.VITE_API_URL || (
-  import.meta.env.PROD ? 'https://api.radhix.com/api' : 'http://localhost:5000/api'
-);
-
-export const resolveServerOrigin = () => API_URL.replace(/\/api\/?$/, '');
+export const resolveServerOrigin = () => SERVER_ORIGIN;
 
 export const financeService = {
   // Client services (for invoice creation) - returns ALL clients without pagination

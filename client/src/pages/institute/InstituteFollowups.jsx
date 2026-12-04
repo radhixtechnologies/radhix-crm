@@ -49,6 +49,7 @@ const InstituteFollowups = () => {
     typeOfFollowUp: 'call',
   });
   const [savingReschedule, setSavingReschedule] = useState(false);
+  const [rescheduleError, setRescheduleError] = useState('');
   const [bulkProcessing, setBulkProcessing] = useState(false);
 
   const {
@@ -107,6 +108,7 @@ const InstituteFollowups = () => {
   };
 
   const handleOpenReschedule = (item) => {
+    setRescheduleError('');
     setEditingFollowup(item);
     setRescheduleForm({
       scheduledDate: item.scheduledDate ? new Date(item.scheduledDate).toISOString().slice(0, 10) : '',
@@ -120,6 +122,7 @@ const InstituteFollowups = () => {
   const handleSaveReschedule = async (e) => {
     e.preventDefault();
     setSavingReschedule(true);
+    setRescheduleError('');
     try {
       await instituteService.updateFollowUp(editingFollowup._id, rescheduleForm);
       showNotification('Follow-up updated successfully!');
@@ -127,7 +130,7 @@ const InstituteFollowups = () => {
       fetchFollowups();
     } catch (err) {
       console.error('Error saving follow-up:', err);
-      setError(err.response?.data?.message || 'Could not reschedule follow-up.');
+      setRescheduleError(err.response?.data?.message || 'Could not reschedule follow-up.');
     } finally {
       setSavingReschedule(false);
     }
@@ -397,7 +400,7 @@ const InstituteFollowups = () => {
                       <td>
                         <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
                           <span style={{ fontWeight: 600 }}>
-                            {new Date(item.scheduledDate).toLocaleDateString()}
+                            {item.scheduledDate ? new Date(item.scheduledDate).toLocaleDateString() : '—'}
                           </span>
                           {item.scheduledTime && (
                             <span style={{ fontSize: '12px', color: '#64748b' }}>
@@ -497,6 +500,7 @@ const InstituteFollowups = () => {
           size="sm"
         >
           <form className="institute-form" onSubmit={handleSaveReschedule}>
+            {rescheduleError && <div className="institute-alert institute-alert--danger">{rescheduleError}</div>}
             <div className="institute-form-row">
               <label>
                 Scheduled Date *

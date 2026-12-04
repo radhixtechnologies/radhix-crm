@@ -1,6 +1,8 @@
+const mongoose = require('mongoose');
 const Interview = require('../../models/Interview');
 const JobApplication = require('../../models/JobApplication');
 const logActivity = require('../../utils/activityLogger');
+const { applyTenantScope, getTenantCompanyId } = require('../../utils/tenantHelper');
 
 // @desc    Schedule an interview
 // @route   POST /api/hrm/interviews
@@ -17,7 +19,10 @@ exports.scheduleInterview = async (req, res) => {
       interviewers,
     } = req.body;
 
-    const application = await JobApplication.findById(applicationId);
+    if (!mongoose.isValidObjectId(applicationId)) {
+      return res.status(400).json({ success: false, message: 'Invalid application id' });
+    }
+    const application = await JobApplication.findOne(await applyTenantScope({ _id: applicationId }, req.user, 'default'));
     if (!application) {
       return res.status(404).json({
         success: false,
@@ -25,7 +30,9 @@ exports.scheduleInterview = async (req, res) => {
       });
     }
 
+    const companyId = await getTenantCompanyId(req.user);
     const interview = await Interview.create({
+      company: companyId || application.company || null,
       application: applicationId,
       type,
       scheduledDate,
@@ -41,9 +48,6 @@ exports.scheduleInterview = async (req, res) => {
     application.atsStage = type === 'technical' ? 'technical_interview' :
       type === 'hr' ? 'hr_interview' :
         type === 'final' ? 'final_interview' : 'phone_screening';
-    await application.save();
-
-    // Add to interview history
     if (!application.interviewHistory) {
       application.interviewHistory = [];
     }
@@ -75,16 +79,18 @@ exports.scheduleInterview = async (req, res) => {
 exports.getInterviews = async (req, res) => {
   try {
     const { status, applicationId, date } = req.query;
-    const query = {};
+    let query = {};
 
     if (status) query.status = status;
-    if (applicationId) query.application = applicationId;
+    if (applicationId && mongoose.isValidObjectId(applicationId)) query.application = applicationId;
     if (date) {
       const startDate = new Date(date);
       const endDate = new Date(date);
       endDate.setDate(endDate.getDate() + 1);
       query.scheduledDate = { $gte: startDate, $lt: endDate };
     }
+
+    query = await applyTenantScope(query, req.user, 'default');
 
     const interviews = await Interview.find(query)
       .populate('application', 'applicantName email phone')
@@ -112,7 +118,10 @@ exports.getInterviews = async (req, res) => {
 // @access  Private
 exports.getInterview = async (req, res) => {
   try {
-    const interview = await Interview.findById(req.params.id)
+    if (!mongoose.isValidObjectId(req.params.id)) {
+      return res.status(400).json({ success: false, message: 'Invalid interview id' });
+    }
+    const interview = await Interview.findOne(await applyTenantScope({ _id: req.params.id }, req.user, 'default'))
       .populate('application')
       .populate('interviewers.user', 'name email')
       .populate('scheduledBy', 'name email')
@@ -142,7 +151,11 @@ exports.getInterview = async (req, res) => {
 // @access  Private
 exports.updateInterview = async (req, res) => {
   try {
-    const interview = await Interview.findById(req.params.id);
+    if (!mongoose.isValidObjectId(req.params.id)) {
+      return res.status(400).json({ success: false, message: 'Invalid interview id' });
+    }
+    const filter = await applyTenantScope({ _id: req.params.id }, req.user, 'default');
+    const interview = await Interview.findOne(filter);
 
     if (!interview) {
       return res.status(404).json({
@@ -151,9 +164,13 @@ exports.updateInterview = async (req, res) => {
       });
     }
 
-    const updated = await Interview.findByIdAndUpdate(
-      req.params.id,
-      req.body,
+    const updates = { ...(req.body || {}) };
+    delete updates._id;
+    delete updates.company;
+    delete updates.scheduledBy;
+    const updated = await Interview.findOneAndUpdate(
+      filter,
+      updates,
       { new: true, runValidators: true }
     )
       .populate('application')
@@ -178,7 +195,10 @@ exports.updateInterview = async (req, res) => {
 // @access  Private
 exports.evaluateInterview = async (req, res) => {
   try {
-    const interview = await Interview.findById(req.params.id);
+    if (!mongoose.isValidObjectId(req.params.id)) {
+      return res.status(400).json({ success: false, message: 'Invalid interview id' });
+    }
+    const interview = await Interview.findOne(await applyTenantScope({ _id: req.params.id }, req.user, 'default'));
 
     if (!interview) {
       return res.status(404).json({
@@ -205,9 +225,8 @@ exports.evaluateInterview = async (req, res) => {
         recommendation: req.body.evaluation.recommendation,
       };
 
-      // Update interview history
-      const historyItem = application.interviewHistory.find(
-        h => h.interviewId.toString() === interview._id.toString()
+      const historyItem = (application.interviewHistory || []).find(
+        h => String(h.interviewId) === String(interview._id)
       );
       if (historyItem) {
         historyItem.status = 'completed';
@@ -236,9 +255,12 @@ exports.evaluateInterview = async (req, res) => {
 // @access  Private
 exports.rescheduleInterview = async (req, res) => {
   try {
+    if (!mongoose.isValidObjectId(req.params.id)) {
+      return res.status(400).json({ success: false, message: 'Invalid interview id' });
+    }
     const { scheduledDate, scheduledTime, reason } = req.body;
 
-    const interview = await Interview.findById(req.params.id);
+    const interview = await Interview.findOne(await applyTenantScope({ _id: req.params.id }, req.user, 'default'));
 
     if (!interview) {
       return res.status(404).json({
@@ -250,7 +272,7 @@ exports.rescheduleInterview = async (req, res) => {
     interview.scheduledDate = scheduledDate;
     interview.scheduledTime = scheduledTime;
     interview.status = 'rescheduled';
-    if (reason) interview.evaluation.notes = reason;
+    if (reason) interview.evaluation = { ...(interview.evaluation || {}), notes: reason };
 
     await interview.save();
 
@@ -278,7 +300,7 @@ function calculateFitScore(evaluation) {
     evaluation.culturalFit || 0,
   ];
   const avg = scores.reduce((a, b) => a + b, 0) / scores.length;
-  return Math.round(avg * 2); // Scale 1-5 to 1-10
+  return Math.round(avg * 2);
 }
 
 // @desc    Get my scheduled interviews (for employees)
@@ -286,14 +308,11 @@ function calculateFitScore(evaluation) {
 // @access  Private
 exports.getMyInterviews = async (req, res) => {
   try {
-    console.log('=== Get My Interviews Debug ===');
-    console.log('User ID:', req.user._id);
-    console.log('User Email:', req.user.email);
-
-    const interviews = await Interview.find({
+    const filter = await applyTenantScope({
       'interviewers.user': req.user._id,
       status: { $in: ['scheduled', 'in_progress'] }
-    })
+    }, req.user, 'default');
+    const interviews = await Interview.find(filter)
       .populate({
         path: 'application',
         select: 'applicantName email phone jobPosting',
@@ -303,20 +322,6 @@ exports.getMyInterviews = async (req, res) => {
         }
       })
       .sort({ scheduledDate: 1 });
-
-    console.log('Found interviews:', interviews.length);
-    if (interviews.length > 0) {
-      console.log('First interview interviewers:', JSON.stringify(interviews[0].interviewers, null, 2));
-    }
-
-    // Also check all interviews regardless of user
-    const allInterviews = await Interview.find({
-      status: { $in: ['scheduled', 'in_progress'] }
-    });
-    console.log('Total scheduled interviews in DB:', allInterviews.length);
-    if (allInterviews.length > 0) {
-      console.log('Sample interview interviewers:', JSON.stringify(allInterviews[0].interviewers, null, 2));
-    }
 
     res.status(200).json({
       success: true,

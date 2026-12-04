@@ -75,7 +75,7 @@ const ProposalForm = ({ proposal, onSubmit, onCancel }) => {
     const handleSubmit = async () => {
         setLoading(true);
         try { await onSubmit(formData); }
-        catch (error) { alert('Error saving proposal'); }
+        catch { alert('Error saving proposal'); }
         finally { setLoading(false); }
     };
 

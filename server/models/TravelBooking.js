@@ -1,7 +1,7 @@
 const mongoose = require('mongoose');
 
 const travelBookingSchema = new mongoose.Schema({
-  bookingCode: { type: String, trim: true, uppercase: true, unique: true, sparse: true, maxlength: 40 },
+  bookingCode: { type: String, trim: true, uppercase: true, maxlength: 40 },
   customerName: { type: String, required: true, trim: true, maxlength: 160 },
   phone: { type: String, required: true, trim: true, maxlength: 40 },
   email: { type: String, default: '', trim: true, lowercase: true, maxlength: 160 },
@@ -21,5 +21,6 @@ const travelBookingSchema = new mongoose.Schema({
 
 travelBookingSchema.index({ travelStartDate: 1, status: 1 });
 travelBookingSchema.index({ customerName: 1, phone: 1 });
+travelBookingSchema.index({ company: 1, bookingCode: 1 }, { unique: true, sparse: true });
 
 module.exports = mongoose.model('TravelBooking', travelBookingSchema);

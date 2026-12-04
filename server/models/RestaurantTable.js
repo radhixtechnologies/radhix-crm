@@ -9,6 +9,6 @@ const restaurantTableSchema = new mongoose.Schema({
   createdBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User', required: true },
 }, { timestamps: true });
 
-restaurantTableSchema.index({ name: 1 }, { unique: true });
+restaurantTableSchema.index({ company: 1, name: 1 }, { unique: true });
 
 module.exports = mongoose.model('RestaurantTable', restaurantTableSchema);

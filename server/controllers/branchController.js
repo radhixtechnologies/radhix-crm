@@ -3,6 +3,11 @@ const Company = require('../models/Company');
 const SubscriptionPlan = require('../models/SubscriptionPlan');
 const { getTenantCompanyId } = require('../utils/tenantHelper');
 
+const isSuperAdminUser = (user) => {
+  const roleSlug = typeof user?.role === 'object' ? user.role?.slug : user?.role;
+  return roleSlug === 'super_admin';
+};
+
 // Helper to determine allowed branches based on company's subscription plan
 const getCompanyBranchQuota = async (companyId, isSuperAdmin = false) => {
   if (isSuperAdmin) return 999999;
@@ -19,7 +24,7 @@ const getCompanyBranchQuota = async (companyId, isSuperAdmin = false) => {
 // GET /api/branches - List all branches for tenant company or all (for super admin)
 exports.getBranches = async (req, res) => {
   try {
-    const isSuperAdmin = req.user.role?.slug === 'super_admin';
+    const isSuperAdmin = isSuperAdminUser(req.user);
     let companyId = req.query.companyId;
 
     if (!isSuperAdmin || !companyId) {
@@ -97,7 +102,7 @@ exports.getBranches = async (req, res) => {
 // POST /api/branches - Create new branch (enforces subscription plan quota for tenants, unlimited for superadmin)
 exports.createBranch = async (req, res) => {
   try {
-    const isSuperAdmin = req.user.role?.slug === 'super_admin';
+    const isSuperAdmin = isSuperAdminUser(req.user);
     let companyId = req.body.companyId;
 
     if (!companyId || !isSuperAdmin) {
@@ -194,7 +199,7 @@ exports.createBranch = async (req, res) => {
 // PUT /api/branches/:id - Update existing branch
 exports.updateBranch = async (req, res) => {
   try {
-    const isSuperAdmin = req.user.role?.slug === 'super_admin';
+    const isSuperAdmin = isSuperAdminUser(req.user);
     const query = { _id: req.params.id };
     if (!isSuperAdmin) {
       query.company = await getTenantCompanyId(req.user);
@@ -269,7 +274,7 @@ exports.updateBranch = async (req, res) => {
 // DELETE /api/branches/:id - Delete branch
 exports.deleteBranch = async (req, res) => {
   try {
-    const isSuperAdmin = req.user.role?.slug === 'super_admin';
+    const isSuperAdmin = isSuperAdminUser(req.user);
     const query = { _id: req.params.id };
     if (!isSuperAdmin) {
       query.company = await getTenantCompanyId(req.user);

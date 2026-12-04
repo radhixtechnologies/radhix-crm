@@ -1,5 +1,12 @@
+const mongoose = require('mongoose');
 const Lead = require('../../models/Lead');
 const AiCallLog = require('../../models/AiCallLog');
+const {
+  applyTenantScope,
+  isTeamManagerOrAdmin,
+  intersectQuery,
+  resolveOwnAssigneeIds,
+} = require('../../utils/tenantHelper');
 const { INDUSTRY_PRESETS } = require('../../utils/industryPresets');
 const {
   SUPPORTED_PROVIDERS,
@@ -14,38 +21,55 @@ const {
 } = require('../../services/aiCallingService');
 
 const sendError = (res, error) => res.status(error.statusCode || 500).json({ success: false, message: error.message });
-const getRoleSlug = (user) => (typeof user?.role === 'object' ? user.role?.slug : user?.role);
-const canManageSalesTeam = (user) => {
-  const role = getRoleSlug(user) || '';
-  return role === 'super_admin' || role === 'admin' || role.endsWith('_admin') || role.endsWith('_manager');
+const canManageSalesTeam = (user) => isTeamManagerOrAdmin(user);
+
+const getOwnLeadOwnershipCondition = async (user) => {
+  const { ownUserId, assigneeIds } = await resolveOwnAssigneeIds(user);
+  return ownUserId
+    ? { $or: [{ assignedTo: { $in: assigneeIds } }, { createdBy: ownUserId }] }
+    : { assignedTo: { $in: assigneeIds } };
+};
+
+const buildAiCallAccessFilter = async (user) => {
+  const { ownUserId } = await resolveOwnAssigneeIds(user);
+  const ownLeadCond = await getOwnLeadOwnershipCondition(user);
+  const ownLeadIds = await Lead.find(
+    await applyTenantScope({ isDeleted: { $ne: true }, ...ownLeadCond }, user, 'lead')
+  ).distinct('_id');
+  const conds = [
+    ...(ownUserId ? [{ initiatedBy: ownUserId }] : []),
+    ...(ownLeadIds.length > 0 ? [{ lead: { $in: ownLeadIds } }] : []),
+  ];
+  return conds.length > 0 ? { $or: conds } : { _id: null };
 };
 
 exports.getAiCallingConfig = async (req, res) => {
   try {
     const config = await getEffectiveAiConfig({ user: req.user });
+    const isManager = canManageSalesTeam(req.user);
     res.json({
       success: true,
       data: {
         enabled: config.enabled,
         provider: config.provider,
-        apiKeyMasked: maskApiKey(config.apiKey),
+        apiKeyMasked: isManager ? maskApiKey(config.apiKey) : '',
         hasApiKey: Boolean(config.apiKey),
-        agentId: config.agentId,
-        fromNumber: config.fromNumber,
-        webhookSecret: config.webhookSecret ? maskApiKey(config.webhookSecret) : '',
+        agentId: isManager ? config.agentId : '',
+        fromNumber: isManager ? config.fromNumber : '',
+        webhookSecret: isManager && config.webhookSecret ? maskApiKey(config.webhookSecret) : '',
         hasWebhookSecret: Boolean(config.webhookSecret),
         autoCallNewLeads: config.autoCallNewLeads,
         defaultLanguage: config.defaultLanguage,
-        systemScript: config.systemScript,
+        systemScript: isManager ? config.systemScript : '',
         autoWhatsAppAfterCall: config.autoWhatsAppAfterCall,
-        whatsappInterestedTemplate: config.whatsappInterestedTemplate,
-        whatsappNoAnswerTemplate: config.whatsappNoAnswerTemplate,
+        whatsappInterestedTemplate: isManager ? config.whatsappInterestedTemplate : '',
+        whatsappNoAnswerTemplate: isManager ? config.whatsappNoAnswerTemplate : '',
         autoRetryEnabled: config.autoRetryEnabled,
         maxRetryAttempts: config.maxRetryAttempts,
         retryDelayMinutes: config.retryDelayMinutes,
         dndStartHour: config.dndStartHour,
         dndEndHour: config.dndEndHour,
-        webhookUrl: buildWebhookUrl(req, config.webhookSecret),
+        webhookUrl: isManager ? buildWebhookUrl(req, config.webhookSecret) : '',
         providers: SUPPORTED_PROVIDERS,
         industryPresets: INDUSTRY_PRESETS,
       },
@@ -84,7 +108,7 @@ exports.updateAiCallingConfig = async (req, res) => {
       retryDelayMinutes,
       dndStartHour,
       dndEndHour,
-    } = req.body;
+    } = req.body || {};
 
     const updatedAi = {
       enabled: enabled !== undefined ? Boolean(enabled) : existing.enabled,
@@ -160,11 +184,15 @@ exports.updateAiCallingConfig = async (req, res) => {
 };
 
 exports.testAiCallingConnection = async (req, res) => {
+  if (!canManageSalesTeam(req.user)) {
+    return res.status(403).json({ success: false, message: 'Only Admins or Sales Managers can test AI Calling connections' });
+  }
   try {
+    const body = req.body || {};
     const config = await getEffectiveAiConfig({ user: req.user });
-    const provider = req.body.provider || config.provider;
-    const apiKey = req.body.apiKey && !isMaskedValue(req.body.apiKey) ? req.body.apiKey.trim() : config.apiKey;
-    const agentId = req.body.agentId ? req.body.agentId.trim() : config.agentId;
+    const provider = body.provider || config.provider;
+    const apiKey = body.apiKey && !isMaskedValue(body.apiKey) ? body.apiKey.trim() : config.apiKey;
+    const agentId = body.agentId ? body.agentId.trim() : config.agentId;
 
     if (provider === 'simulator') {
       return res.json({ success: true, message: 'CRM Built-in AI Call Simulator is active and ready for instant testing!' });
@@ -204,14 +232,30 @@ exports.testAiCallingConnection = async (req, res) => {
 exports.getAiCallLogs = async (req, res) => {
   try {
     const { page = 1, limit = 20, leadId, status, outcome, provider } = req.query;
-    const query = {};
-    if (leadId) query.lead = leadId;
+    const isManager = canManageSalesTeam(req.user);
+    let query = {};
+    if (leadId) {
+      if (!mongoose.isValidObjectId(leadId)) {
+        return res.status(400).json({ success: false, message: 'Invalid lead ID' });
+      }
+      query.lead = leadId;
+    }
     if (status) query.status = status;
     if (outcome) query.outcome = outcome;
     if (provider) query.provider = provider;
 
-    const currentPage = Math.max(1, Number(page));
-    const pageLimit = Math.min(100, Math.max(1, Number(limit)));
+    let personalCond = null;
+    if (!isManager) {
+      personalCond = await buildAiCallAccessFilter(req.user);
+      query = intersectQuery(query, personalCond);
+    }
+
+    query = await applyTenantScope(query, req.user, 'lead');
+    const baseAgg = personalCond ? { ...personalCond } : {};
+    const aggScope = await applyTenantScope(baseAgg, req.user, 'lead');
+
+    const currentPage = Math.max(1, Number(page) || 1);
+    const pageLimit = Math.min(100, Math.max(1, Number(limit) || 20));
 
     const [calls, total, summaryAgg] = await Promise.all([
       AiCallLog.find(query)
@@ -223,6 +267,7 @@ exports.getAiCallLogs = async (req, res) => {
         .lean(),
       AiCallLog.countDocuments(query),
       AiCallLog.aggregate([
+        ...(Object.keys(aggScope).length ? [{ $match: aggScope }] : []),
         {
           $group: {
             _id: null,
@@ -272,14 +317,23 @@ exports.getAiCallLogs = async (req, res) => {
 
 exports.triggerLeadAiCall = async (req, res) => {
   try {
-    const lead = await Lead.findOne({ _id: req.params.id, isDeleted: { $ne: true } });
+    if (!mongoose.isValidObjectId(req.params.id)) {
+      return res.status(400).json({ success: false, message: 'Invalid lead ID' });
+    }
+    let baseLeadQuery = { _id: req.params.id, isDeleted: { $ne: true } };
+    if (!canManageSalesTeam(req.user)) {
+      baseLeadQuery = intersectQuery(baseLeadQuery, await getOwnLeadOwnershipCondition(req.user));
+    }
+    const leadQuery = await applyTenantScope(baseLeadQuery, req.user, 'lead');
+    const lead = await Lead.findOne(leadQuery);
     if (!lead) return res.status(404).json({ success: false, message: 'Lead not found' });
 
+    const body = req.body || {};
     const callLog = await initiateAiCallForLead({
       lead,
       user: req.user,
-      customScript: req.body.customScript || '',
-      overrideProvider: req.body.simulate ? 'simulator' : (req.body.provider || ''),
+      customScript: body.customScript || '',
+      overrideProvider: body.simulate ? 'simulator' : (body.provider || ''),
       req,
     });
 
@@ -303,15 +357,21 @@ exports.triggerLeadAiCall = async (req, res) => {
 
 exports.bulkTriggerAiCalls = async (req, res) => {
   try {
-    const { leadIds, customScript = '', simulate = false } = req.body;
+    const { leadIds, customScript = '', simulate = false } = req.body || {};
     if (!Array.isArray(leadIds) || leadIds.length === 0) {
       return res.status(400).json({ success: false, message: 'Please select at least one lead' });
     }
 
-    const leads = await Lead.find({
-      _id: { $in: leadIds.slice(0, 25) },
+    const validIds = leadIds.slice(0, 25).filter((id) => mongoose.isValidObjectId(id));
+    let baseBulkQuery = {
+      _id: { $in: validIds },
       isDeleted: { $ne: true },
-    });
+    };
+    if (!canManageSalesTeam(req.user)) {
+      baseBulkQuery = intersectQuery(baseBulkQuery, await getOwnLeadOwnershipCondition(req.user));
+    }
+    const bulkQuery = await applyTenantScope(baseBulkQuery, req.user, 'lead');
+    const leads = validIds.length ? await Lead.find(bulkQuery) : [];
 
     const results = [];
     const errors = [];
@@ -344,10 +404,18 @@ exports.bulkTriggerAiCalls = async (req, res) => {
 
 exports.simulateCallWebhookResult = async (req, res) => {
   try {
-    const callLog = await AiCallLog.findById(req.params.callId);
+    if (!mongoose.isValidObjectId(req.params.callId)) {
+      return res.status(400).json({ success: false, message: 'Invalid AI call log ID' });
+    }
+    let baseCallQuery = { _id: req.params.callId };
+    if (!canManageSalesTeam(req.user)) {
+      baseCallQuery = intersectQuery(baseCallQuery, await buildAiCallAccessFilter(req.user));
+    }
+    const callQuery = await applyTenantScope(baseCallQuery, req.user, 'lead');
+    const callLog = await AiCallLog.findOne(callQuery);
     if (!callLog) return res.status(404).json({ success: false, message: 'AI Call log not found' });
 
-    const { scenario = 'interested_callback', callbackDate = '', callbackTime = '16:00', customSummary = '' } = req.body;
+    const { scenario = 'interested_callback', callbackDate = '', callbackTime = '16:00', customSummary = '' } = req.body || {};
     const result = await simulateCallCompletion({
       callLog,
       scenario,

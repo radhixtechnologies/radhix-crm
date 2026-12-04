@@ -2,19 +2,7 @@ import { useEffect, useState } from 'react';
 import { FiCheck, FiCopy, FiEye, FiEyeOff, FiKey, FiRefreshCw } from 'react-icons/fi';
 import Modal from './Modal';
 import { authService } from '../../services/authService';
-
-export const createStrongPassword = (length = 12) => {
-  const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghjkmnpqrstuvwxyz23456789@#';
-  const bytes = new Uint32Array(length);
-  if (typeof window !== 'undefined' && window.crypto?.getRandomValues) {
-    window.crypto.getRandomValues(bytes);
-  } else {
-    for (let i = 0; i < length; i += 1) {
-      bytes[i] = Math.floor(Math.random() * chars.length);
-    }
-  }
-  return Array.from(bytes, (b) => chars[b % chars.length]).join('');
-};
+import { createStrongPassword } from '../../utils/createStrongPassword';
 
 const ResetUserPasswordModal = ({ isOpen, onClose, targetUser, onSuccess }) => {
   const [customPassword, setCustomPassword] = useState('');

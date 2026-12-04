@@ -1,11 +1,11 @@
 const multer = require('multer');
 const path = require('path');
 const fs = require('fs');
+const { uploadsRoot, getCompanyId, getTenantUploadDirectory, withTenantStorageQuota } = require('./tenantStorage');
 
 // Ensure uploads directory exists
-const uploadsDir = path.join(__dirname, '../uploads');
-if (!fs.existsSync(uploadsDir)) {
-  fs.mkdirSync(uploadsDir, { recursive: true });
+if (!fs.existsSync(uploadsRoot)) {
+  fs.mkdirSync(uploadsRoot, { recursive: true });
 }
 
 // Configure storage
@@ -20,13 +20,17 @@ const storage = multer.diskStorage({
     } else if (file.fieldname === 'receipt' || file.fieldname === 'expense-receipt') {
       subDir = 'expenses';
     } else if (file.fieldname === 'import') {
-    } else if (file.fieldname === 'import') {
       subDir = 'imports';
     } else if (file.fieldname === 'resume') {
       subDir = 'resumes';
     }
 
-    const dir = path.join(uploadsDir, subDir);
+    let dir;
+    try {
+      dir = getTenantUploadDirectory(getCompanyId(req), subDir);
+    } catch (error) {
+      return cb(error);
+    }
     if (!fs.existsSync(dir)) {
       fs.mkdirSync(dir, { recursive: true });
     }
@@ -112,11 +116,11 @@ const upload = multer({
 });
 
 // Upload middleware for different file types
-exports.uploadAvatar = upload.single('avatar');
-exports.uploadDocument = upload.single('document');
-exports.uploadReceipt = upload.single('receipt');
-exports.uploadImport = upload.single('import');
-exports.uploadResume = upload.single('resume');
+exports.uploadAvatar = withTenantStorageQuota(upload.single('avatar'));
+exports.uploadDocument = withTenantStorageQuota(upload.single('document'));
+exports.uploadReceipt = withTenantStorageQuota(upload.single('receipt'));
+exports.uploadImport = withTenantStorageQuota(upload.single('import'));
+exports.uploadResume = withTenantStorageQuota(upload.single('resume'));
 
 // Helper to get file URL
 exports.getFileUrl = (filename, type = 'general') => {
@@ -132,7 +136,7 @@ exports.getFileUrl = (filename, type = 'general') => {
 // Helper to get full file path
 exports.getFilePath = (filename, type = 'general') => {
   if (!filename) return null;
-  return path.join(uploadsDir, type, filename);
+  return path.join(uploadsRoot, type, filename);
 };
 
 // Helper to delete file

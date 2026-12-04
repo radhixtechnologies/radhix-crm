@@ -1,7 +1,31 @@
+const mongoose = require('mongoose');
 const Ticket = require('../models/Ticket');
 const Contact = require('../models/Contact');
 const User = require('../models/User');
+const Role = require('../models/Role');
 const { createNotification } = require('../utils/notification');
+const {
+    applyTenantScope,
+    getTenantCompanyId,
+    isTeamManagerOrAdmin,
+    intersectQuery,
+    resolveOwnAssigneeIds,
+} = require('../utils/tenantHelper');
+
+const escapeRegex = (val) => String(val || '').replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+const getRoleSlug = (user) => (typeof user?.role === 'object' ? user.role?.slug : user?.role);
+
+const buildTicketAccessQuery = async (baseQuery, user) => {
+    let query = { ...(baseQuery || {}) };
+    if (!isTeamManagerOrAdmin(user)) {
+        const { ownUserId, assigneeIds } = await resolveOwnAssigneeIds(user);
+        const ownerCond = ownUserId
+            ? { $or: [{ assignedTo: { $in: assigneeIds } }, { createdBy: ownUserId }] }
+            : { assignedTo: { $in: assigneeIds } };
+        query = intersectQuery(query, ownerCond);
+    }
+    return applyTenantScope(query, user, 'default');
+};
 
 // @desc    Get all tickets with filtering and pagination
 // @route   GET /api/tickets
@@ -21,61 +45,38 @@ exports.getAllTickets = async (req, res) => {
             sortOrder = 'desc',
         } = req.query;
 
-        const query = {};
+        let query = {};
 
         // Search
         if (search) {
+            const safeRx = escapeRegex(String(search).trim());
             query.$or = [
-                { subject: { $regex: search, $options: 'i' } },
-                { ticketNumber: { $regex: search, $options: 'i' } },
+                { subject: { $regex: safeRx, $options: 'i' } },
+                { ticketNumber: { $regex: safeRx, $options: 'i' } },
             ];
         }
 
-        // Filter by status
-        if (status) {
-            query.status = status;
-        }
-
-        // Filter by priority
-        if (priority) {
-            query.priority = priority;
-        }
-
-        // Filter by category
-        if (category) {
-            query.category = category;
-        }
-
-        // Filter by assignedTo
-        if (assignedTo) {
+        if (status) query.status = status;
+        if (priority) query.priority = priority;
+        if (category) query.category = category;
+        if (assignedTo && mongoose.isValidObjectId(assignedTo) && isTeamManagerOrAdmin(req.user)) {
             query.assignedTo = assignedTo;
         }
+        if (contact && mongoose.isValidObjectId(contact)) query.contact = contact;
 
-        // Filter by contact
-        if (contact) {
-            query.contact = contact;
-        }
+        query = await buildTicketAccessQuery(query, req.user);
 
-        // Role-based access control for non-admins
-        if (req.user.role === 'employee' && !req.user.permissions?.includes('view_all_tickets')) {
-            // Employees typically see tickets assigned to them or their team, or if they are support agents
-            // For simplicity, if they aren't admin, let's assume they see tickets assigned to them OR they see all if they are support staff.
-            // We'll stick to a simpler model: if assignedTo is not specified, show all (assuming open system) or restrict.
-            // Let's restricting to assignedTo = current user IF they are not admin/support lead.
-            // However, often support agents need to pick from a queue.
-            // query.$or = [{ assignedTo: req.user.employeeId }, { assignedTo: null }]; // Example logic
-        }
-
-        const skip = (page - 1) * limit;
+        const parsedPage = Math.max(1, parseInt(page, 10) || 1);
+        const parsedLimit = Math.min(100, Math.max(1, parseInt(limit, 10) || 10));
+        const skip = (parsedPage - 1) * parsedLimit;
         const sort = { [sortBy]: sortOrder === 'asc' ? 1 : -1 };
 
         const tickets = await Ticket.find(query)
             .populate('contact', 'firstName lastName email company')
-            .populate('assignedTo', 'user employeeId designation')
-            .populate('assignedTo.user', 'name')
+            .populate({ path: 'assignedTo', select: 'user employeeId designation', populate: { path: 'user', select: 'name' } })
             .sort(sort)
             .skip(skip)
-            .limit(parseInt(limit));
+            .limit(parsedLimit);
 
         const totalItems = await Ticket.countDocuments(query);
 
@@ -84,10 +85,10 @@ exports.getAllTickets = async (req, res) => {
             data: {
                 tickets,
                 pagination: {
-                    currentPage: parseInt(page),
-                    totalPages: Math.ceil(totalItems / limit),
+                    currentPage: parsedPage,
+                    totalPages: Math.ceil(totalItems / parsedLimit),
                     totalItems,
-                    itemsPerPage: parseInt(limit),
+                    itemsPerPage: parsedLimit,
                 },
             },
         });
@@ -108,9 +109,12 @@ exports.getAllTickets = async (req, res) => {
 // @access  Private
 exports.getTicketById = async (req, res) => {
     try {
-        const ticket = await Ticket.findById(req.params.id)
+        if (!mongoose.isValidObjectId(req.params.id)) {
+            return res.status(400).json({ success: false, error: { code: 'INVALID_ID', message: 'Invalid ticket id' } });
+        }
+        const ticket = await Ticket.findOne(await buildTicketAccessQuery({ _id: req.params.id }, req.user))
             .populate('contact', 'firstName lastName email phone company')
-            .populate('assignedTo', 'user employeeId')
+            .populate({ path: 'assignedTo', select: 'user employeeId', populate: { path: 'user', select: 'name email' } })
             .populate('messages.sentBy', 'name email role')
             .populate('createdBy', 'name');
 
@@ -151,14 +155,14 @@ exports.createTicket = async (req, res) => {
         console.log('👤 User:', req.user?._id, req.user?.name);
 
         // Validate required fields
-        if (!contact) {
+        if (!contact || !mongoose.isValidObjectId(contact)) {
             console.log('❌ Validation failed: Contact is required');
             return res.status(400).json({
                 success: false,
                 error: {
                     code: 'VALIDATION_ERROR',
                     message: 'Contact is required',
-                    details: 'Please select a customer/contact for this ticket',
+                    details: 'Please select a valid customer/contact for this ticket',
                 },
             });
         }
@@ -174,9 +178,8 @@ exports.createTicket = async (req, res) => {
             });
         }
 
-        // Verify contact exists
-        console.log('🔍 Checking if contact exists:', contact);
-        const contactExists = await Contact.findById(contact);
+        // Verify contact exists within tenant
+        const contactExists = await Contact.findOne(await applyTenantScope({ _id: contact }, req.user, 'default'));
         if (!contactExists) {
             console.log('❌ Contact not found:', contact);
             return res.status(400).json({
@@ -189,9 +192,10 @@ exports.createTicket = async (req, res) => {
             });
         }
 
-        console.log('✅ Contact found:', contactExists.firstName, contactExists.lastName);
+        const companyId = await getTenantCompanyId(req.user);
 
         const ticketData = {
+            company: companyId || null,
             contact,
             subject,
             description,
@@ -206,25 +210,26 @@ exports.createTicket = async (req, res) => {
         const ticket = await Ticket.create(ticketData);
         console.log('✅ Ticket created successfully:', ticket._id);
 
-        // Notify admins about new ticket (wrapped in try-catch to prevent blocking)
+        // Notify company admins about new ticket (wrapped in try-catch to prevent blocking)
         try {
-            console.log('📢 Sending notifications to admins...');
-            const admins = await User.find({ role: { $in: ['admin', 'super_admin'] } });
-            console.log(`Found ${admins.length} admins to notify`);
+            const adminRoles = await Role.find({ slug: { $in: ['admin', 'super_admin'] } }).select('_id').lean();
+            if (adminRoles.length > 0) {
+                const adminQuery = { role: { $in: adminRoles.map((r) => r._id) } };
+                if (companyId) adminQuery.company = companyId;
+                const admins = await User.find(adminQuery).select('_id').limit(20).lean();
 
-            for (const admin of admins) {
-                await createNotification(
-                    admin._id,
-                    'info',
-                    'New Ticket Created',
-                    `Ticket #${ticket._id} created by ${req.user.name}: ${subject}`,
-                    `/support/tickets/${ticket._id}`
-                );
+                for (const admin of admins) {
+                    await createNotification(
+                        admin._id,
+                        'info',
+                        'New Ticket Created',
+                        `Ticket #${ticket._id} created by ${req.user.name}: ${subject}`,
+                        `/support/tickets/${ticket._id}`
+                    );
+                }
             }
-            console.log('✅ Notifications sent');
         } catch (notificationError) {
             console.error('⚠️ Failed to send notifications (non-critical):', notificationError.message);
-            // Don't fail the request if notifications fail
         }
 
         res.status(201).json({
@@ -234,11 +239,7 @@ exports.createTicket = async (req, res) => {
         });
     } catch (error) {
         console.error('❌ Error creating ticket:', error);
-        console.error('Error name:', error.name);
-        console.error('Error message:', error.message);
-        console.error('Error stack:', error.stack);
 
-        // Handle mongoose validation errors
         if (error.name === 'ValidationError') {
             const messages = Object.values(error.errors).map(err => err.message);
             return res.status(400).json({
@@ -251,7 +252,6 @@ exports.createTicket = async (req, res) => {
             });
         }
 
-        // Handle cast errors (invalid ObjectId)
         if (error.name === 'CastError') {
             return res.status(400).json({
                 success: false,
@@ -279,9 +279,17 @@ exports.createTicket = async (req, res) => {
 // @access  Private
 exports.updateTicket = async (req, res) => {
     try {
-        const updates = req.body;
+        if (!mongoose.isValidObjectId(req.params.id)) {
+            return res.status(400).json({ success: false, message: 'Invalid ticket id' });
+        }
+        const updates = { ...(req.body || {}) };
+        delete updates._id;
+        delete updates.company;
+        delete updates.createdBy;
+        if (!isTeamManagerOrAdmin(req.user)) {
+            delete updates.assignedTo;
+        }
 
-        // Check if status is changing to resolved/closed to set timestamps
         if (updates.status === 'resolved' || updates.status === 'closed') {
             if (!updates.resolution) updates.resolution = {};
             updates.resolution.resolvedAt = new Date();
@@ -289,8 +297,8 @@ exports.updateTicket = async (req, res) => {
             updates.closedAt = new Date();
         }
 
-        const ticket = await Ticket.findByIdAndUpdate(
-            req.params.id,
+        const ticket = await Ticket.findOneAndUpdate(
+            await buildTicketAccessQuery({ _id: req.params.id }, req.user),
             updates,
             { new: true, runValidators: true }
         );
@@ -328,12 +336,15 @@ exports.updateTicket = async (req, res) => {
 // @access  Private
 exports.addMessage = async (req, res) => {
     try {
+        if (!mongoose.isValidObjectId(req.params.id)) {
+            return res.status(400).json({ success: false, message: 'Invalid ticket id' });
+        }
         const { content, isInternal, attachments } = req.body;
         if (!content?.trim()) {
             return res.status(400).json({ success: false, message: 'Reply content is required' });
         }
 
-        const ticket = await Ticket.findById(req.params.id);
+        const ticket = await Ticket.findOne(await buildTicketAccessQuery({ _id: req.params.id }, req.user));
         if (!ticket) {
             return res.status(404).json({ success: false, message: 'Ticket not found' });
         }
@@ -351,12 +362,10 @@ exports.addMessage = async (req, res) => {
 
         ticket.messages.push(newMessage);
 
-        // SLA: Update first response timestamp if not set and message is not internal
         if (!isInternal && !ticket.sla.firstResponseAt) {
             ticket.sla.firstResponseAt = new Date();
         }
 
-        // Auto-update status to 'open' or 'waiting-customer' if purely replying
         if (ticket.status === 'new') {
             ticket.status = 'open';
         }
@@ -364,12 +373,8 @@ exports.addMessage = async (req, res) => {
         await ticket.save();
         await ticket.populate({ path: 'assignedTo', populate: { path: 'user', select: 'name email' } });
 
-        // Notify relevant parties
         const messageAuthorId = req.user._id.toString();
 
-        // If sent by agent/admin, notify ticket creator (customer/employee)
-        // Assuming ticket.contact is not a User object but a Contact model. 
-        // If ticket.createdBy is a User, notify them.
         if (ticket.createdBy && ticket.createdBy.toString() !== messageAuthorId) {
             await createNotification(
                 ticket.createdBy,
@@ -380,10 +385,9 @@ exports.addMessage = async (req, res) => {
             );
         }
 
-        // If sent by creator, notify assigned agent
-        if (ticket.assignedTo && ticket.assignedTo.user && ticket.assignedTo.user.toString() !== messageAuthorId) {
+        if (ticket.assignedTo && ticket.assignedTo.user && String(ticket.assignedTo.user?._id || ticket.assignedTo.user) !== messageAuthorId) {
             await createNotification(
-                ticket.assignedTo.user,
+                ticket.assignedTo.user?._id || ticket.assignedTo.user,
                 'info',
                 'New Reply on Ticket',
                 `New reply on ticket #${ticket.ticketNumber || ticket._id}: ${content.trim().substring(0, 50)}...`,
@@ -407,14 +411,18 @@ exports.addMessage = async (req, res) => {
 // @access  Private (Admin only)
 exports.deleteTicket = async (req, res) => {
     try {
-        if (req.user.role !== 'admin' && req.user.role !== 'super_admin') {
+        const slug = getRoleSlug(req.user);
+        if (slug !== 'admin' && slug !== 'super_admin') {
             return res.status(403).json({
                 success: false,
                 error: { code: 'FORBIDDEN', message: 'Not authorized' },
             });
         }
+        if (!mongoose.isValidObjectId(req.params.id)) {
+            return res.status(400).json({ success: false, message: 'Invalid ticket id' });
+        }
 
-        const ticket = await Ticket.findByIdAndDelete(req.params.id);
+        const ticket = await Ticket.findOneAndDelete(await applyTenantScope({ _id: req.params.id }, req.user, 'default'));
 
         if (!ticket) {
             return res.status(404).json({ success: false, message: 'Ticket not found' });
@@ -432,15 +440,17 @@ exports.deleteTicket = async (req, res) => {
 // @access  Private
 exports.getTicketMetrics = async (req, res) => {
     try {
+        const base = await buildTicketAccessQuery({}, req.user);
+        const withBase = (extra) => (base.$and ? { ...base, $and: [...base.$and, extra] } : Object.keys(base).length ? { $and: [base, extra] } : extra);
         const [totalTickets, newTickets, inProgressTickets, openTickets, resolvedTickets, slaBreached] = await Promise.all([
-            Ticket.countDocuments(),
-            Ticket.countDocuments({ status: { $in: ['new', 'open'] } }),
-            Ticket.countDocuments({ status: 'in-progress' }),
-            Ticket.countDocuments({ status: { $in: ['new', 'open', 'in-progress'] } }),
-            Ticket.countDocuments({ status: { $in: ['resolved', 'closed'] } }),
-            Ticket.countDocuments({
+            Ticket.countDocuments(base),
+            Ticket.countDocuments(withBase({ status: { $in: ['new', 'open'] } })),
+            Ticket.countDocuments(withBase({ status: 'in-progress' })),
+            Ticket.countDocuments(withBase({ status: { $in: ['new', 'open', 'in-progress'] } })),
+            Ticket.countDocuments(withBase({ status: { $in: ['resolved', 'closed'] } })),
+            Ticket.countDocuments(withBase({
                 $or: [{ 'sla.isFirstResponseBreached': true }, { 'sla.isResolutionBreached': true }]
-            }),
+            })),
         ]);
 
         res.status(200).json({

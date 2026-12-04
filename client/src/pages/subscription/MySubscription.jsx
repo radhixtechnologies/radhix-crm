@@ -34,12 +34,33 @@ import {
   FiX,
   FiMapPin,
   FiAward,
+  FiHardDrive,
 } from 'react-icons/fi';
 import { useAuth } from '../../context/AuthContext';
 import { subscriptionService } from '../../services/subscriptionService';
 import { triggerConfetti } from '../../utils/confetti';
 import Loader from '../../components/common/Loader';
 import './MySubscription.css';
+
+let razorpayScriptPromise;
+
+const loadRazorpayCheckout = () => {
+  if (window.Razorpay) return Promise.resolve();
+  if (!razorpayScriptPromise) {
+    razorpayScriptPromise = new Promise((resolve, reject) => {
+      const script = document.createElement('script');
+      script.src = 'https://checkout.razorpay.com/v1/checkout.js';
+      script.async = true;
+      script.onload = resolve;
+      script.onerror = () => {
+        razorpayScriptPromise = null;
+        reject(new Error('Could not load Razorpay Checkout. Please try again.'));
+      };
+      document.body.appendChild(script);
+    });
+  }
+  return razorpayScriptPromise;
+};
 
 const INDUSTRY_OPTIONS = [
   { id: 'real-estate', label: '🏢 Real Estate & Properties' },
@@ -66,6 +87,7 @@ const MySubscription = () => {
   const [subData, setSubData] = useState(null);
   const [tenants, setTenants] = useState([]);
   const [billingCycle, setBillingCycle] = useState('monthly');
+  const [selectedSuites, setSelectedSuites] = useState([]);
   const [notice, setNotice] = useState('');
   const [error, setError] = useState('');
 
@@ -153,6 +175,12 @@ const MySubscription = () => {
       if (mySubRes.data?.data) {
         const d = mySubRes.data.data;
         setSubData(d);
+        const assignedSuites = d.subscription?.allowedSuites || [];
+        setSelectedSuites(
+          assignedSuites.includes('all') || assignedSuites.length === 0
+            ? (d.company?.industry && d.company.industry !== 'general' ? [d.company.industry] : [])
+            : assignedSuites
+        );
         if (d.subscription?.billingCycle) {
           setBillingCycle(d.subscription.billingCycle);
         }
@@ -184,15 +212,56 @@ const MySubscription = () => {
   }, [fetchData]);
 
   const handleUpgrade = async (planSlug) => {
-    if (subData?.subscription?.planSlug === planSlug) return;
     setSaving(true);
     setError('');
     try {
-      const res = await subscriptionService.changePlan({ planSlug, billingCycle });
-      setNotice(res.data?.message || 'Subscription updated successfully!');
-      await fetchData();
+      await loadRazorpayCheckout();
+      const orderRes = await subscriptionService.createPaymentOrder({ planSlug, billingCycle });
+      const order = orderRes.data?.data;
+      if (!order?.keyId || !order?.orderId || !window.Razorpay) {
+        throw new Error('Payment checkout could not be initialized. Please try again.');
+      }
+
+      const checkout = new window.Razorpay({
+        key: order.keyId,
+        amount: order.amount,
+        currency: order.currency,
+        name: 'Radhix CRM',
+        description: `${order.planName} subscription`,
+        order_id: order.orderId,
+        prefill: {
+          name: user?.name || '',
+          email: user?.email || '',
+        },
+        theme: { color: '#4f46e5' },
+        handler: async (paymentResponse) => {
+          setSaving(true);
+          setError('');
+          try {
+            const verified = await subscriptionService.verifyPayment(paymentResponse);
+            setNotice(verified.data?.message || 'Payment verified and subscription activated.');
+            if (verified.data?.data?.status === 'processing') {
+              await new Promise((resolve) => setTimeout(resolve, 1500));
+            }
+            await fetchData();
+          } catch (err) {
+            setError(err.response?.data?.message || err.message || 'Payment verification failed. Contact support with your payment ID.');
+          } finally {
+            setSaving(false);
+          }
+        },
+        modal: {
+          ondismiss: () => setSaving(false),
+        },
+      });
+
+      checkout.on('payment.failed', (event) => {
+        setError(event.error?.description || 'Payment failed. Please try again.');
+        setSaving(false);
+      });
+      checkout.open();
     } catch (err) {
-      setError(err.response?.data?.message || 'Failed to change subscription plan');
+      setError(err.response?.data?.message || err.message || 'Could not start secure checkout');
     } finally {
       setSaving(false);
     }
@@ -203,8 +272,17 @@ const MySubscription = () => {
     setSaving(true);
     setError('');
     try {
-      const res = await subscriptionService.updateCompanySettings(companyForm);
+      const maxSuites = subData?.plan?.maxSuites || 1;
+      if (selectedSuites.length > maxSuites) {
+        setError(`Your current plan allows up to ${maxSuites} selected industry suite(s).`);
+        return;
+      }
+      const res = await subscriptionService.updateCompanySettings({
+        ...companyForm,
+        allowedSuites: selectedSuites,
+      });
       setNotice(res.data?.message || 'Company settings saved successfully');
+      await fetchData();
       setTimeout(() => setNotice(''), 4000);
     } catch (err) {
       setError(err.response?.data?.message || 'Failed to save company settings');
@@ -770,6 +848,30 @@ const MySubscription = () => {
 
             <div className="usage-card">
               <div className="usage-header">
+                <div className="usage-icon-box" style={{ background: '#dcfce7', color: '#15803d' }}>
+                  <FiHardDrive />
+                </div>
+                <div>
+                  <span className="usage-title">File Storage</span>
+                  <h3>
+                    {usage.storage?.currentGB || 0} / {usage.storage?.limitGB || 5} GB
+                  </h3>
+                </div>
+              </div>
+              <div className="progress-bar-bg">
+                <div
+                  className={`progress-fill ${usage.storage?.percentage > 85 ? 'danger' : ''}`}
+                  style={{ width: `${usage.storage?.percentage || 0}%` }}
+                />
+              </div>
+              <div className="usage-footer">
+                <span>{usage.storage?.percentage || 0}% of quota utilized</span>
+                <span>Workspace file uploads</span>
+              </div>
+            </div>
+
+            <div className="usage-card">
+              <div className="usage-header">
                 <div className="usage-icon-box clock">
                   <FiClock />
                 </div>
@@ -785,8 +887,8 @@ const MySubscription = () => {
                 />
               </div>
               <div className="usage-footer">
-                <span>Renews: {new Date(subData?.subscription?.currentPeriodEnd || Date.now()).toLocaleDateString()}</span>
-                <span>Auto-renew active</span>
+                <span>Expires: {new Date(subData?.subscription?.currentPeriodEnd || Date.now()).toLocaleDateString()}</span>
+                <span>Manual renewal required</span>
               </div>
             </div>
 
@@ -975,7 +1077,7 @@ const MySubscription = () => {
           <div className="plans-section-title">
             <FiZap />
             <h2>Select or Upgrade Your Business Tier</h2>
-            <p>Instant activation. Switch plans anytime without data loss.</p>
+            <p>Secure payment through Razorpay. Paid access starts only after payment verification.</p>
           </div>
 
           <div className="pricing-cards-grid">
@@ -1014,11 +1116,11 @@ const MySubscription = () => {
 
                   <button
                     type="button"
-                    className={`plan-action-btn ${isCurrent ? 'is-current' : 'can-upgrade'}`}
-                    disabled={isCurrent || saving}
+                    className="plan-action-btn can-upgrade"
+                    disabled={saving}
                     onClick={() => handleUpgrade(p.slug)}
                   >
-                    {isCurrent ? 'Current Plan' : saving ? 'Updating...' : `Switch to ${p.name}`}
+                    {saving ? 'Opening checkout...' : isCurrent ? `Renew ${p.name}` : `Pay securely · ${p.name}`}
                   </button>
                 </div>
               );
@@ -1089,6 +1191,33 @@ const MySubscription = () => {
                     onChange={(e) => setCompanyForm({ ...companyForm, gstin: e.target.value })}
                   />
                 </div>
+              </div>
+
+              <div className="form-group">
+                <label>
+                  Industry suites ({selectedSuites.length}/{subData?.plan?.maxSuites || 1} selected)
+                </label>
+                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(210px, 1fr))', gap: 8 }}>
+                  {INDUSTRY_OPTIONS.filter(({ id }) => !['it-agency', 'general'].includes(id)).map((suite) => {
+                    const checked = selectedSuites.includes(suite.id);
+                    return (
+                      <label key={suite.id} style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                        <input
+                          type="checkbox"
+                          checked={checked}
+                          disabled={!checked && selectedSuites.length >= (subData?.plan?.maxSuites || 1)}
+                          onChange={(event) => {
+                            setSelectedSuites((current) => event.target.checked
+                              ? [...current, suite.id]
+                              : current.filter((id) => id !== suite.id));
+                          }}
+                        />
+                        {suite.label}
+                      </label>
+                    );
+                  })}
+                </div>
+                <small>Only selected suites included in your active plan can be opened.</small>
               </div>
 
               <div className="form-actions">
@@ -1635,7 +1764,7 @@ const MySubscription = () => {
                           >
                             <option value="active">Active (Full Access)</option>
                             <option value="trial">Free Trial (14 Days)</option>
-                            <option value="suspended">Suspended (Access Paused)</option>
+                            <option value="canceled">Canceled (Access Paused)</option>
                             <option value="cancelled">Cancelled</option>
                           </select>
                         </div>

@@ -50,10 +50,10 @@ const leaveAccrualJob = cron.schedule('0 1 1 * *', async () => {
         const monthsWorked = currentMonth; // Assuming calendar year
         const annualAccrual = Math.floor((15 * monthsWorked) / 12);
         
-        if (leaveBalance.balances.annual.total < annualAccrual) {
+        if (leaveBalance.balances?.annual && (leaveBalance.balances.annual.total || 0) < annualAccrual) {
           leaveBalance.balances.annual.total = annualAccrual;
-          leaveBalance.balances.annual.available = 
-            annualAccrual - leaveBalance.balances.annual.used - leaveBalance.balances.annual.pending;
+          leaveBalance.balances.annual.available =
+            annualAccrual - (leaveBalance.balances.annual.used || 0) - (leaveBalance.balances.annual.pending || 0);
           await leaveBalance.save();
         }
 

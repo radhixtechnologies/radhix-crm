@@ -8,12 +8,12 @@ import { SelectAllCheckbox, RowCheckbox } from '../../components/common/Selectio
 import BulkActionBar from '../../components/common/BulkActionBar';
 import { useBulkSelect } from '../../hooks/useBulkSelect';
 import { runBulkSettled } from '../../utils/bulkActions';
-import { formatDate, formatCurrency } from '../../utils/format';
+import { formatDate } from '../../utils/format';
 import dayjs from 'dayjs';
 import '../../styles/forms.css';
 
 const Assets = () => {
-  const { user, isAdmin, isSuperAdmin } = useAuth();
+  const {  isAdmin, isSuperAdmin } = useAuth();
   const [assets, setAssets] = useState([]);
   const [employees, setEmployees] = useState([]);
   const [loading, setLoading] = useState(true);

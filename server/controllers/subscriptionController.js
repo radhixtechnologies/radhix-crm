@@ -1,3 +1,4 @@
+const mongoose = require('mongoose');
 const { getTenantUserAndEmployeeIds } = require('../utils/tenantHelper');
 const SubscriptionPlan = require('../models/SubscriptionPlan');
 const Company = require('../models/Company');
@@ -5,6 +6,10 @@ const User = require('../models/User');
 const Employee = require('../models/Employee');
 const Lead = require('../models/Lead');
 const Branch = require('../models/Branch');
+const SubscriptionPayment = require('../models/SubscriptionPayment');
+const { getRazorpayCredentials, requestRazorpay, verifyHmacSignature } = require('../utils/razorpay');
+const { INDUSTRY_SUITE_IDS } = require('../utils/subscriptionEntitlements');
+const { getTenantStorageUsageBytes } = require('../utils/tenantStorage');
 
 const DEFAULT_PLANS = [
   {
@@ -30,8 +35,9 @@ const DEFAULT_PLANS = [
       maxStorageGB: 5,
       maxBranches: 1,
     },
-    allowedSuites: ['institute', 'real-estate'],
-    allowedModules: ['dashboard', 'employee', 'sales', 'hrm'],
+    maxSuites: 1,
+    allowedSuites: ['all'],
+    allowedModules: ['dashboard', 'employee', 'sales', 'hrm', 'finance'],
   },
   {
     name: 'Professional Suite',
@@ -58,8 +64,9 @@ const DEFAULT_PLANS = [
       maxStorageGB: 25,
       maxBranches: 3,
     },
+    maxSuites: 3,
     allowedSuites: ['all'],
-    allowedModules: ['dashboard', 'employee', 'sales', 'hrm', 'finance', 'operations', 'reports'],
+    allowedModules: ['dashboard', 'employee', 'sales', 'hrm', 'finance', 'operations', 'reports', 'marketing', 'inventory', 'support', 'reports_analytics'],
   },
   {
     name: 'Enterprise Scale',
@@ -86,8 +93,9 @@ const DEFAULT_PLANS = [
       maxStorageGB: 200,
       maxBranches: 100,
     },
+    maxSuites: 11,
     allowedSuites: ['all'],
-    allowedModules: ['dashboard', 'employee', 'sales', 'hrm', 'finance', 'operations', 'reports', 'settings'],
+    allowedModules: ['dashboard', 'employee', 'sales', 'hrm', 'finance', 'operations', 'reports', 'marketing', 'inventory', 'support', 'reports_analytics', 'settings'],
   },
 ];
 
@@ -98,21 +106,37 @@ const ensureDefaultPlans = async () => {
     await SubscriptionPlan.insertMany(DEFAULT_PLANS);
     console.log('[SaaS Engine] Default subscription plans seeded successfully.');
   } else {
-    // Ensure existing seeded plans have updated limits including maxBranches
+    // Keep seeded catalog entitlements and quotas aligned with their advertised plans.
     for (const dp of DEFAULT_PLANS) {
       await SubscriptionPlan.updateOne(
         { slug: dp.slug },
         {
+          $setOnInsert: {
+            name: dp.name,
+            tagline: dp.tagline,
+            priceMonthly: dp.priceMonthly,
+            priceYearly: dp.priceYearly,
+            currency: dp.currency,
+            isPopular: dp.isPopular,
+            isActive: dp.isActive,
+          },
           $set: {
+            features: dp.features,
+            maxSuites: dp.maxSuites,
+            allowedSuites: dp.allowedSuites,
+            allowedModules: dp.allowedModules,
             'limits.maxBranches': dp.limits.maxBranches,
             'limits.maxEmployees': dp.limits.maxEmployees,
             'limits.maxLeads': dp.limits.maxLeads,
+            'limits.maxStorageGB': dp.limits.maxStorageGB,
           },
-        }
+        },
+        { upsert: true }
       );
     }
   }
 };
+exports.ensureDefaultPlans = ensureDefaultPlans;
 
 // Helper to get or create company for current user
 const getOrCreateCompanyForUser = async (user) => {
@@ -139,7 +163,7 @@ const getOrCreateCompanyForUser = async (user) => {
       trialEndsAt: new Date(Date.now() + 14 * 24 * 60 * 60 * 1000), // 14-day trial
       currentPeriodStart: new Date(),
       currentPeriodEnd: new Date(Date.now() + 30 * 24 * 60 * 60 * 1000),
-      allowedSuites: ['all'],
+      allowedSuites: [],
     },
   });
 
@@ -186,6 +210,9 @@ exports.getMySubscription = async (req, res) => {
 
     const branchCount = await Branch.countDocuments({ company: company._id, isActive: true });
     const maxBranches = plan.limits?.maxBranches || (plan.slug === 'enterprise' ? 100 : plan.slug === 'pro' ? 3 : 1);
+    const maxStorageGB = plan.limits?.maxStorageGB ?? 5;
+    const storageUsedBytes = await getTenantStorageUsageBytes(company._id);
+    const storageUsedGB = storageUsedBytes / (1024 ** 3);
 
     // Calculate days remaining
     const now = new Date();
@@ -219,6 +246,7 @@ exports.getMySubscription = async (req, res) => {
           features: plan.features,
           limits: plan.limits,
           allowedSuites: plan.allowedSuites,
+          maxSuites: plan.maxSuites,
         },
         usage: {
           employees: {
@@ -236,6 +264,11 @@ exports.getMySubscription = async (req, res) => {
             limit: maxBranches,
             percentage: Math.min(100, Math.round((branchCount / maxBranches) * 100)),
           },
+          storage: {
+            currentGB: Number(storageUsedGB.toFixed(2)),
+            limitGB: maxStorageGB,
+            percentage: Math.min(100, Math.round((storageUsedGB / maxStorageGB) * 100)),
+          },
           daysRemaining,
           isExpiringSoon: daysRemaining <= 3,
         },
@@ -251,7 +284,7 @@ exports.getMySubscription = async (req, res) => {
 exports.updateCompanySettings = async (req, res) => {
   try {
     const company = await getOrCreateCompanyForUser(req.user);
-    const { name, email, phone, industry, upiId, upiName, address, gstin, logo } = req.body;
+    const { name, email, phone, industry, upiId, upiName, address, gstin, logo, allowedSuites } = req.body;
 
     if (name) company.name = name.trim();
     if (email) company.email = email.trim();
@@ -262,6 +295,28 @@ exports.updateCompanySettings = async (req, res) => {
     if (gstin !== undefined) company.gstin = gstin.trim();
     if (logo !== undefined) company.logo = logo;
     if (address) company.address = { ...company.address, ...address };
+    if (allowedSuites !== undefined) {
+      if (!Array.isArray(allowedSuites)) {
+        return res.status(400).json({ success: false, message: 'Industry suite selection must be a list' });
+      }
+
+      const selectedSuites = [...new Set(allowedSuites.map((suite) => String(suite || '').toLowerCase().trim()).filter(Boolean))];
+      const plan = company.subscription?.plan;
+      const maxSuites = Number(plan?.maxSuites) || 1;
+      const planSuites = Array.isArray(plan?.allowedSuites) ? plan.allowedSuites : [];
+      if (
+        selectedSuites.includes('all') ||
+        selectedSuites.some((suite) => !INDUSTRY_SUITE_IDS.includes(suite)) ||
+        selectedSuites.length > maxSuites ||
+        selectedSuites.some((suite) => !planSuites.includes('all') && !planSuites.includes(suite))
+      ) {
+        return res.status(400).json({
+          success: false,
+          message: `Your plan allows up to ${maxSuites} selected industry suite(s)`,
+        });
+      }
+      company.subscription.allowedSuites = selectedSuites;
+    }
 
     await company.save();
 
@@ -276,12 +331,106 @@ exports.updateCompanySettings = async (req, res) => {
   }
 };
 
-// Protected: Change or upgrade subscription plan
-exports.changePlan = async (req, res) => {
+const addBillingPeriod = (startDate, billingCycle) => {
+  const endDate = new Date(startDate);
+  if (billingCycle === 'yearly') {
+    endDate.setFullYear(endDate.getFullYear() + 1);
+  } else {
+    endDate.setMonth(endDate.getMonth() + 1);
+  }
+  return endDate;
+};
+
+const activateSubscriptionForPayment = async ({ orderId, paymentId, amountPaise, currency }) => {
+  const payment = await SubscriptionPayment.findOne({ orderId });
+  if (!payment) {
+    const error = new Error('Subscription payment order was not found');
+    error.statusCode = 404;
+    throw error;
+  }
+  if (payment.amountPaise !== amountPaise || payment.currency !== currency) {
+    const error = new Error('Payment amount or currency does not match the order');
+    error.statusCode = 400;
+    throw error;
+  }
+  if (payment.status === 'paid' && payment.paymentId === paymentId) {
+    return { status: 'paid', companyId: payment.company };
+  }
+
+  const staleProcessingBefore = new Date(Date.now() - 5 * 60 * 1000);
+  const claimedPayment = await SubscriptionPayment.findOneAndUpdate(
+    {
+      orderId,
+      $or: [
+        { status: 'created' },
+        { status: 'processing', updatedAt: { $lt: staleProcessingBefore } },
+      ],
+    },
+    { $set: { status: 'processing', paymentId } },
+    { new: true }
+  );
+  if (!claimedPayment) {
+    const currentPayment = await SubscriptionPayment.findOne({ orderId });
+    if (currentPayment?.status === 'paid' && currentPayment.paymentId === paymentId) {
+      return { status: 'paid', companyId: currentPayment.company };
+    }
+    return { status: 'processing', companyId: payment.company };
+  }
+
+  try {
+    const company = await Company.findById(claimedPayment.company);
+    if (!company) {
+      const error = new Error('Workspace for this payment no longer exists');
+      error.statusCode = 404;
+      throw error;
+    }
+
+    if (company.subscription?.lastPaymentOrderId !== orderId) {
+      const plan = await SubscriptionPlan.findById(claimedPayment.plan);
+      if (!plan) {
+        const error = new Error('The purchased subscription plan no longer exists');
+        error.statusCode = 409;
+        throw error;
+      }
+
+      const now = new Date();
+      const currentEnd = company.subscription?.currentPeriodEnd
+        ? new Date(company.subscription.currentPeriodEnd)
+        : now;
+      const periodStart = company.subscription?.status === 'active' && currentEnd > now ? currentEnd : now;
+
+      company.subscription.plan = plan._id;
+      company.subscription.planSlug = plan.slug;
+      company.subscription.status = 'active';
+      company.subscription.billingCycle = claimedPayment.billingCycle;
+      company.subscription.currentPeriodStart = periodStart;
+      company.subscription.currentPeriodEnd = addBillingPeriod(periodStart, claimedPayment.billingCycle);
+      company.subscription.allowedSuites = company.subscription.allowedSuites?.includes('all')
+        ? ['all']
+        : (company.subscription.allowedSuites || []).filter((suite) => suite !== 'all');
+      company.subscription.lastPaymentOrderId = orderId;
+      await company.save();
+    }
+
+    await SubscriptionPayment.updateOne(
+      { _id: claimedPayment._id, status: 'processing', paymentId },
+      { $set: { status: 'paid', paidAt: new Date() } }
+    );
+    return { status: 'paid', companyId: claimedPayment.company };
+  } catch (error) {
+    await SubscriptionPayment.updateOne(
+      { _id: claimedPayment._id, status: 'processing', paymentId },
+      { $set: { status: 'created' }, $unset: { paymentId: 1 } }
+    );
+    throw error;
+  }
+};
+
+exports.createPaymentOrder = async (req, res) => {
   try {
     const { planSlug, billingCycle = 'monthly' } = req.body;
-    if (!planSlug) {
-      return res.status(400).json({ success: false, message: 'Plan slug is required' });
+    if (!planSlug || !['monthly', 'yearly'].includes(billingCycle)) {
+      return res.status(400).json({ success: false, message: 'A plan and valid billing cycle are required' });
     }
 
     const plan = await SubscriptionPlan.findOne({ slug: planSlug, isActive: true });
@@ -290,28 +439,162 @@ exports.changePlan = async (req, res) => {
     }
 
     const company = await getOrCreateCompanyForUser(req.user);
-    const periodDays = billingCycle === 'yearly' ? 365 : 30;
+    const amount = billingCycle === 'yearly' ? plan.priceYearly : plan.priceMonthly;
+    if (!Number.isFinite(amount) || amount <= 0 || plan.currency !== 'INR') {
+      return res.status(400).json({ success: false, message: 'The selected plan has an invalid or unsupported price' });
+    }
 
-    company.subscription.plan = plan._id;
-    company.subscription.planSlug = plan.slug;
-    company.subscription.status = 'active';
-    company.subscription.billingCycle = billingCycle;
-    company.subscription.currentPeriodStart = new Date();
-    company.subscription.currentPeriodEnd = new Date(Date.now() + periodDays * 24 * 60 * 60 * 1000);
-    company.subscription.allowedSuites = plan.allowedSuites;
+    const receipt = `sub_${new mongoose.Types.ObjectId().toString()}`;
+    const order = await requestRazorpay('/orders', {
+      method: 'POST',
+      body: {
+        amount: Math.round(amount * 100),
+        currency: plan.currency,
+        receipt,
+        notes: {
+          companyId: company._id.toString(),
+          planSlug: plan.slug,
+          billingCycle,
+        },
+      },
+    });
 
-    await company.save();
+    if (!order?.id || order.amount !== Math.round(amount * 100) || order.currency !== plan.currency) {
+      return res.status(502).json({ success: false, message: 'Payment provider returned an invalid order' });
+    }
 
+    await SubscriptionPayment.create({
+      company: company._id,
+      user: req.user._id,
+      plan: plan._id,
+      planSlug: plan.slug,
+      billingCycle,
+      amountPaise: order.amount,
+      currency: order.currency,
+      orderId: order.id,
+    });
+    const { keyId } = getRazorpayCredentials();
     res.json({
       success: true,
-      message: `Successfully updated subscription to ${plan.name}`,
-      data: company.subscription,
+      data: {
+        keyId,
+        orderId: order.id,
+        amount: order.amount,
+        currency: order.currency,
+        planName: plan.name,
+      },
     });
   } catch (error) {
-    console.error('Error changing plan:', error);
-    res.status(500).json({ success: false, message: 'Failed to update subscription plan' });
+    console.error('Error creating subscription payment order:', error.message);
+    res.status(error.statusCode || 502).json({
+      success: false,
+      message: error.statusCode === 503 ? error.message : 'Failed to create a secure payment order',
+    });
   }
 };
+
+exports.verifySubscriptionPayment = async (req, res) => {
+  try {
+    const { razorpay_order_id: orderId, razorpay_payment_id: paymentId, razorpay_signature: signature } = req.body;
+    if (!orderId || !paymentId || !signature) {
+      return res.status(400).json({ success: false, message: 'Payment verification details are incomplete' });
+    }
+
+    const company = await getOrCreateCompanyForUser(req.user);
+    const payment = await SubscriptionPayment.findOne({ orderId, company: company._id });
+    if (!payment) {
+      return res.status(404).json({ success: false, message: 'Subscription payment order was not found' });
+    }
+
+    const { keySecret } = getRazorpayCredentials();
+    const validSignature = verifyHmacSignature(
+      `${orderId}|${paymentId}`,
+      signature,
+      keySecret
+    );
+    if (!validSignature) {
+      return res.status(400).json({ success: false, message: 'Payment signature is invalid' });
+    }
+
+    const gatewayPayment = await requestRazorpay(`/payments/${encodeURIComponent(paymentId)}`);
+    if (
+      gatewayPayment.order_id !== orderId ||
+      gatewayPayment.status !== 'captured' ||
+      gatewayPayment.amount !== payment.amountPaise ||
+      gatewayPayment.currency !== payment.currency
+    ) {
+      return res.status(400).json({ success: false, message: 'Payment is not captured or does not match this order' });
+    }
+
+    const result = await activateSubscriptionForPayment({
+      orderId,
+      paymentId,
+      amountPaise: gatewayPayment.amount,
+      currency: gatewayPayment.currency,
+    });
+    res.status(result.status === 'processing' ? 202 : 200).json({
+      success: true,
+      message: result.status === 'paid' ? 'Payment verified and subscription activated' : 'Payment verification is still processing',
+      data: { status: result.status },
+    });
+  } catch (error) {
+    console.error('Error verifying subscription payment:', error.message);
+    res.status(error.statusCode || 502).json({
+      success: false,
+      message: error.statusCode === 503 ? error.message : 'Failed to verify subscription payment',
+    });
+  }
+};
+
+exports.handleRazorpayWebhook = async (req, res) => {
+  const webhookSecret = process.env.RAZORPAY_WEBHOOK_SECRET;
+  if (!webhookSecret) {
+    return res.status(503).json({ success: false, message: 'Razorpay webhook is not configured on the server' });
+  }
+  if (!Buffer.isBuffer(req.rawBody)) {
+    return res.status(400).json({ success: false, message: 'Raw webhook body is required for signature verification' });
+  }
+
+  const signature = req.get('x-razorpay-signature');
+  if (!verifyHmacSignature(req.rawBody, signature, webhookSecret)) {
+    return res.status(400).json({ success: false, message: 'Webhook signature is invalid' });
+  }
+
+  try {
+    const event = JSON.parse(req.rawBody.toString('utf8'));
+    if (!['payment.captured', 'order.paid'].includes(event.event)) {
+      return res.status(200).json({ success: true, received: true });
+    }
+
+    const gatewayPayment = event.payload?.payment?.entity;
+    if (!gatewayPayment?.id || !gatewayPayment?.order_id || gatewayPayment.status !== 'captured') {
+      return res.status(400).json({ success: false, message: 'Captured payment details are missing' });
+    }
+
+    const result = await activateSubscriptionForPayment({
+      orderId: gatewayPayment.order_id,
+      paymentId: gatewayPayment.id,
+      amountPaise: gatewayPayment.amount,
+      currency: gatewayPayment.currency,
+    });
+    if (result.status === 'processing') {
+      return res.status(503).json({ success: false, message: 'Payment activation is still processing' });
+    }
+    return res.status(200).json({ success: true, received: true });
+  } catch (error) {
+    console.error('Razorpay subscription webhook processing failed:', error.message);
+    return res.status(error.statusCode || 500).json({
+      success: false,
+      message: error.statusCode ? error.message : 'Webhook processing failed',
+    });
+  }
+};
+
+// Plan changes must be backed by a verified Razorpay payment.
+exports.changePlan = async (_req, res) => res.status(410).json({
+  success: false,
+  message: 'Direct plan activation is disabled. Create and verify a Razorpay payment to activate a paid plan.',
+});
 
 // SuperAdmin: List all tenant companies
 exports.getAllTenants = async (req, res) => {
@@ -332,32 +615,68 @@ exports.getAllTenants = async (req, res) => {
 exports.updateTenantSubscription = async (req, res) => {
   try {
     const { id } = req.params;
-    const { planSlug, status, extendDays, allowedSuites } = req.body;
+    const { planSlug, status, extendDays, expiryDate, allowedSuites } = req.body;
 
-    const company = await Company.findById(id);
+    const company = await Company.findById(id).populate('subscription.plan');
     if (!company) {
       return res.status(404).json({ success: false, message: 'Company not found' });
     }
 
+    let plan = company.subscription?.plan;
     if (planSlug) {
-      const plan = await SubscriptionPlan.findOne({ slug: planSlug });
-      if (plan) {
-        company.subscription.plan = plan._id;
-        company.subscription.planSlug = plan.slug;
+      plan = await SubscriptionPlan.findOne({ slug: planSlug });
+      if (!plan) {
+        return res.status(404).json({ success: false, message: 'Selected subscription plan was not found' });
       }
+      company.subscription.plan = plan._id;
+      company.subscription.planSlug = plan.slug;
     }
 
     if (status) {
+      if (!['trial', 'active', 'past_due', 'canceled', 'expired'].includes(status)) {
+        return res.status(400).json({ success: false, message: 'Invalid subscription status' });
+      }
       company.subscription.status = status;
     }
 
-    if (allowedSuites) {
-      company.subscription.allowedSuites = allowedSuites;
+    if (allowedSuites !== undefined) {
+      if (!Array.isArray(allowedSuites) || !plan) {
+        return res.status(400).json({ success: false, message: 'A valid plan and industry suite list are required' });
+      }
+      let selectedSuites = [...new Set(allowedSuites.map((suite) => String(suite || '').toLowerCase().trim()).filter(Boolean))];
+      const maxSuites = Number(plan.maxSuites) || 1;
+      if (selectedSuites.includes('all') && maxSuites < 11) {
+        selectedSuites = company.industry && company.industry !== 'general' ? [company.industry] : [];
+      }
+      const planSuites = Array.isArray(plan.allowedSuites) ? plan.allowedSuites : [];
+      if (
+        selectedSuites.some((suite) => !INDUSTRY_SUITE_IDS.includes(suite)) ||
+        selectedSuites.length > maxSuites ||
+        selectedSuites.some((suite) => !planSuites.includes('all') && !planSuites.includes(suite))
+      ) {
+        return res.status(400).json({
+          success: false,
+          message: `The selected plan allows up to ${maxSuites} industry suite(s)`,
+        });
+      }
+      company.subscription.allowedSuites = selectedSuites;
     }
 
-    if (extendDays && Number(extendDays) > 0) {
+    if (extendDays !== undefined && extendDays !== '') {
+      const days = Number(extendDays);
+      if (!Number.isFinite(days) || days <= 0 || days > 3650) {
+        return res.status(400).json({ success: false, message: 'Extension must be between 1 and 3650 days' });
+      }
       const currentEnd = new Date(company.subscription.currentPeriodEnd || Date.now());
-      company.subscription.currentPeriodEnd = new Date(currentEnd.getTime() + Number(extendDays) * 24 * 60 * 60 * 1000);
+      company.subscription.currentPeriodEnd = new Date(currentEnd.getTime() + days * 24 * 60 * 60 * 1000);
+    }
+
+    if (expiryDate) {
+      const parsedExpiry = new Date(expiryDate);
+      if (Number.isNaN(parsedExpiry.getTime())) {
+        return res.status(400).json({ success: false, message: 'Expiry date is invalid' });
+      }
+      company.subscription.currentPeriodEnd = parsedExpiry;
     }
 
     await company.save();
@@ -418,7 +737,18 @@ exports.createTenantCompany = async (req, res) => {
       password: plainPassword,
       role: 'admin',
       isActive: true,
-      modulesAccess: { all: true },
+      modulesAccess: {
+        all: true,
+        employee: true,
+        dashboard: true,
+        sales: true,
+        hrm: true,
+        finance: true,
+        marketing: true,
+        inventory: true,
+        support: true,
+        reports_analytics: true,
+      },
     });
 
     // 2. Create the Company / Tenant
@@ -498,12 +828,14 @@ exports.getTenantDetails = async (req, res) => {
 
     const Lead = require('../models/Lead');
     const leadsCount = await Lead.countDocuments({
-      $or: [{ company: compObjId }, { createdBy: { $in: userIds } }],
+      isDeleted: { $ne: true },
+      $or: [{ tenantCompany: compObjId }, { createdBy: { $in: userIds } }],
     });
 
     const Deal = require('../models/Deal');
     const deals = await Deal.find({
-      $or: [{ company: compObjId }, { createdBy: { $in: userIds } }],
+      isDeleted: { $ne: true },
+      $or: [{ tenantCompany: compObjId }, { createdBy: { $in: userIds } }],
     }).select('value stage status');
     const dealsCount = deals.length;
     const totalDealValue = deals.reduce((sum, d) => sum + (d.value || 0), 0);
@@ -610,7 +942,7 @@ exports.getTenantDetails = async (req, res) => {
 
     const usersList = await User.find({ company: compObjId })
       .select('name email role isActive createdAt')
-      .populate('role', 'name slug');
+      .lean();
 
     res.json({
       success: true,
@@ -642,7 +974,9 @@ exports.getTenantDetails = async (req, res) => {
 exports.impersonateTenant = async (req, res) => {
   try {
     const { id } = req.params;
-    const company = await Company.findById(id).populate('owner');
+    const company = await Company.findById(id)
+      .populate('owner')
+      .populate('subscription.plan');
     if (!company) {
       return res.status(404).json({ success: false, message: 'Company not found' });
     }

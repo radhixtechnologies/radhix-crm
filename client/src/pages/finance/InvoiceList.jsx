@@ -122,12 +122,14 @@ const InvoiceList = () => {
 
       const res = await financeService.getInvoices(params);
       if (res.data.success) {
-        const invoiceData = res.data.data || [];
+        const invoiceData = Array.isArray(res.data.data) ? res.data.data : (res.data.data?.invoices || []);
         setInvoices(invoiceData);
+        const totalCount = res.data.total ?? res.data.count ?? invoiceData.length;
+        const limitNum = Number(pagination.limit) || 10;
         setPagination({
           ...pagination,
-          total: res.data.total || 0,
-          pages: res.data.pages || 0,
+          total: totalCount,
+          pages: res.data.pages || Math.max(1, Math.ceil(totalCount / limitNum)),
         });
 
         // Calculate statistics
