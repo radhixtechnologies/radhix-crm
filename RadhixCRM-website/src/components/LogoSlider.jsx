@@ -39,7 +39,10 @@ function LogoSlider() {
       }}
     >
       <div className="overflow-hidden relative w-full cursor-pointer">
-        <div className="flex animate-logo-scroll items-center whitespace-nowrap">
+        <div
+          className="flex animate-logo-scroll items-center whitespace-nowrap"
+          style={{ animationPlayState: isActive ? "paused" : "running" }}
+        >
           {allLogos.map((logo, index) => (
             <div
               key={`${logo.name}-${index}`}
