@@ -37,6 +37,11 @@ const AiCallLog = require('../models/AiCallLog');
 const WhatsAppMessage = require('../models/WhatsAppMessage');
 const RealEstateSiteVisit = require('../models/RealEstateSiteVisit');
 const RealEstateProperty = require('../models/RealEstateProperty');
+const Attendance = require('../models/Attendance');
+const Task = require('../models/Task');
+const LeaveBalance = require('../models/LeaveBalance');
+const Timesheet = require('../models/Timesheet');
+const Goal = require('../models/Goal');
 
 const dealController = require('../controllers/dealController');
 const pipelineStageController = require('../controllers/pipelineStageController');
@@ -58,6 +63,9 @@ const leadRoutingController = require('../controllers/sales/leadRoutingControlle
 const aiCallingController = require('../controllers/sales/aiCallingController');
 const whatsappInboxController = require('../controllers/whatsappInboxController');
 const realEstateController = require('../controllers/realEstateController');
+const employeeDashboardController = require('../controllers/employeeDashboardController');
+const timesheetController = require('../controllers/timesheetController');
+const attendanceService = require('../services/attendanceService');
 
 const createMockRes = () => ({
   statusCode: 200,
@@ -93,6 +101,7 @@ const makeChain = (value) => {
     limit: () => chain,
     skip: () => chain,
     distinct: async () => (Array.isArray(value) ? value : []),
+    exec: async () => value,
     lean: async () => value,
     then: (resolve, reject) => Promise.resolve(value).then(resolve, reject),
   };
@@ -1107,6 +1116,139 @@ describe('CRM & All 11 Industry Suites Integrity Tests (Offline)', () => {
       await realEstateController.getSiteVisits({ user: salesRepUser, query: {} }, reRes);
       assert.equal(reRes.statusCode, 200);
       assert.ok(JSON.stringify(reVisitQuery).includes(String(repEmpId)));
+    } finally {
+      restore();
+    }
+  });
+
+  test('19. employeeDashboardController computes live own working hours & metrics and employee panels enforce self-only isolation', async () => {
+    const empId = new mongoose.Types.ObjectId();
+    const userId = new mongoose.Types.ObjectId();
+    const normalEmpUser = {
+      _id: userId,
+      name: 'Rajesh',
+      role: { slug: 'sales_employee' },
+      company: companyA,
+    };
+
+    const twoAndHalfHoursAgo = new Date(Date.now() - 2.5 * 3600000);
+    const yesterday = new Date(Date.now() - 24 * 3600000);
+    const todayAttDoc = {
+      _id: new mongoose.Types.ObjectId(),
+      employee: empId,
+      date: new Date(),
+      checkIn: twoAndHalfHoursAgo,
+      checkOut: null,
+      hoursWorked: 0,
+      status: 'present',
+    };
+    const yesterdayAttDoc = {
+      _id: new mongoose.Types.ObjectId(),
+      employee: empId,
+      date: yesterday,
+      checkIn: new Date(yesterday.getTime() - 8 * 3600000),
+      checkOut: yesterday,
+      hoursWorked: 8,
+      status: 'present',
+    };
+
+    const recordedAttendanceQueries = [];
+    let recordedGoalQuery = null;
+    let recordedReviewQuery = null;
+    let recordedTimesheetQuery = null;
+
+    const restore = stubMethods([
+      [User, 'find', () => makeChain([{ _id: userId }])],
+      [Employee, 'findOne', () => makeChain({ _id: empId, user: userId, employeeId: 'EMP-101', department: 'Sales', designation: 'Executive' })],
+      [Employee, 'find', () => makeChain([{ _id: empId }])],
+      [Attendance, 'findOne', () => makeChain(todayAttDoc)],
+      [Attendance, 'find', (q) => {
+        recordedAttendanceQueries.push(q);
+        return makeChain([todayAttDoc, yesterdayAttDoc]);
+      }],
+      [Attendance, 'countDocuments', async () => 2],
+      [Task, 'find', () => makeChain([
+        { _id: new mongoose.Types.ObjectId(), title: 'Follow up lead', status: 'pending', priority: 'high', dueDate: new Date() },
+        { _id: new mongoose.Types.ObjectId(), title: 'Send deck', status: 'completed', priority: 'medium', dueDate: yesterday },
+      ])],
+      [LeaveBalance, 'findOne', () => makeChain({
+        _id: new mongoose.Types.ObjectId(),
+        employee: empId,
+        year: new Date().getFullYear(),
+        balances: {
+          annual: { total: 15, used: 5, available: 10 },
+          casual: { total: 12, used: 5, available: 7 },
+          sick: { total: 10, used: 5, available: 5 },
+        },
+      })],
+      [Leave, 'find', () => makeChain([
+        { _id: new mongoose.Types.ObjectId(), type: 'casual', startDate: yesterday, endDate: yesterday, days: 1, status: 'approved' },
+      ])],
+      [Payroll, 'find', () => makeChain([
+        { _id: new mongoose.Types.ObjectId(), employee: empId, month: 11, year: 2026, grossSalary: 60000, deductions: 4000, netSalary: 56000, status: 'paid' },
+      ])],
+      [PerformanceReview, 'findOne', () => makeChain({
+        _id: new mongoose.Types.ObjectId(),
+        finalRating: 4.5,
+        cycle: '2026 H2',
+        status: 'completed',
+      })],
+      [PerformanceReview, 'find', (q) => {
+        recordedReviewQuery = q;
+        return makeChain([]);
+      }],
+      [Goal, 'find', (q) => {
+        recordedGoalQuery = q;
+        return makeChain([]);
+      }],
+      [Timesheet, 'find', (q) => {
+        recordedTimesheetQuery = q;
+        return makeChain([
+          { _id: new mongoose.Types.ObjectId(), employee: empId, date: new Date(), hours: 6.5, workDescription: 'Client calls' },
+        ]);
+      }],
+      [Timesheet, 'countDocuments', async () => 1],
+    ]);
+
+    try {
+      invalidateTenantCache(companyA);
+
+      // 1. Employee dashboard computes real live hours & personal metrics
+      const dashRes = createMockRes();
+      await employeeDashboardController.getEmployeeDashboard({ user: normalEmpUser }, dashRes, (e) => { if (e) throw e; });
+      assert.equal(dashRes.statusCode, 200);
+      assert.ok(dashRes.body.data.attendance.today.hoursWorked >= 2.4 && dashRes.body.data.attendance.today.hoursWorked <= 2.7);
+      assert.ok(dashRes.body.data.attendance.monthlyHours >= 10.4);
+      assert.equal(dashRes.body.data.attendance.monthlyDays, 2);
+      assert.equal(dashRes.body.data.tasks.pending, 1);
+      assert.equal(dashRes.body.data.leaveBalance.totalRemaining, 22);
+      assert.equal(dashRes.body.data.salarySlip.netSalary, 56000);
+      assert.equal(dashRes.body.data.performance.overallRating, 4.5);
+      assert.equal(dashRes.body.data.monthlyTimesheetHours, 6.5);
+
+      // 2. Non-manager getAllAttendance restricts strictly to own employee
+      const attResult = await attendanceService.getAllAttendance({ department: 'Sales' }, normalEmpUser);
+      assert.equal(attResult.success, true);
+      const lastAttFilter = recordedAttendanceQueries[recordedAttendanceQueries.length - 1];
+      assert.ok(JSON.stringify(lastAttFilter).includes(String(empId)), 'getAllAttendance must force own employee filter');
+
+      // 3. Goals & reviews endpoints isolate non-managers to own records
+      const goalsRes = createMockRes();
+      await performanceController.getAllGoals({ user: normalEmpUser }, goalsRes);
+      assert.equal(goalsRes.statusCode, 200);
+      assert.ok(JSON.stringify(recordedGoalQuery).includes(String(empId)));
+
+      const revsRes = createMockRes();
+      await performanceController.getAllReviews({ user: normalEmpUser }, revsRes);
+      assert.equal(revsRes.statusCode, 200);
+      assert.ok(JSON.stringify(recordedReviewQuery).includes(String(empId)));
+
+      // 4. Timesheets filter includes own employee / creator
+      const tsRes = createMockRes();
+      await timesheetController.getTimesheets({ user: normalEmpUser, query: {} }, tsRes, (e) => { if (e) throw e; });
+      assert.equal(tsRes.statusCode, 200);
+      assert.ok(JSON.stringify(recordedTimesheetQuery).includes(String(empId)));
+      assert.ok(JSON.stringify(recordedTimesheetQuery).includes(String(userId)));
     } finally {
       restore();
     }

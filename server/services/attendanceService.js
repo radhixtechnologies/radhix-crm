@@ -5,6 +5,20 @@ const buildQuery = require('../utils/buildQuery');
 const { generateEmployeeId } = require('../utils/employeeHelper');
 const LeaveBalance = require('../models/LeaveBalance');
 const { filterSuperAdminData, canAccessEmployeeResource } = require('../utils/roleFilter');
+const { applyTenantScope, isTeamManagerOrAdmin } = require('../utils/tenantHelper');
+
+const withLiveHours = (att) => {
+  if (!att) return att;
+  const obj = typeof att.toObject === 'function' ? att.toObject() : { ...att };
+  if (obj.checkIn && !obj.checkOut) {
+    const diffMs = Math.max(0, Date.now() - new Date(obj.checkIn).getTime());
+    obj.hoursWorked = Math.round((diffMs / 3600000) * 10) / 10;
+    if (obj.status === 'absent') {
+      obj.status = 'present';
+    }
+  }
+  return obj;
+};
 
 /**
  * Attendance Service
@@ -258,13 +272,8 @@ class AttendanceService {
       throw new AppError('Employee not found', 404);
     }
 
-    // Get role slug
-    const roleSlug = typeof user.role === 'object' ? user.role?.slug : user.role;
-
-    // Check access - employees can only see their own attendance
-    if (roleSlug === 'employee' || roleSlug === 'sales_employee' ||
-      roleSlug === 'hrm_employee' || roleSlug === 'finance_employee' ||
-      roleSlug === 'operations_employee' || roleSlug === 'management_employee') {
+    // Check access - non-manager employees can only see their own attendance
+    if (!isTeamManagerOrAdmin(user)) {
       const currentEmployee = await employeeRepository.findByUserId(user._id);
       const targetEmployeeId = employeeId?.toString?.() || String(employeeId);
       if (!currentEmployee || currentEmployee._id.toString() !== targetEmployeeId) {
@@ -286,13 +295,24 @@ class AttendanceService {
       endDate.setHours(23, 59, 59, 999);
     }
 
-    const attendance = await attendanceRepository.findByDateRange(employeeId, startDate, endDate, {
+    const rawAttendance = await attendanceRepository.findByDateRange(employeeId, startDate, endDate, {
       populate: 'employee',
       sort: { date: -1 },
     });
+    const attendance = (rawAttendance || []).map(withLiveHours);
 
     // Get statistics
     const stats = await attendanceRepository.aggregateStats(employeeId, startDate, endDate);
+    const liveOpenHours = (rawAttendance || []).reduce((sum, rec) => {
+      if (rec?.checkIn && !rec?.checkOut) {
+        const hrs = withLiveHours(rec).hoursWorked || 0;
+        return sum + Math.max(0, hrs - (Number(rec.hoursWorked) || 0));
+      }
+      return sum;
+    }, 0);
+    if (stats && liveOpenHours > 0) {
+      stats.totalHours = Math.round(((Number(stats.totalHours) || 0) + liveOpenHours) * 10) / 10;
+    }
 
     return {
       success: true,
@@ -691,32 +711,28 @@ class AttendanceService {
    * @returns {Promise<Object>}
    */
   async getAllAttendance(filters = {}, user) {
-    // Get role slug
     const roleSlug = typeof user.role === 'object' ? user.role?.slug : user.role;
-
     const isSuperAdminOrAdmin = roleSlug === 'super_admin' || roleSlug === 'admin';
+    const isManager = isTeamManagerOrAdmin(user);
+    const currentEmployee = await employeeRepository.findByUserId(user._id);
 
-    const isDepartmentManager = roleSlug === 'sales_manager' || roleSlug === 'hrm_admin' ||
-      roleSlug === 'finance_manager' || roleSlug === 'operations_manager' ||
-      roleSlug === 'management_admin';
-
-    const isDepartmentEmployee = roleSlug === 'employee' || roleSlug === 'sales_employee' ||
-      roleSlug === 'hrm_employee' || roleSlug === 'finance_employee' ||
-      roleSlug === 'operations_employee' || roleSlug === 'management_employee';
-
-    // Get current user's employee record for department filtering
-    let userDepartment = null;
-    if (isDepartmentEmployee || isDepartmentManager) {
-      const currentEmployee = await employeeRepository.findByUserId(user._id);
-      if (currentEmployee) {
-        userDepartment = currentEmployee.department;
+    // Individual non-manager employees must ONLY ever see their own attendance
+    if (!isManager) {
+      if (!currentEmployee) {
+        return {
+          success: true,
+          data: [],
+          count: 0,
+          meta: { page: 1, limit: 100, total: 0, pages: 0, department: 'own' },
+        };
       }
+      filters = { ...filters, employee: currentEmployee._id.toString() };
+      delete filters.department;
+    } else if (!isSuperAdminOrAdmin && currentEmployee?.department) {
+      filters = { ...filters, department: filters.department || currentEmployee.department };
     }
 
-    // For department employees/managers, force filter by their department
-    if (!isSuperAdminOrAdmin && userDepartment) {
-      filters.department = userDepartment;
-    }
+    const userDepartment = currentEmployee?.department || null;
 
     // Separate filter fields from option fields
     const filterFields = { ...filters };
@@ -732,7 +748,9 @@ class AttendanceService {
 
     // Use query builder to build advanced filters
     let { query, options: queryOptions } = buildQuery.buildAttendanceQuery({ ...filterFields, ...optionFields });
-    const { applyTenantScope } = require('../utils/tenantHelper');
+    if (filterFields.employee) {
+      query.employee = filterFields.employee;
+    }
     query = await applyTenantScope(query, user, 'attendance');
 
     // Handle month filter
@@ -770,8 +788,8 @@ class AttendanceService {
       });
     }
 
-    // Filter out Super Admin attendance for Admin users
-    attendance = await filterSuperAdminData(attendance, user);
+    // Filter out Super Admin attendance for Admin users & attach live hours for open sessions
+    attendance = (await filterSuperAdminData(attendance, user)).map(withLiveHours);
 
     return {
       success: true,

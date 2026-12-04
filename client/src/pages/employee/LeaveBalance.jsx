@@ -10,7 +10,7 @@ import '../../styles/finance/expenses.css';
 
 
 const LeaveBalance = () => {
-  const { user, isAdmin, isSuperAdmin } = useAuth();
+  const { isAdmin, isSuperAdmin } = useAuth();
   const [leaveBalance, setLeaveBalance] = useState(null);
   const [leaveReports, setLeaveReports] = useState(null);
   const [loading, setLoading] = useState(true);
@@ -54,23 +54,11 @@ const LeaveBalance = () => {
 
   const fetchEmployee = async () => {
     try {
-      const response = await employeeService.getEmployees();
-      if (response.data.success && response.data.data.length > 0) {
-        // Find employee for current user
-        const userId = user?._id || user?.id;
-        const userIdString = userId?.toString();
-
-        const emp = response.data.data.find(e => {
-          const empUserId = e.user?._id || e.user?.id;
-          const empUserIdString = empUserId?.toString();
-          return empUserIdString === userIdString;
-        });
-
-        if (emp) {
-          setEmployeeId(emp._id);
-        } else {
-          console.error('Employee record not found for current user');
-        }
+      const res = await employeeService.getMyProfile();
+      if (res.data?.success && res.data?.data?._id) {
+        setEmployeeId(res.data.data._id);
+      } else {
+        console.error('Employee record not found for current user');
       }
     } catch (error) {
       console.error('Error fetching employee:', error);

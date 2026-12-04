@@ -24,10 +24,17 @@ const EmployeeQuickActions = () => {
 
   const allActions = [
     {
+      id: 'my-attendance',
+      label: 'My Attendance',
+      icon: FiClock,
+      onClick: () => navigate('/employees/my-attendance'),
+      color: '#0ea5e9',
+    },
+    {
       id: 'apply-leave',
       label: 'Apply Leave',
       icon: FiCalendar,
-      onClick: () => navigate('/employees/leaves'),
+      onClick: () => navigate('/employees/my-leaves'),
       color: '#6366f1',
     },
     {
@@ -55,21 +62,19 @@ const EmployeeQuickActions = () => {
     },
     {
       id: 'update-profile',
-      label: 'Update Profile',
+      label: 'My Profile',
       icon: FiEdit,
       onClick: () => {
-        // Navigate to employee profile if available
-        navigate('/employees');
+        navigate('/employees/me');
       },
       color: '#f59e0b',
     },
     {
-      id: 'add-skills',
-      label: 'Add Skills',
+      id: 'salary-slips',
+      label: 'Salary Slips',
       icon: FiBriefcase,
       onClick: () => {
-        // Navigate to employee profile with skills tab
-        navigate('/employees');
+        navigate('/employees/salary-slips');
       },
       color: '#8b5cf6',
     },
