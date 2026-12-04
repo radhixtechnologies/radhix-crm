@@ -145,7 +145,7 @@ const syncMissingLeadFollowUps = async (user, relatedId = null) => {
     }
 
     const candidates = await Lead.find(leadFilter)
-      .select('_id name followUpDate followUpTime assignedTo createdBy lastRemark')
+      .select('_id name tenantCompany followUpDate followUpTime assignedTo createdBy lastRemark')
       .sort({ followUpDate: 1 })
       .limit(100)
       .lean();
@@ -168,10 +168,11 @@ const syncMissingLeadFollowUps = async (user, relatedId = null) => {
     const missingLeads = candidates.filter((l) => l.followUpDate && !coveredSet.has(String(l._id)));
     if (missingLeads.length === 0) return;
 
+    const userCompanyId = user?._id ? await getTenantCompanyId(user).catch(() => null) : null;
     await Promise.all(
       missingLeads.map((lead) =>
         FollowUp.create({
-          company: lead.tenantCompany || null,
+          company: lead.tenantCompany || userCompanyId || null,
           type: 'lead',
           relatedId: lead._id,
           title: `Follow-up: ${lead.name || 'Lead'}`,
@@ -238,7 +239,7 @@ const buildFollowUpQuery = async ({ status, type, search, bucket, assignedTo, re
     const rx = new RegExp(escapeRegex(String(search).trim()), 'i');
     const [leadSearchFilter, clientSearchFilter, dealSearchFilter] = await Promise.all([
       user ? applyTenantScope({ isDeleted: { $ne: true }, $or: [{ name: rx }, { phone: rx }, { email: rx }, { company: rx }] }, user, 'lead') : { isDeleted: { $ne: true }, $or: [{ name: rx }, { phone: rx }, { email: rx }, { company: rx }] },
-      user ? applyTenantScope({ $or: [{ name: rx }, { phone: rx }, { email: rx }, { company: rx }] }, user, 'default') : { $or: [{ name: rx }, { phone: rx }, { email: rx }, { company: rx }] },
+      user ? applyTenantScope({ $or: [{ name: rx }, { phone: rx }, { email: rx }, { company: rx }] }, user, 'client') : { $or: [{ name: rx }, { phone: rx }, { email: rx }, { company: rx }] },
       user ? applyTenantScope({ $or: [{ title: rx }, { name: rx }, { company: rx }] }, user, 'deal') : { $or: [{ title: rx }, { name: rx }, { company: rx }] },
     ]);
     const [matchedLeads, matchedClients, matchedDeals] = await Promise.all([
@@ -283,7 +284,7 @@ const buildFollowUpQuery = async ({ status, type, search, bucket, assignedTo, re
   }
 
   return user && typeof applyTenantScope === 'function'
-    ? applyTenantScope(query, user, 'default')
+    ? applyTenantScope(query, user, 'followup')
     : query;
 };
 
@@ -349,7 +350,7 @@ exports.getFollowUpsSummary = async (req, res) => {
     }
 
     if (req.user && typeof applyTenantScope === 'function') {
-      baseQuery = await applyTenantScope(baseQuery, req.user, 'default');
+      baseQuery = await applyTenantScope(baseQuery, req.user, 'followup');
     }
 
     const withBase = (extra) => (baseQuery.$and
@@ -469,7 +470,7 @@ exports.getFollowUp = async (req, res) => {
       return res.status(400).json({ success: false, message: 'Invalid follow-up id' });
     }
     const raw = await populateAssignee(
-      FollowUp.findOne(await applyTenantScope({ _id: req.params.id }, req.user, 'default'))
+      FollowUp.findOne(await applyTenantScope({ _id: req.params.id }, req.user, 'followup'))
     ).lean();
     if (!raw) return res.status(404).json({ success: false, message: 'Follow-up not found' });
     if (!canManageSalesTeam(req.user)) {
@@ -587,7 +588,7 @@ exports.updateFollowUp = async (req, res) => {
     if (!mongoose.isValidObjectId(req.params.id)) {
       return res.status(400).json({ success: false, message: 'Invalid follow-up id' });
     }
-    const followUp = await FollowUp.findOne(await applyTenantScope({ _id: req.params.id }, req.user, 'default'));
+    const followUp = await FollowUp.findOne(await applyTenantScope({ _id: req.params.id }, req.user, 'followup'));
     if (!followUp) return res.status(404).json({ success: false, message: 'Follow-up not found' });
 
     if (!canManageSalesTeam(req.user)) {
@@ -680,7 +681,7 @@ exports.deleteFollowUp = async (req, res) => {
     if (!mongoose.isValidObjectId(req.params.id)) {
       return res.status(400).json({ success: false, message: 'Invalid follow-up id' });
     }
-    const existing = await FollowUp.findOne(await applyTenantScope({ _id: req.params.id }, req.user, 'default'));
+    const existing = await FollowUp.findOne(await applyTenantScope({ _id: req.params.id }, req.user, 'followup'));
     if (!existing) return res.status(404).json({ success: false, message: 'Follow-up not found' });
 
     if (!canManageSalesTeam(req.user)) {

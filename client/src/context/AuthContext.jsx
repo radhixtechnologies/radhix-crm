@@ -189,9 +189,22 @@ export const AuthProvider = ({ children }) => {
         return [];
       }
 
-      const planModules = subscription.plan?.allowedModules;
-      if (!Array.isArray(planModules)) return [];
-      return modules.filter((module) => planModules.includes('all') || planModules.includes(module));
+      const fallbackModulesBySlug = {
+        starter: ['dashboard', 'employee', 'sales', 'hrm', 'finance'],
+        pro: ['dashboard', 'employee', 'sales', 'hrm', 'finance', 'operations', 'reports', 'marketing', 'inventory', 'support', 'reports_analytics'],
+        enterprise: ['dashboard', 'employee', 'sales', 'hrm', 'finance', 'operations', 'reports', 'marketing', 'inventory', 'support', 'reports_analytics', 'settings'],
+      };
+      const normalizedSlug = String(subscription?.planSlug || subscription?.plan?.slug || '').toLowerCase().trim();
+      const rawPlanModules = subscription.plan?.allowedModules;
+      const planModules = Array.isArray(rawPlanModules) && rawPlanModules.length > 0
+        ? rawPlanModules
+        : (fallbackModulesBySlug[normalizedSlug] || fallbackModulesBySlug.starter);
+      return modules.filter((module) =>
+        module === 'employee' ||
+        module === 'dashboard' ||
+        planModules.includes('all') ||
+        planModules.includes(module)
+      );
     };
 
     if (user.modulesAccess?.all === true) {

@@ -77,10 +77,10 @@ exports.getDashboardStats = async (req, res) => {
             quotationScope,
         ] = await Promise.all([
             applyTenantScope({ isDeleted: { $ne: true } }, req.user, 'lead'),
-            applyTenantScope({ isDeleted: { $ne: true } }, req.user, 'default'),
+            applyTenantScope({ isDeleted: { $ne: true } }, req.user, 'client'),
             applyTenantScope({ isDeleted: { $ne: true } }, req.user, 'deal'),
             applyTenantScope({ isDeleted: { $ne: true } }, req.user, 'default'),
-            applyTenantScope({}, req.user, 'default'),
+            applyTenantScope({}, req.user, 'followup'),
             applyTenantScope({ department: { $regex: /sales/i }, status: 'active', deletedAt: null }, req.user, 'employee'),
             applyTenantScope({ isDeleted: { $ne: true } }, req.user, 'proposal'),
             applyTenantScope({ isDeleted: { $ne: true } }, req.user, 'quotation'),

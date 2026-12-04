@@ -5,7 +5,11 @@ const express = require('express');
 const mongoose = require('mongoose');
 
 const { protect, checkModuleAccess, requireIndustrySuite } = require('../middlewares/auth');
-const { applyTenantScope, invalidateTenantCache } = require('../utils/tenantHelper');
+const { applyTenantScope, invalidateTenantCache, getTenantCompanyId, resolveCompanyPlan } = require('../utils/tenantHelper');
+const { recordLeadRemarkAndFollowUp } = require('../utils/followUpSync');
+const migrateTenantOwnershipBackfill = require('../utils/tenantBackfillMigration');
+const Company = require('../models/Company');
+const followupController = require('../controllers/sales/followupController');
 const { generatePayrollPDF } = require('../utils/pdfGenerator');
 
 const User = require('../models/User');
@@ -42,6 +46,10 @@ const Task = require('../models/Task');
 const LeaveBalance = require('../models/LeaveBalance');
 const Timesheet = require('../models/Timesheet');
 const Goal = require('../models/Goal');
+const Counter = require('../models/Counter');
+const DailyUpdate = require('../models/DailyUpdate');
+const SubscriptionPlan = require('../models/SubscriptionPlan');
+const Announcement = require('../models/Announcement');
 
 const dealController = require('../controllers/dealController');
 const pipelineStageController = require('../controllers/pipelineStageController');
@@ -66,6 +74,9 @@ const realEstateController = require('../controllers/realEstateController');
 const employeeDashboardController = require('../controllers/employeeDashboardController');
 const timesheetController = require('../controllers/timesheetController');
 const attendanceService = require('../services/attendanceService');
+const leadController = require('../controllers/sales/leadController');
+const dailyUpdateController = require('../controllers/dailyUpdateController');
+const taskController = require('../controllers/taskController');
 
 const createMockRes = () => ({
   statusCode: 200,
@@ -1249,6 +1260,437 @@ describe('CRM & All 11 Industry Suites Integrity Tests (Offline)', () => {
       assert.equal(tsRes.statusCode, 200);
       assert.ok(JSON.stringify(recordedTimesheetQuery).includes(String(empId)));
       assert.ok(JSON.stringify(recordedTimesheetQuery).includes(String(userId)));
+    } finally {
+      restore();
+    }
+  });
+
+  test('20. FollowUp sync, Client/Contact tenantCompany split, Employee.company fallback & tenant backfill preserve legacy & team data', async () => {
+    const repUserId = new mongoose.Types.ObjectId();
+    const repEmpId = new mongoose.Types.ObjectId();
+    const leadId = new mongoose.Types.ObjectId();
+    const fuId = new mongoose.Types.ObjectId();
+
+    const capturedFollowUps = [];
+    const capturedClients = [];
+    const capturedContacts = [];
+    let leadBulkOps = [];
+    let fuBulkOps = [];
+    let singleOrgLeadUpdateCalled = false;
+
+    const restore = stubMethods([
+      [Company, 'find', () => makeChain([{ _id: companyA, owner: adminUser._id }])],
+      [Company, 'findOne', () => makeChain(null)],
+      [Company, 'bulkWrite', async (ops) => ({ modifiedCount: ops.length })],
+      [SubscriptionPlan, 'find', () => makeChain([{ _id: new mongoose.Types.ObjectId(), slug: 'starter', allowedModules: ['dashboard', 'employee', 'sales', 'hrm', 'finance'] }])],
+      [Project, 'updateMany', async () => ({ modifiedCount: 0 })],
+      [Announcement, 'updateMany', async () => ({ modifiedCount: 0 })],
+      [Goal, 'updateMany', async () => ({ modifiedCount: 0 })],
+      [User, 'findByIdAndUpdate', async () => ({})],
+      [User, 'updateOne', async () => ({ modifiedCount: 0 })],
+      [User, 'bulkWrite', async () => ({ modifiedCount: 0 })],
+      [User, 'updateMany', async () => ({ modifiedCount: 0 })],
+      [User, 'find', () => makeChain([{ _id: adminUser._id, role: 'admin', company: companyA }, { _id: repUserId, role: 'sales_employee', company: null }])],
+      [Employee, 'findOne', () => makeChain({ _id: repEmpId, company: companyA, user: repUserId })],
+      [Employee, 'find', () => makeChain([{ _id: repEmpId, user: repUserId, company: companyA }])],
+      [Employee, 'bulkWrite', async () => ({ modifiedCount: 0 })],
+      [Employee, 'updateMany', async () => ({ modifiedCount: 0 })],
+      [FollowUp, 'create', async (doc) => {
+        capturedFollowUps.push(doc);
+        return { _id: fuId, ...doc };
+      }],
+      [FollowUp, 'find', () => makeChain([{ _id: fuId, type: 'lead', relatedId: leadId, company: null }])],
+      [FollowUp, 'bulkWrite', async (ops) => {
+        fuBulkOps = ops;
+        return { modifiedCount: ops.length };
+      }],
+      [FollowUp, 'updateMany', async () => ({ modifiedCount: 0 })],
+      [Client, 'create', async (doc) => {
+        capturedClients.push(doc);
+        return { _id: new mongoose.Types.ObjectId(), ...doc };
+      }],
+      [Client, 'find', () => makeChain([])],
+      [Client, 'bulkWrite', async () => ({ modifiedCount: 0 })],
+      [Client, 'updateMany', async () => ({ modifiedCount: 0 })],
+      [Contact, 'create', async (doc) => {
+        capturedContacts.push(doc);
+        return { _id: new mongoose.Types.ObjectId(), ...doc };
+      }],
+      [Contact, 'find', () => makeChain([])],
+      [Contact, 'bulkWrite', async () => ({ modifiedCount: 0 })],
+      [Contact, 'updateMany', async () => ({ modifiedCount: 0 })],
+      [Lead, 'find', () => makeChain([{ _id: leadId, tenantCompany: companyA, assignedTo: repEmpId, createdBy: repUserId }])],
+      [Lead, 'bulkWrite', async (ops) => {
+        leadBulkOps = ops;
+        return { modifiedCount: ops.length };
+      }],
+      [Lead, 'updateMany', async () => {
+        singleOrgLeadUpdateCalled = true;
+        return { modifiedCount: 1 };
+      }],
+      [Deal, 'find', () => makeChain([])],
+      [Deal, 'updateMany', async () => ({ modifiedCount: 0 })],
+      [Proposal, 'find', () => makeChain([])],
+      [Proposal, 'updateMany', async () => ({ modifiedCount: 0 })],
+      [Quotation, 'find', () => makeChain([])],
+      [Quotation, 'updateMany', async () => ({ modifiedCount: 0 })],
+      [Activity, 'find', () => makeChain([])],
+      [Activity, 'updateMany', async () => ({ modifiedCount: 0 })],
+    ]);
+
+    try {
+      invalidateTenantCache();
+
+      // 1. User missing User.company resolves company from Employee.company
+      const resolvedComp = await getTenantCompanyId({ _id: repUserId, role: 'sales_employee' });
+      assert.equal(resolvedComp, String(companyA));
+
+      // 2. Lead remark follow-up propagates lead.tenantCompany into FollowUp.company
+      const fakeLead = {
+        _id: leadId,
+        name: 'Prospect',
+        tenantCompany: companyA,
+        assignedTo: repEmpId,
+        status: 'new',
+        leadTemperature: 'warm',
+        notes: [],
+        save: async () => {},
+      };
+      await recordLeadRemarkAndFollowUp({
+        lead: fakeLead,
+        user: { _id: repUserId, name: 'Rep' },
+        content: 'Called prospect',
+        nextFollowUpDate: '2026-12-06',
+        createFollowUpTask: true,
+      });
+      assert.equal(String(capturedFollowUps[0]?.company), String(companyA));
+
+      // 3. Client & Contact store business name in company and org scope in tenantCompany
+      const clientRes = createMockRes();
+      await salesClientController.createClient({
+        user: adminUser,
+        body: { name: 'Asha', company: 'Acme Builders', email: 'asha@acme.test' },
+      }, clientRes);
+      assert.equal(clientRes.statusCode, 201);
+      assert.equal(capturedClients[0].company, 'Acme Builders');
+      assert.equal(String(capturedClients[0].tenantCompany), String(companyA));
+
+      const contactRes = createMockRes();
+      await contactController.createContact({
+        user: adminUser,
+        body: { firstName: 'Riya', lastName: 'Sen', email: 'riya@acme.test', company: 'Acme Builders' },
+      }, contactRes);
+      assert.equal(contactRes.statusCode, 201);
+      assert.equal(capturedContacts[0].company, 'Acme Builders');
+      assert.equal(String(capturedContacts[0].tenantCompany), String(companyA));
+
+      // 4. FollowUp tenant scope checks assignedTo alongside company/createdBy
+      const fuScope = await applyTenantScope({}, adminUser, 'followup');
+      assert.ok(fuScope.$or.some((cond) => Boolean(cond.assignedTo)));
+      assert.equal(typeof followupController.getFollowUps, 'function');
+
+      // 5. Startup backfill repairs missing FollowUp.company & single-org legacy docs safely
+      await migrateTenantOwnershipBackfill();
+      assert.equal(fuBulkOps.length, 1);
+      assert.equal(String(fuBulkOps[0].updateOne.update.$set.company), String(companyA));
+      assert.ok(Array.isArray(leadBulkOps));
+      assert.equal(singleOrgLeadUpdateCalled, true);
+
+      // Multi-company database must NOT merge unscoped docs across tenants
+      singleOrgLeadUpdateCalled = false;
+      Company.find = () => makeChain([{ _id: companyA, owner: adminUser._id }, { _id: companyB }]);
+      await migrateTenantOwnershipBackfill();
+      assert.equal(singleOrgLeadUpdateCalled, false);
+    } finally {
+      restore();
+    }
+  });
+
+  test('21. Lead createdBy visibility, auto Employee fallback, and DailyUpdate IST normalization work consistently', async () => {
+    const repUserId = new mongoose.Types.ObjectId();
+    const autoEmpId = new mongoose.Types.ObjectId();
+    const repUser = {
+      _id: repUserId,
+      name: 'KG',
+      email: 'kg@companyA.test',
+      role: 'sales_employee',
+      company: companyA,
+    };
+    const adminCompanyUser = {
+      _id: new mongoose.Types.ObjectId(),
+      name: 'Admin A',
+      role: 'admin',
+      company: companyA,
+    };
+
+    let capturedLeadQuery = null;
+    const capturedDailyQueries = [];
+    let empFindCount = 0;
+
+    const restore = stubMethods([
+      [Employee, 'findOne', () => {
+        empFindCount += 1;
+        // First 2 lookups return null so ensureEmployeeForUser exercises auto-creation,
+        // subsequent lookups return the newly provisioned Employee.
+        return makeChain(empFindCount <= 2 ? null : { _id: autoEmpId, user: repUserId, company: companyA, department: 'Sales' });
+      }],
+      [Counter, 'findByIdAndUpdate', async () => ({ seq: 99 })],
+      [Employee, 'create', async (doc) => ({ _id: autoEmpId, ...doc })],
+      [LeaveBalance, 'updateOne', async () => ({ acknowledged: true })],
+      [User, 'find', () => makeChain([{ _id: repUserId, company: companyA }, { _id: adminCompanyUser._id, company: companyA }])],
+      [Employee, 'find', () => makeChain([{ _id: autoEmpId, user: repUserId, company: companyA }])],
+      [Lead, 'find', (q) => {
+        capturedLeadQuery = q;
+        return makeChain([]);
+      }],
+      [Lead, 'countDocuments', async () => 0],
+      [Lead, 'aggregate', async () => []],
+      [DailyUpdate, 'find', (q) => {
+        capturedDailyQueries.push(q);
+        return makeChain([]);
+      }],
+      [DailyUpdate, 'countDocuments', async () => 0],
+    ]);
+
+    try {
+      invalidateTenantCache(companyA);
+
+      // 1. Sales rep without pre-existing Employee doc gets leads query with auto-provisioned ID & createdBy
+      const leadRes = createMockRes();
+      await leadController.getLeads({ user: repUser, query: { myLeads: 'true' } }, leadRes);
+      assert.equal(leadRes.statusCode, 200);
+      assert.equal(leadRes.body.success, true);
+      const serializedLeadQuery = JSON.stringify(capturedLeadQuery);
+      assert.ok(serializedLeadQuery.includes('"createdBy"'), 'getLeads must include createdBy fallback');
+      assert.ok(serializedLeadQuery.includes(String(autoEmpId)), 'getLeads must include auto-provisioned Employee ID');
+      assert.ok(serializedLeadQuery.includes(String(repUserId)), 'getLeads must include User ID');
+
+      // 2. Employee daily updates parse YYYY-MM-DD consistently without 403 even before Employee doc existed
+      const empDailyRes = createMockRes();
+      await dailyUpdateController.getDailyUpdates({
+        user: repUser,
+        query: { date: '2026-12-03' },
+      }, empDailyRes);
+      assert.equal(empDailyRes.statusCode, 200);
+      assert.equal(capturedDailyQueries[0].date.toISOString(), '2026-12-03T00:00:00.000Z');
+      const serializedEmpDailyQuery = JSON.stringify(capturedDailyQueries[0]);
+      assert.ok(serializedEmpDailyQuery.includes(String(autoEmpId)));
+      assert.ok(serializedEmpDailyQuery.includes(String(repUserId)));
+
+      // 3. IST crossover ISO timestamp normalizes to Dec 4 IST and scopes admin to company employees
+      const adminDailyRes = createMockRes();
+      await dailyUpdateController.getDailyUpdates({
+        user: adminCompanyUser,
+        query: { date: '2026-12-03T18:30:00.000Z' },
+      }, adminDailyRes);
+      assert.equal(adminDailyRes.statusCode, 200);
+      assert.equal(capturedDailyQueries[1].date.toISOString(), '2026-12-04T00:00:00.000Z');
+      assert.ok(JSON.stringify(capturedDailyQueries[1]).includes(String(autoEmpId)));
+    } finally {
+      restore();
+    }
+  });
+
+  test('22. Active workspace allows employee portal with missing/empty DB plan and Task/Goal/Announcement scopes use valid fields', async (t) => {
+    const app = express();
+    let activeUser = null;
+    app.use((req, _res, next) => {
+      req.user = activeUser;
+      next();
+    });
+    app.get('/employee-portal', checkModuleAccess('employee'), (_req, res) => res.json({ success: true }));
+
+    const server = await new Promise((resolve) => {
+      const s = app.listen(0, '127.0.0.1', () => resolve(s));
+    });
+    t.after(() => server.close());
+    const url = `http://127.0.0.1:${server.address().port}/employee-portal`;
+
+    const empUserId = new mongoose.Types.ObjectId();
+    const empId = new mongoose.Types.ObjectId();
+    const futureDate = new Date(Date.now() + 86400000);
+    const pastDate = new Date(Date.now() - 86400000);
+
+    // 1. Persisted company with missing/empty DB plan resolves starter modules and unlocks employee module
+    const restorePlanStubs = stubMethods([
+      [SubscriptionPlan, 'findOne', () => makeChain(null)],
+      [SubscriptionPlan, 'findById', () => makeChain(null)],
+    ]);
+
+    try {
+      const resolvedEmptyPlan = await resolveCompanyPlan({
+        _id: companyA,
+        subscription: { planSlug: 'legacy_custom', plan: { _id: new mongoose.Types.ObjectId(), allowedModules: [] } },
+      });
+      assert.ok(resolvedEmptyPlan.allowedModules.includes('employee'));
+
+      // Explicit non-empty plan restriction stays untouched
+      const explicitFinancePlan = await resolveCompanyPlan({
+        _id: companyA,
+        subscription: { plan: { allowedModules: ['finance'] } },
+      });
+      assert.deepEqual(explicitFinancePlan.allowedModules, ['finance']);
+
+      // Employee with valid active/trial company & empty/null plan accesses employee portal
+      activeUser = {
+        _id: empUserId,
+        role: 'sales_employee',
+        company: {
+          _id: companyA,
+          subscription: { status: 'trial', trialEndsAt: futureDate, plan: null, planSlug: '' },
+        },
+      };
+      assert.equal((await fetch(url)).status, 200);
+
+      // Expired subscription still returns 403
+      activeUser.company.subscription.trialEndsAt = pastDate;
+      assert.equal((await fetch(url)).status, 403);
+    } finally {
+      restorePlanStubs();
+    }
+
+    // 2. taskController.getTasks + goal + announcement scope against their true fields (not bogus employee field on Task)
+    let capturedTaskQuery = null;
+    const restoreScopeStubs = stubMethods([
+      [User, 'find', () => makeChain([{ _id: empUserId, company: companyA }])],
+      [Employee, 'find', () => makeChain([{ _id: empId, user: empUserId, company: companyA }])],
+      [Employee, 'findOne', () => makeChain({ _id: empId, user: empUserId, company: companyA, department: 'Sales' })],
+      [Task, 'find', (q) => {
+        capturedTaskQuery = q;
+        return makeChain([]);
+      }],
+      [Task, 'countDocuments', async () => 0],
+    ]);
+
+    try {
+      invalidateTenantCache(companyA);
+      const taskRes = createMockRes();
+      await taskController.getTasks({
+        user: { _id: empUserId, role: 'employee', company: companyA },
+        query: {},
+      }, taskRes, (e) => { if (e) throw e; });
+
+      assert.equal(taskRes.statusCode, 200);
+      const taskQueryStr = JSON.stringify(capturedTaskQuery);
+      assert.ok(taskQueryStr.includes('"assignedTo"'), 'Task query must scope assignedTo');
+      assert.ok(!taskQueryStr.includes('"employee"'), 'Task query must NEVER add nonexistent employee field');
+
+      const goalScope = await applyTenantScope({}, { _id: empUserId, role: 'employee', company: companyA }, 'goal');
+      assert.ok(JSON.stringify(goalScope).includes('"assignedBy"'));
+
+      const annScope = await applyTenantScope({}, { _id: empUserId, role: 'employee', company: companyA }, 'announcement');
+      assert.ok(JSON.stringify(annScope).includes('"author"'));
+    } finally {
+      restoreScopeStubs();
+    }
+  });
+
+  test('23. Quick Paste / Notes lead parser, previewTextLeads & importTextLeads handle Notepad, WhatsApp blocks, and Excel copy-paste cleanly', async () => {
+    const repUserId = new mongoose.Types.ObjectId();
+    const repEmpId = new mongoose.Types.ObjectId();
+
+    // 1. Parser test across Notepad lines, date immunity, WhatsApp KV blocks & TSV spreadsheet paste
+    const notepadParsed = leadImportController.parseLeadNotesText([
+      '1. Rahul Sharma - 9876543210 - rahul@acmetech.in - Interested in ERP demo',
+      'Priya Verma | +91 91234 56789 | Apex Traders | Budget ₹45000 | 2026-12-04',
+      '9113681271',
+      'Invalid line without contact info',
+    ].join('\n'), { defaultSource: 'justdial', defaultStatus: 'contacted' });
+
+    assert.equal(notepadParsed.length, 4);
+    assert.equal(notepadParsed[0].data.name, 'Rahul Sharma');
+    assert.equal(notepadParsed[0].data.phone, '9876543210');
+    assert.equal(notepadParsed[0].data.email, 'rahul@acmetech.in');
+    assert.equal(notepadParsed[0].data.source, 'justdial');
+    assert.equal(notepadParsed[0].data.status, 'contacted');
+    assert.ok(notepadParsed[0].data.notes.includes('Interested in ERP demo'));
+    assert.equal(notepadParsed[1].data.phone, '+91 91234 56789');
+    assert.equal(notepadParsed[1].data.company, 'Apex Traders');
+    assert.equal(notepadParsed[1].data.value, 45000);
+    assert.equal(notepadParsed[2].data.name, 'Lead (9113681271)');
+    assert.equal(notepadParsed[2].data.phone, '9113681271');
+
+    const kvParsed = leadImportController.parseLeadNotesText([
+      'Name: Amit Kumar',
+      'Phone: +91 99887 76655',
+      'Company: Kumar Solutions',
+      'Note: Call tomorrow at 4 PM',
+      '',
+      'Name: Neha Gupta',
+      'Mobile: 9811122334',
+      'Email: neha@test.in',
+    ].join('\n'));
+    assert.equal(kvParsed.length, 2);
+    assert.equal(kvParsed[0].data.name, 'Amit Kumar');
+    assert.equal(kvParsed[0].data.phone, '+91 99887 76655');
+    assert.equal(kvParsed[0].data.company, 'Kumar Solutions');
+    assert.equal(kvParsed[1].data.email, 'neha@test.in');
+
+    const tsvParsed = leadImportController.parseLeadNotesText(
+      'Full Name\tPhone\tEmail\nSuresh Rao\t9822011223\tsuresh@rao.co'
+    );
+    assert.equal(tsvParsed.length, 1);
+    assert.equal(tsvParsed[0].data.name, 'Suresh Rao');
+    assert.equal(tsvParsed[0].data.phone, '9822011223');
+
+    // 2. previewTextLeads validates rows without DB writes
+    const previewRes = createMockRes();
+    await leadImportController.previewTextLeads({
+      user: { _id: repUserId, role: 'sales_employee', company: companyA },
+      body: {
+        text: 'Rahul - 9876543210\nBad Line Only Name',
+        source: 'referral',
+      },
+    }, previewRes, (e) => { if (e) throw e; });
+    assert.equal(previewRes.statusCode, 200);
+    assert.equal(previewRes.body.data.totalRows, 2);
+    assert.equal(previewRes.body.data.validRows, 1);
+    assert.equal(previewRes.body.data.invalidRows, 1);
+
+    // 3. importTextLeads deduplicates in-batch, sets createdBy/assignedTo/tenantCompany & optional FollowUp
+    const createdLeads = [];
+    const createdFollowUps = [];
+    const restore = stubMethods([
+      [Company, 'findById', () => makeChain({ _id: companyA, subscription: { plan: { name: 'Pro', limits: { maxLeads: 10000 } } } })],
+      [Lead, 'countDocuments', async () => 5],
+      [Employee, 'findOne', () => makeChain({ _id: repEmpId, user: repUserId, company: companyA })],
+      [Lead, 'exists', async () => false],
+      [Lead, 'create', async (doc) => {
+        const rec = { _id: new mongoose.Types.ObjectId(), ...doc };
+        createdLeads.push(rec);
+        return rec;
+      }],
+      [FollowUp, 'create', async (doc) => {
+        createdFollowUps.push(doc);
+        return { _id: new mongoose.Types.ObjectId(), ...doc };
+      }],
+    ]);
+
+    try {
+      const importRes = createMockRes();
+      await leadImportController.importTextLeads({
+        user: { _id: repUserId, name: 'KG', role: 'sales_employee', company: companyA },
+        body: {
+          text: [
+            'Rahul Sharma - 9876543210 - Interested in CRM',
+            'Rahul Sharma Duplicate - 9876543210',
+            'Invalid text with no number',
+          ].join('\n'),
+          source: 'website',
+          status: 'new',
+          followUpDate: '2026-12-06',
+        },
+      }, importRes, (e) => { if (e) throw e; });
+
+      assert.equal(importRes.statusCode, 200);
+      assert.equal(importRes.body.data.success.length, 1);
+      assert.equal(importRes.body.data.failed.length, 2);
+      assert.equal(createdLeads.length, 1);
+      assert.equal(String(createdLeads[0].createdBy), String(repUserId));
+      assert.equal(String(createdLeads[0].assignedTo), String(repEmpId));
+      assert.equal(String(createdLeads[0].tenantCompany), String(companyA));
+      assert.equal(createdFollowUps.length, 1);
+      assert.equal(String(createdFollowUps[0].company), String(companyA));
     } finally {
       restore();
     }

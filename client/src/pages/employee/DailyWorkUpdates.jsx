@@ -24,6 +24,12 @@ import './DailyWorkUpdates.css';
 
 const departmentList = ['All', 'IT', 'HR', 'Finance', 'Sales', 'Management', 'Operations'];
 
+const getLocalDateStr = (offsetDays = 0) => {
+  const d = new Date();
+  d.setDate(d.getDate() + offsetDays);
+  return new Intl.DateTimeFormat('en-CA').format(d);
+};
+
 const DailyWorkUpdates = () => {
   const { user, isAdmin, isSuperAdmin } = useAuth();
   const isManagerOrAdmin = isAdmin || isSuperAdmin || user?.role?.slug === 'manager' || /_manager$/.test(user?.role?.slug || user?.role || '');
@@ -46,7 +52,7 @@ const DailyWorkUpdates = () => {
   const [mySearch, setMySearch] = useState('');
 
   // Team feed & tracker state
-  const [selectedDate, setSelectedDate] = useState(new Date().toISOString().slice(0, 10));
+  const [selectedDate, setSelectedDate] = useState('');
   const [selectedDept, setSelectedDept] = useState('All');
   const [blockersOnly, setBlockersOnly] = useState(false);
   const [teamUpdates, setTeamUpdates] = useState([]);
@@ -69,7 +75,7 @@ const DailyWorkUpdates = () => {
   const [editingUpdate, setEditingUpdate] = useState(null);
   const [savingUpdate, setSavingUpdate] = useState(false);
   const [formData, setFormData] = useState({
-    date: new Date().toISOString().slice(0, 10),
+    date: getLocalDateStr(0),
     tasksDone: '',
     planForTomorrow: '',
     blockers: '',
@@ -131,15 +137,16 @@ const DailyWorkUpdates = () => {
     setLoading(true);
     setError('');
     try {
+      const trackerDate = selectedDate || getLocalDateStr(0);
       const [feedRes, trackerRes] = await Promise.all([
         dailyUpdateService.getDailyUpdates({
-          date: selectedDate,
+          date: selectedDate || undefined,
           department: selectedDept === 'All' ? undefined : selectedDept,
           hasBlockers: blockersOnly ? 'true' : undefined,
           limit: 100,
         }),
         dailyUpdateService.getSubmissionTracker({
-          date: selectedDate,
+          date: trackerDate,
           department: selectedDept === 'All' ? undefined : selectedDept,
         }),
       ]);
@@ -170,7 +177,7 @@ const DailyWorkUpdates = () => {
     setEditingUpdate(updateToEdit);
     if (updateToEdit) {
       setFormData({
-        date: updateToEdit.date ? new Date(updateToEdit.date).toISOString().slice(0, 10) : new Date().toISOString().slice(0, 10),
+        date: updateToEdit.date ? new Date(updateToEdit.date).toISOString().slice(0, 10) : getLocalDateStr(0),
         tasksDone: updateToEdit.tasksDone || '',
         planForTomorrow: updateToEdit.planForTomorrow || '',
         blockers: updateToEdit.blockers || '',
@@ -179,7 +186,7 @@ const DailyWorkUpdates = () => {
       });
     } else {
       setFormData({
-        date: new Date().toISOString().slice(0, 10),
+        date: getLocalDateStr(0),
         tasksDone: '',
         planForTomorrow: '',
         blockers: '',
@@ -563,7 +570,7 @@ const DailyWorkUpdates = () => {
             <div className="daily-pending-box">
               <div className="daily-pending-header">
                 <h4>
-                  <FiAlertCircle /> Pending Updates for {new Date(selectedDate).toLocaleDateString()} ({trackerData.pendingCount})
+                  <FiAlertCircle /> Pending Updates for {selectedDate ? new Date(`${selectedDate}T00:00:00`).toLocaleDateString() : 'Today'} ({trackerData.pendingCount})
                 </h4>
                 <button
                   type="button"
@@ -601,9 +608,28 @@ const DailyWorkUpdates = () => {
               <button
                 type="button"
                 className="daily-btn-secondary daily-btn-sm"
-                onClick={() => setSelectedDate(new Date().toISOString().slice(0, 10))}
+                style={selectedDate === '' ? { background: '#eef2ff', color: '#4338ca', borderColor: '#6366f1' } : undefined}
+                onClick={() => setSelectedDate('')}
+              >
+                All Dates
+              </button>
+
+              <button
+                type="button"
+                className="daily-btn-secondary daily-btn-sm"
+                style={selectedDate === getLocalDateStr(0) ? { background: '#eef2ff', color: '#4338ca', borderColor: '#6366f1' } : undefined}
+                onClick={() => setSelectedDate(getLocalDateStr(0))}
               >
                 Today
+              </button>
+
+              <button
+                type="button"
+                className="daily-btn-secondary daily-btn-sm"
+                style={selectedDate === getLocalDateStr(-1) ? { background: '#eef2ff', color: '#4338ca', borderColor: '#6366f1' } : undefined}
+                onClick={() => setSelectedDate(getLocalDateStr(-1))}
+              >
+                Yesterday
               </button>
 
               <select
@@ -635,8 +661,8 @@ const DailyWorkUpdates = () => {
           ) : teamUpdates.length === 0 ? (
             <div className="daily-empty-state">
               <FiActivity />
-              <h3>No updates found for this date</h3>
-              <p>No team members have submitted work updates matching the selected date and filters.</p>
+              <h3>{selectedDate ? 'No updates found for this date' : 'No work updates found'}</h3>
+              <p>{selectedDate ? 'No team members have submitted work updates matching the selected date and filters.' : 'No team members have submitted work updates matching the selected filters yet.'}</p>
             </div>
           ) : (
             <div className="daily-feed-list">
@@ -653,6 +679,9 @@ const DailyWorkUpdates = () => {
                           <span>{item.employee?.designation || 'Staff'}</span>
                           <span className="daily-feed-badge daily-feed-badge--dept">
                             {item.employee?.department || 'General'}
+                          </span>
+                          <span>
+                            <FiCalendar /> {item.date ? new Date(item.date).toLocaleDateString('en-IN', { timeZone: 'UTC', day: '2-digit', month: 'short', year: 'numeric' }) : '-'}
                           </span>
                           <span><FiClock /> {item.hoursWorked} hrs</span>
                           {item.project && (

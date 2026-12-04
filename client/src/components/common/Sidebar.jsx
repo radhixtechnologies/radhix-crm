@@ -151,41 +151,54 @@ const Sidebar = () => {
     const isSameModule = activeModule === moduleKey;
 
     if (hasSubItems) {
+      const defaultModulePath = {
+        sales: '/sales',
+        subscription: '/subscription',
+        industry_hub: '/industry-hub',
+        institute: '/institute/admissions',
+        'real-estate': '/real-estate',
+        construction: '/construction',
+        healthcare: '/healthcare',
+        automotive: '/automotive',
+        travel: '/travel',
+        manufacturing: '/manufacturing',
+        restaurant: '/restaurant',
+        salon: '/salon',
+        retail: '/retail',
+        gym: '/gym',
+        hrm: '/hrm',
+        finance: '/finance',
+        marketing: '/marketing',
+        operations: '/support',
+        reports_analytics: '/reports',
+        'my-workspace': '/employees/me',
+        dashboard: '/dashboard',
+        branding: '/settings/branding',
+        automation: '/automation/workflows',
+        settings: '/settings',
+        branches: '/branches',
+      }[moduleKey] || path;
+
       if (isSameModule) {
-        // Clicking the currently active module toggles the secondary drawer
-        toggleSidebar();
+        if (
+          moduleKey === 'my-workspace' &&
+          !location.pathname.startsWith('/employees') &&
+          !location.pathname.startsWith('/projects') &&
+          !location.pathname.startsWith('/approvals') &&
+          !location.pathname.startsWith('/company')
+        ) {
+          openSidebar();
+          if (defaultModulePath && location.pathname !== defaultModulePath) {
+            navigate(defaultModulePath);
+          }
+        } else {
+          // Clicking the currently active module toggles the secondary drawer
+          toggleSidebar();
+        }
       } else {
         // Clicking a different module selects it and opens the drawer
         setActiveModule(moduleKey);
         openSidebar();
-
-        const defaultModulePath = {
-          sales: '/sales',
-          subscription: '/subscription',
-          industry_hub: '/industry-hub',
-          institute: '/institute/admissions',
-          'real-estate': '/real-estate',
-          construction: '/construction',
-          healthcare: '/healthcare',
-          automotive: '/automotive',
-          travel: '/travel',
-          manufacturing: '/manufacturing',
-          restaurant: '/restaurant',
-          salon: '/salon',
-          retail: '/retail',
-          gym: '/gym',
-          hrm: '/hrm',
-          finance: '/finance',
-          marketing: '/marketing',
-          operations: '/support',
-          reports_analytics: '/reports',
-          'my-workspace': '/employees/me',
-          dashboard: '/dashboard',
-          branding: '/settings/branding',
-          automation: '/automation/workflows',
-          settings: '/settings',
-          branches: '/branches',
-        }[moduleKey] || path;
 
         if (defaultModulePath && location.pathname !== defaultModulePath) {
           navigate(defaultModulePath);
@@ -270,6 +283,7 @@ const Sidebar = () => {
         key: 'my-workspace',
         label: 'My Workspace',
         icon: FiUser,
+        path: '/employees/me',
         access: true,
         subItems: [
           { path: '/employees/me', label: 'My Profile', icon: FiUser },

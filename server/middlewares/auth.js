@@ -8,6 +8,7 @@ const {
   isPlanModuleAllowed,
   isPlanSuiteAllowed,
 } = require('../utils/subscriptionEntitlements');
+const { hydrateUserCompanyPlan, resolveCompanyPlan } = require('../utils/tenantHelper');
 
 const getRole = (user) => typeof user?.role === 'object' ? user.role.slug : user?.role;
 const isEmployeeRole = (role) => role === 'employee' || /_employee$/.test(role || '');
@@ -25,13 +26,7 @@ exports.protect = async (req, res, next) => {
       populate: { path: 'subscription.plan' },
     });
     if (!user || !user.isActive) return res.status(401).json({ success: false, message: 'Not authorized' });
-    if (!user.company) {
-      const owned = await Company.findOne({ owner: user._id });
-      if (owned) {
-        user.company = owned;
-        await User.findByIdAndUpdate(user._id, { company: owned._id });
-      }
-    }
+    await hydrateUserCompanyPlan(user);
     req.user = user;
     next();
   } catch (error) {
@@ -49,13 +44,7 @@ exports.optionalAuth = async (req, res, next) => {
         populate: { path: 'subscription.plan' },
       });
       if (user && user.isActive) {
-        if (!user.company) {
-          const owned = await Company.findOne({ owner: user._id });
-          if (owned) {
-            user.company = owned;
-            await User.findByIdAndUpdate(user._id, { company: owned._id });
-          }
-        }
+        await hydrateUserCompanyPlan(user);
         req.user = user;
       }
     }
@@ -107,7 +96,8 @@ exports.checkModuleAccess = (moduleName) => async (req, res, next) => {
       return res.status(403).json({ success: false, message: 'Your workspace subscription is inactive or expired' });
     }
 
-    if (!isPlanModuleAllowed(company.subscription?.plan, moduleName)) {
+    const plan = await resolveCompanyPlan(company);
+    if (moduleName !== 'employee' && !isPlanModuleAllowed(plan, moduleName)) {
       return res.status(403).json({ success: false, message: `Your workspace plan does not include the ${moduleName} module` });
     }
 
@@ -131,9 +121,10 @@ exports.checkAnyModuleAccess = (...moduleNames) => async (req, res, next) => {
       return res.status(403).json({ success: false, message: 'Your workspace subscription is inactive or expired' });
     }
 
+    const plan = await resolveCompanyPlan(company);
     const allowedModules = moduleNames.flat();
     for (const moduleName of allowedModules) {
-      if (isPlanModuleAllowed(company.subscription?.plan, moduleName) && await hasModulePermission(req.user, moduleName)) {
+      if ((moduleName === 'employee' || isPlanModuleAllowed(plan, moduleName)) && await hasModulePermission(req.user, moduleName)) {
         return next();
       }
     }

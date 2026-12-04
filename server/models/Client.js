@@ -15,7 +15,7 @@ const clientSchema = new mongoose.Schema({
   },
   company: {
     type: String,
-    required: true,
+    default: '',
   },
   gstin: {
     type: String,
@@ -52,9 +52,10 @@ const clientSchema = new mongoose.Schema({
     type: Number,
     default: 0,
   },
-  company: {
+  tenantCompany: {
     type: mongoose.Schema.Types.ObjectId,
     ref: 'Company',
+    default: null,
     index: true,
   },
   assignedTo: {

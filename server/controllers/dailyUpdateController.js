@@ -3,6 +3,9 @@ const DailyUpdate = require('../models/DailyUpdate');
 const Employee = require('../models/Employee');
 const Project = require('../models/Project');
 const ProjectTask = require('../models/ProjectTask');
+const { getIstDayRange, parseFollowUpDate } = require('../utils/followUpSync');
+const { ensureEmployeeForUser } = require('../utils/employeeHelper');
+const { applyTenantScope, getTenantCompanyId } = require('../utils/tenantHelper');
 
 const roleSlug = (user) => typeof user?.role === 'object' ? user.role?.slug : user?.role;
 const isAdmin = (user) => {
@@ -17,13 +20,34 @@ const sendError = (res, error) => res.status(error.statusCode || 500).json({
 const fail = (message, statusCode = 400) => Object.assign(new Error(message), { statusCode });
 
 const normalizeDate = (dateStr) => {
-  const d = dateStr ? new Date(dateStr) : new Date();
-  if (isNaN(d.getTime())) return null;
-  return new Date(Date.UTC(d.getFullYear(), d.getMonth(), d.getDate(), 0, 0, 0, 0));
+  if (!dateStr) return getIstDayRange().start;
+  const raw = typeof dateStr === 'string' ? dateStr.trim() : '';
+  if (/^\d{4}-\d{2}-\d{2}$/.test(raw)) {
+    try {
+      return parseFollowUpDate(raw);
+    } catch {
+      return null;
+    }
+  }
+  const d = dateStr instanceof Date ? dateStr : new Date(dateStr);
+  if (Number.isNaN(d.getTime())) return null;
+  return getIstDayRange(d).start;
 };
 
-const getEmployeeForUser = async (userId) => {
-  return Employee.findOne({ user: userId, deletedAt: null }).select('_id user department designation employeeId');
+const escapeRegex = (val) => String(val || '').replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
+const addAndCondition = (query, condition) => {
+  query.$and = [...(query.$and || []), condition];
+};
+
+const getEmployeeForUser = async (userOrId) => {
+  const userId = userOrId?._id || userOrId;
+  if (!userId) return null;
+  let emp = await Employee.findOne({ user: userId, deletedAt: null }).select('_id user department designation employeeId company');
+  if (!emp && userOrId && typeof userOrId === 'object' && userOrId._id) {
+    emp = await ensureEmployeeForUser(userOrId).catch(() => null);
+  }
+  return emp;
 };
 
 // GET /api/daily-updates
@@ -61,15 +85,21 @@ exports.getDailyUpdates = async (req, res) => {
 
     // Role-based visibility
     const isUserAdmin = isAdmin(req.user);
-    const currentEmployee = await getEmployeeForUser(req.user._id);
+    const currentEmployee = await getEmployeeForUser(req.user);
+    const companyId = await getTenantCompanyId(req.user);
 
     if (!isUserAdmin) {
-      // Normal employees only see their own updates by default unless querying specific team
-      if (!currentEmployee) {
-        return res.status(403).json({ success: false, message: 'Employee profile required' });
+      // Normal employees only see their own updates
+      if (currentEmployee) {
+        addAndCondition(query, {
+          $or: [
+            { employee: currentEmployee._id },
+            { user: req.user._id },
+          ],
+        });
+      } else {
+        query.user = req.user._id;
       }
-      // If employee explicitly queries, force their own employee ID
-      query.employee = currentEmployee._id;
     } else if (employeeId) {
       query.employee = employeeId;
     }
@@ -78,27 +108,36 @@ exports.getDailyUpdates = async (req, res) => {
       query.hasBlockers = true;
     }
 
-    // Filter by department if requested (requires employee lookup)
-    if (department && isUserAdmin) {
-      const deptEmployees = await Employee.find({ department, deletedAt: null }).select('_id');
-      const deptEmpIds = deptEmployees.map((e) => e._id);
+    // Tenant + department filtering for managers/admins
+    if (isUserAdmin && (department || companyId)) {
+      let empFilter = { deletedAt: null };
+      if (department) {
+        empFilter.department = department;
+      }
+      if (companyId) {
+        empFilter = await applyTenantScope(empFilter, req.user, 'employee');
+      }
+      const allowedEmployees = await Employee.find(empFilter).select('_id').lean();
+      const allowedEmpIds = allowedEmployees.map((e) => e._id);
       if (query.employee) {
-        if (!deptEmpIds.some((id) => String(id) === String(query.employee))) {
+        if (!allowedEmpIds.some((id) => String(id) === String(query.employee))) {
           return res.json({ success: true, data: [], total: 0, page: 1, pages: 0 });
         }
       } else {
-        query.employee = { $in: deptEmpIds };
+        query.employee = { $in: allowedEmpIds };
       }
     }
 
     // Text search
     if (search && search.trim()) {
-      const regex = new RegExp(search.trim(), 'i');
-      query.$or = [
-        { tasksDone: regex },
-        { planForTomorrow: regex },
-        { blockers: regex },
-      ];
+      const regex = new RegExp(escapeRegex(search.trim()), 'i');
+      addAndCondition(query, {
+        $or: [
+          { tasksDone: regex },
+          { planForTomorrow: regex },
+          { blockers: regex },
+        ],
+      });
     }
 
     const currentPage = Math.max(1, Number(page));
@@ -139,18 +178,26 @@ exports.getSubmissionTracker = async (req, res) => {
     const { date, department } = req.query;
     const targetDate = normalizeDate(date) || normalizeDate();
 
-    // 1. Get all active employees
-    const empQuery = { status: 'active', deletedAt: null };
+    // 1. Get all active employees (tenant-scoped when user belongs to a company)
+    const companyId = await getTenantCompanyId(req.user);
+    let empQuery = { status: 'active', deletedAt: null };
     if (department) {
       empQuery.department = department;
+    }
+    if (companyId) {
+      empQuery = await applyTenantScope(empQuery, req.user, 'employee');
     }
     const allActiveEmployees = await Employee.find(empQuery)
       .populate('user', 'name email avatar')
       .select('employeeId department designation user')
       .lean();
 
-    // 2. Get updates submitted for this target date
-    const submittedUpdates = await DailyUpdate.find({ date: targetDate })
+    // 2. Get updates submitted for this target date (scoped to the company's employees)
+    const empIds = allActiveEmployees.map((e) => e._id);
+    const updateQuery = companyId
+      ? { date: targetDate, employee: { $in: empIds } }
+      : { date: targetDate };
+    const submittedUpdates = await DailyUpdate.find(updateQuery)
       .populate({
         path: 'employee',
         select: 'employeeId department designation user',
@@ -202,7 +249,7 @@ exports.getSubmissionTracker = async (req, res) => {
 // GET /api/daily-updates/today - Get current employee's update for today
 exports.getTodayUpdate = async (req, res) => {
   try {
-    const employee = await getEmployeeForUser(req.user._id);
+    const employee = await getEmployeeForUser(req.user);
     if (!employee) {
       return res.json({ success: true, data: null, hasSubmitted: false });
     }
@@ -227,7 +274,7 @@ exports.getTodayUpdate = async (req, res) => {
 // POST /api/daily-updates - Create or update daily work update
 exports.saveDailyUpdate = async (req, res) => {
   try {
-    const employee = await getEmployeeForUser(req.user._id);
+    const employee = await getEmployeeForUser(req.user);
     if (!employee && !isAdmin(req.user)) {
       throw fail('Employee profile required to submit daily work update', 400);
     }
@@ -330,7 +377,7 @@ exports.getDailyUpdate = async (req, res) => {
     // Permission check
     const isUserAdmin = isAdmin(req.user);
     if (!isUserAdmin) {
-      const employee = await getEmployeeForUser(req.user._id);
+      const employee = await getEmployeeForUser(req.user);
       if (!employee || String(update.employee?._id || update.employee) !== String(employee._id)) {
         throw fail('Access denied to this update', 403);
       }
@@ -393,7 +440,7 @@ exports.deleteDailyUpdate = async (req, res) => {
 
     const isUserAdmin = isAdmin(req.user);
     if (!isUserAdmin) {
-      const employee = await getEmployeeForUser(req.user._id);
+      const employee = await getEmployeeForUser(req.user);
       if (!employee || String(update.employee) !== String(employee._id)) {
         throw fail('Only an admin or the owner can delete this update', 403);
       }

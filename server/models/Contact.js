@@ -69,7 +69,13 @@ const contactSchema = new mongoose.Schema({
         default: 'lead',
     },
 
-    // Assignment
+    // Tenant Workspace & Assignment
+    tenantCompany: {
+        type: mongoose.Schema.Types.ObjectId,
+        ref: 'Company',
+        default: null,
+        index: true,
+    },
     assignedTo: {
         type: mongoose.Schema.Types.ObjectId,
         ref: 'Employee',

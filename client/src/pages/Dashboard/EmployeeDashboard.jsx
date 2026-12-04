@@ -1,9 +1,10 @@
 import { useState, useEffect } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useLocation, useNavigate } from 'react-router-dom';
 import { employeeService } from '../../services/employeeService';
 import { useQuickActions } from '../../context/QuickActionsContext';
 import { useAuth } from '../../context/AuthContext';
 import {
+  FiAlertCircle,
   FiClock,
   FiCalendar,
   FiCheckCircle,
@@ -32,24 +33,36 @@ import '../../styles/infinity-edition.css';
 
 const EmployeeDashboard = () => {
   const navigate = useNavigate();
+  const location = useLocation();
   const {  hasModuleAccess } = useAuth();
   const { isOpen: quickActionsOpen, toggleQuickActions, closeQuickActions } = useQuickActions();
   const [loading, setLoading] = useState(true);
   const [employeeData, setEmployeeData] = useState(null);
+  const [dashboardError, setDashboardError] = useState(() => location.state?.accessError || '');
   const [activeTab, setActiveTab] = useState('summary');
   const [attendanceBusy, setAttendanceBusy] = useState(false);
+
+  useEffect(() => {
+    if (location.state?.accessError) {
+      setDashboardError(location.state.accessError);
+    }
+  }, [location.state]);
 
   useEffect(() => {
     fetchEmployeeDashboard();
   }, []);
 
-  const fetchEmployeeDashboard = async () => {
+  const fetchEmployeeDashboard = async ({ clearNotice = false } = {}) => {
     try {
       setLoading(true);
       const response = await employeeService.getEmployeeDashboard();
       if (response.data?.success) {
+        if (clearNotice) {
+          setDashboardError('');
+        }
         setEmployeeData(response.data.data);
       } else {
+        setDashboardError(response.data?.message || 'Unable to load dashboard metrics.');
         setEmployeeData({
           employeeId: null,
           attendance: null,
@@ -63,6 +76,10 @@ const EmployeeDashboard = () => {
       }
     } catch (error) {
       console.error('Error fetching employee dashboard:', error);
+      const errMsg =
+        error.response?.data?.message ||
+        (error.code === 'ERR_NETWORK' ? 'Cannot connect to backend API server. Please ensure the server is running.' : 'Unable to load dashboard metrics.');
+      setDashboardError(errMsg);
       setEmployeeData({
         employeeId: null,
         attendance: null,
@@ -150,10 +167,42 @@ const EmployeeDashboard = () => {
               </button>
             ) : null}
             <button className="btn-outline-sm" onClick={() => navigate('/employees/my-attendance')}><FiClock /> My Attendance</button>
-            <button className="btn-outline-sm" onClick={fetchEmployeeDashboard}><FiActivity /> Sync Data</button>
+            <button className="btn-outline-sm" onClick={() => fetchEmployeeDashboard({ clearNotice: true })}><FiActivity /> Sync Data</button>
             <button className="btn-primary-sm" onClick={toggleQuickActions}><FiZap /> Quick Actions</button>
           </div>
         </header>
+
+        {dashboardError && (
+          <div
+            style={{
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              gap: '12px',
+              margin: '0 0 16px',
+              padding: '12px 16px',
+              borderRadius: '10px',
+              background: '#fef3c7',
+              border: '1px solid #fcd34d',
+              color: '#92400e',
+              fontSize: '13px',
+              fontWeight: 500,
+            }}
+          >
+            <span style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+              <FiAlertCircle size={16} />
+              {dashboardError}
+            </span>
+            <button
+              type="button"
+              onClick={() => setDashboardError('')}
+              style={{ background: 'transparent', border: 'none', color: '#92400e', cursor: 'pointer', display: 'flex' }}
+              aria-label="Dismiss notice"
+            >
+              <FiX size={16} />
+            </button>
+          </div>
+        )}
 
         {/* Tab Navigation */}
         <nav className="ep-tabs-container">

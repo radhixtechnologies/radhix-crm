@@ -1,7 +1,7 @@
 import { useState, useEffect, useRef } from 'react';
 import { useAuth } from '../../context/AuthContext';
 import { employeeService } from '../../services/employeeService';
-import { FiPlus, FiCheck, FiX, FiClock, FiFilter, FiSend, FiCheckCircle, FiXCircle, FiSearch, FiChevronDown, FiChevronUp, FiDownload, FiFileText, FiEye } from 'react-icons/fi';
+import { FiPlus, FiCheck, FiX, FiClock, FiFilter, FiSend, FiCheckCircle, FiXCircle, FiSearch, FiChevronDown, FiChevronUp, FiDownload, FiFileText, FiEye, FiAlertCircle } from 'react-icons/fi';
 import Modal from '../../components/common/Modal';
 import TaskDrawer from '../../components/common/TaskDrawer';
 import BulkActionBar from '../../components/common/BulkActionBar';
@@ -18,6 +18,7 @@ const Tasks = () => {
   const [tasks, setTasks] = useState([]);
   const [initialLoading, setInitialLoading] = useState(true);
   const [loading, setLoading] = useState(false);
+  const [loadError, setLoadError] = useState('');
   const [showModal, setShowModal] = useState(false);
   const [showRejectModal, setShowRejectModal] = useState(false);
   const [selectedTask, setSelectedTask] = useState(null);
@@ -82,6 +83,7 @@ const Tasks = () => {
     try {
       if (isInitialLoad) setInitialLoading(true);
       else setLoading(true);
+      setLoadError('');
 
       const params = {
         search: debouncedSearch,
@@ -98,10 +100,13 @@ const Tasks = () => {
       const response = await employeeService.getTasks(params);
       if (response.data.success) {
         setTasks(response.data.data);
+      } else {
+        setLoadError(response.data?.message || 'Unable to load tasks right now.');
       }
     } catch (error) {
       console.error('Error fetching tasks:', error);
-      alert(error.response?.data?.message || 'Error fetching tasks');
+      setLoadError(error.response?.data?.message || error.message || 'Error fetching tasks');
+      setTasks([]);
     } finally {
       if (isInitialLoad) setInitialLoading(false);
       else setLoading(false);
@@ -356,6 +361,47 @@ const Tasks = () => {
           </button>
         </div>
       </div>
+
+      {loadError && (
+        <div
+          role="alert"
+          style={{
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            gap: '12px',
+            padding: '12px 16px',
+            marginBottom: '16px',
+            borderRadius: '10px',
+            background: '#fef2f2',
+            border: '1px solid #fecaca',
+            color: '#991b1b',
+            fontSize: '13px',
+            fontWeight: 500,
+          }}
+        >
+          <span style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+            <FiAlertCircle size={16} style={{ flexShrink: 0 }} />
+            {loadError}
+          </span>
+          <button
+            type="button"
+            onClick={() => setLoadError('')}
+            aria-label="Dismiss error"
+            style={{
+              background: 'transparent',
+              border: 'none',
+              color: '#991b1b',
+              cursor: 'pointer',
+              padding: '2px',
+              display: 'inline-flex',
+              alignItems: 'center',
+            }}
+          >
+            <FiX size={16} />
+          </button>
+        </div>
+      )}
 
       {/* Stats Cards */}
       <div style={{

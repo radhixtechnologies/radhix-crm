@@ -67,7 +67,7 @@ const EmployeeProfile = () => {
         return;
       }
 
-      if (id === 'me' && user) {
+      if (profileId === 'me' && user) {
         const fallbackEmployee = {
           _id: user._id,
           user: {
@@ -98,7 +98,7 @@ const EmployeeProfile = () => {
     } catch (e) {
       console.error(e);
 
-      if (id === 'me' && user) {
+      if (profileId === 'me' && user) {
         const fallbackEmployee = {
           _id: user._id,
           user: {

@@ -6,6 +6,7 @@ const Lead = require('../../models/Lead');
 const Employee = require('../../models/Employee');
 const Company = require('../../models/Company');
 const SubscriptionPlan = require('../../models/SubscriptionPlan');
+const FollowUp = require('../../models/FollowUp');
 const {
     applyTenantScope,
     getTenantCompanyId,
@@ -13,8 +14,13 @@ const {
     intersectQuery,
     resolveOwnAssigneeIds,
 } = require('../../utils/tenantHelper');
+const { ensureEmployeeForUser } = require('../../utils/employeeHelper');
+const { parseFollowUpDate } = require('../../utils/followUpSync');
 const { asyncHandler } = require('../../utils/asyncHandler');
 const AppError = require('../../utils/AppError');
+
+const MAX_TEXT_IMPORT_LENGTH = 500 * 1024;
+const MAX_TEXT_IMPORT_ROWS = 1000;
 
 const removeUploadedFile = async (filePath) => {
     if (!filePath) return;
@@ -190,6 +196,8 @@ const mapRowToLead = (rawRow) => {
         value: value || 0,
         industry: industry || '',
         notes: notes || '',
+        _hasExplicitSource: Boolean(source || hasMeta),
+        _hasExplicitStatus: Boolean(status),
         metaLeadId: metaLeadId || undefined,
         metaAttribution: hasMeta ? {
             adName,
@@ -198,6 +206,282 @@ const mapRowToLead = (rawRow) => {
             platform: platform || (hasMeta ? 'fb' : undefined),
         } : undefined,
     };
+};
+
+const DATE_TOKEN_REGEX = /^(?:\d{4}[-/]\d{1,2}[-/]\d{1,2}|\d{1,2}[-/]\d{1,2}[-/]\d{2,4})$/;
+const COMPANY_HINT_REGEX = /\b(pvt|ltd|llp|inc|corp|tech|solutions|services|enterprises|traders|associates|consultancy|institute|academy|clinic|hospital|builders|agency|studio|group)\b/i;
+const NOTE_HINT_REGEX = /\b(interested|call|tomorrow|today|demo|budget|price|cost|quote|quotation|urgent|follow|followup|looking|need|wants|require|requirement|inquiry|enquiry|note|remark|whatsapp|callback|evening|morning|please|pls)\b/i;
+const KNOWN_KV_LABEL_REGEX = /^(?:full[\s_]?name|lead[\s_]?name|client[\s_]?name|contact[\s_]?name|customer[\s_]?name|student[\s_]?name|name|first[\s_]?name|last[\s_]?name|phone(?:[\s_]?number)?|mobile(?:[\s_]?number|[\s_]?no)?|mob|whatsapp(?:[\s_]?number|[\s_]?no)?|contact(?:[\s_]?number|[\s_]?no|[\s_]?num)?|tel|number|email(?:[\s_]?address|[\s_]?id)?|e-mail|mail|company(?:[\s_]?name)?|business(?:[\s_]?name)?|organization|org(?:[\s_]?name)?|source|lead[\s_]?source|channel|status|lead[\s_]?status|stage|value|budget|amount|price|revenue|industry|sector|category|note|notes|remark|remarks|comment|comments|requirement|query|inquiry|enquiry|message|city|location)$/i;
+
+const applyTextDefaults = (leadData, options = {}) => {
+    const { defaultSource, defaultStatus } = options;
+    const resolved = { ...leadData };
+    if (!resolved._hasExplicitSource && defaultSource) {
+        resolved.source = normalizeSource(defaultSource, false);
+    }
+    if (!resolved._hasExplicitStatus && defaultStatus) {
+        resolved.status = normalizeStatus(defaultStatus);
+    }
+    return resolved;
+};
+
+const stripLineListPrefix = (line) => String(line || '')
+    .replace(/^\s*(?:(?:#?\d{1,4}[.):\-]\s+)|(?:[•●▪►*]+\s*)|(?:-\s+))/, '')
+    .trim();
+
+const parseDelimitedLine = (line, delimiter) => {
+    if (delimiter !== ',') {
+        return line.split(delimiter).map((cell) => cell.replace(/^["']|["']$/g, '').trim());
+    }
+    const cells = [];
+    let current = '';
+    let inQuotes = false;
+    for (let i = 0; i < line.length; i += 1) {
+        const ch = line[i];
+        if (ch === '"') {
+            if (inQuotes && line[i + 1] === '"') {
+                current += '"';
+                i += 1;
+            } else {
+                inQuotes = !inQuotes;
+            }
+        } else if (ch === ',' && !inQuotes) {
+            cells.push(current.trim());
+            current = '';
+        } else {
+            current += ch;
+        }
+    }
+    cells.push(current.trim());
+    return cells;
+};
+
+const parseFreeformLeadLine = (rawLine, options = {}) => {
+    let working = stripLineListPrefix(rawLine);
+
+    // 1. Extract email
+    let email = '';
+    const emailMatch = working.match(/[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/);
+    if (emailMatch && isValidEmail(emailMatch[0])) {
+        email = emailMatch[0].toLowerCase().trim();
+        working = working.replace(emailMatch[0], ' ');
+    }
+
+    // 2. Extract currency budget/value before scanning phone numbers
+    let value = 0;
+    const currencyMatch = working.match(/(?:₹|rs\.?|inr)\s*([\d,]+(?:\.\d+)?)/i);
+    if (currencyMatch) {
+        const parsedVal = parseFloat(currencyMatch[1].replace(/,/g, ''));
+        if (!isNaN(parsedVal)) value = parsedVal;
+        working = working.replace(currencyMatch[0], ' ');
+    }
+
+    // 3. Extract valid phone number (ignoring calendar dates)
+    let phone = '';
+    const phoneCandidates = working.match(/(?:p:\s*)?(?:\+?\d[\d\s().-]{5,18}\d)/gi) || [];
+    for (const candidate of phoneCandidates) {
+        const trimmed = candidate.trim();
+        if (DATE_TOKEN_REGEX.test(trimmed)) continue;
+        const digits = trimmed.replace(/\D/g, '');
+        if (digits.length >= 6 && digits.length <= 15) {
+            const cleaned = cleanPhone(trimmed);
+            if (cleaned) {
+                phone = cleaned;
+                working = working.replace(candidate, ' ');
+                break;
+            }
+        }
+    }
+
+    // 4. Clean angle brackets / leftover wrappers and split remaining descriptive segments
+    working = working.replace(/[<>()[\]]/g, ' ').trim();
+    let segments = working
+        .split(/\t|\||;|,|(?:\s+[-–—]\s+)|\s{2,}/)
+        .map((s) => s.replace(/^[-–—:,|•\s]+|[-–—:,|•\s]+$/g, '').trim())
+        .filter((s) => s.length > 0 && !/^(?:phone|mobile|mob|email|name|company|note|notes|remark|lead)[:.\s]*$/i.test(s));
+
+    // Handle single-space mixed line like "Vikram Singh Interested in CRM"
+    if (segments.length === 1 && segments[0].includes(' ')) {
+        const noteWordIdx = segments[0].search(/\s+(?:interested|need|needs|looking|want|wants|call|demo|for|regarding|budget|price|about|urgent|please)\b/i);
+        if (noteWordIdx > 1) {
+            const head = segments[0].slice(0, noteWordIdx).trim();
+            const tail = segments[0].slice(noteWordIdx).trim();
+            segments = [head, tail].filter(Boolean);
+        }
+    }
+
+    let name = '';
+    let company = '';
+    const noteParts = [];
+
+    for (const seg of segments) {
+        const wordCount = seg.split(/\s+/).length;
+        const looksLikeNote = NOTE_HINT_REGEX.test(seg) || wordCount > 6;
+        const looksLikeCompany = COMPANY_HINT_REGEX.test(seg);
+
+        if (!name && !looksLikeNote && /[A-Za-z0-9]/.test(seg) && wordCount <= 5) {
+            name = seg;
+        } else if (!company && looksLikeCompany && !looksLikeNote) {
+            company = seg;
+        } else if (!company && name && !looksLikeNote && wordCount <= 4 && !phoneCandidates.includes(seg)) {
+            company = seg;
+        } else {
+            noteParts.push(seg);
+        }
+    }
+
+    if (!name && company) name = company;
+    if (!name) {
+        if (phone) name = `Lead (${phone})`;
+        else if (email) name = email.split('@')[0];
+        else name = segments[0] || '';
+    }
+
+    return applyTextDefaults({
+        name: name.trim(),
+        email,
+        phone,
+        company,
+        source: normalizeSource('', false),
+        status: normalizeStatus(''),
+        value,
+        industry: '',
+        notes: noteParts.join(' | '),
+        _hasExplicitSource: false,
+        _hasExplicitStatus: false,
+    }, options);
+};
+
+/**
+ * Parse raw pasted text (Spreadsheet copy-paste, WhatsApp Key:Value blocks, or Notepad freeform lines)
+ */
+const parseLeadNotesText = (rawText, options = {}) => {
+    const normalizedText = String(rawText || '').replace(/\r\n?/g, '\n').trim();
+    if (!normalizedText) return [];
+
+    const nonEmptyLines = normalizedText.split('\n').map((l) => l.trim()).filter(Boolean);
+    if (nonEmptyLines.length === 0) return [];
+    if (nonEmptyLines.length > MAX_TEXT_IMPORT_ROWS) {
+        throw new AppError(`Too many lines in one paste (${nonEmptyLines.length}). Please import up to ${MAX_TEXT_IMPORT_ROWS} rows at a time.`, 400);
+    }
+
+    // Strategy 1: Headered Delimited Table (Excel / Google Sheets / CSV paste)
+    if (nonEmptyLines.length >= 2) {
+        const firstLine = nonEmptyLines[0];
+        let delimiter = '';
+        if (firstLine.includes('\t')) delimiter = '\t';
+        else if ((firstLine.match(/\|/g) || []).length >= 1) delimiter = '|';
+        else if ((firstLine.match(/;/g) || []).length >= 1) delimiter = ';';
+        else if ((firstLine.match(/,/g) || []).length >= 1) delimiter = ',';
+
+        if (delimiter) {
+            const firstCells = parseDelimitedLine(firstLine, delimiter);
+            const hasContactInHeader = firstCells.some((c) => isValidEmail(c) || cleanPhone(c));
+            const looksLikeHeader = !hasContactInHeader && firstCells.length >= 2 && firstCells.some((c) =>
+                /(?:name|phone|mobile|whatsapp|email|mail|company|source|status|note|budget|value|industry)/i.test(c)
+            );
+            if (looksLikeHeader) {
+                const headers = firstCells.map((h) => h.replace(/^["']|["']$/g, '').trim());
+                return nonEmptyLines.slice(1).map((line, idx) => {
+                    const cells = parseDelimitedLine(line, delimiter);
+                    const rawObj = {};
+                    headers.forEach((h, cIdx) => {
+                        if (h && cells[cIdx] !== undefined) rawObj[h] = cells[cIdx];
+                    });
+                    return {
+                        rowNumber: idx + 2,
+                        data: applyTextDefaults(mapRowToLead(rawObj), options),
+                        raw: line,
+                    };
+                });
+            }
+        }
+    }
+
+    // Strategy 2: Multi-line Key:Value blocks (e.g., WhatsApp / Enquiry cards)
+    const kvMatches = nonEmptyLines.map((line) => {
+        const cleaned = stripLineListPrefix(line);
+        const match = cleaned.match(/^([A-Za-z][A-Za-z0-9\s/_.]{1,30}?)\s*[:=\-–]\s+(.+)$/);
+        if (match && KNOWN_KV_LABEL_REGEX.test(match[1].trim())) {
+            return { key: match[1].trim(), val: match[2].trim(), raw: line };
+        }
+        return null;
+    });
+
+    const kvLineCount = kvMatches.filter(Boolean).length;
+    if (kvLineCount >= 2 && kvLineCount >= Math.ceil(nonEmptyLines.length * 0.45)) {
+        const blocks = [];
+        let currentBlock = {};
+        let extraNotes = [];
+        let startLineNumber = 1;
+
+        const flushBlock = () => {
+            if (Object.keys(currentBlock).length > 0) {
+                if (extraNotes.length > 0) {
+                    currentBlock.notes = [currentBlock.notes, ...extraNotes].filter(Boolean).join(' | ');
+                }
+                blocks.push({
+                    rowNumber: startLineNumber,
+                    data: applyTextDefaults(mapRowToLead(currentBlock), options),
+                });
+                currentBlock = {};
+                extraNotes = [];
+            }
+        };
+
+        const rawLines = normalizedText.split('\n');
+        rawLines.forEach((rawLine, idx) => {
+            const line = rawLine.trim();
+            if (!line) {
+                flushBlock();
+                return;
+            }
+            const cleaned = stripLineListPrefix(line);
+            const match = cleaned.match(/^([A-Za-z][A-Za-z0-9\s/_.]{1,30}?)\s*[:=\-–]\s+(.+)$/);
+            if (match && KNOWN_KV_LABEL_REGEX.test(match[1].trim())) {
+                const rawKey = match[1].trim();
+                const normKey = rawKey.toLowerCase().replace(/[^a-z0-9]/g, '');
+                const isStarterKey = normKey === 'name' || normKey === 'fullname' || normKey === 'leadname' || normKey === 'clientname';
+                const blockAlreadyHasIdentity = Object.keys(currentBlock).some((k) => {
+                    const nk = k.toLowerCase().replace(/[^a-z0-9]/g, '');
+                    return nk.includes('name') || nk.includes('phone') || nk.includes('mobile') || nk.includes('email');
+                });
+                if (isStarterKey && blockAlreadyHasIdentity) {
+                    flushBlock();
+                }
+                if (Object.keys(currentBlock).length === 0) startLineNumber = idx + 1;
+
+                if (/^(?:city|location)$/i.test(rawKey)) {
+                    extraNotes.push(`${rawKey}: ${match[2].trim()}`);
+                } else if (/^(?:note|notes|remark|remarks|comment|comments|requirement|query|inquiry|enquiry|message)$/i.test(rawKey)) {
+                    extraNotes.push(match[2].trim());
+                } else {
+                    currentBlock[rawKey] = match[2].trim();
+                }
+            } else {
+                if (Object.keys(currentBlock).length === 0) {
+                    // Standalone line outside a KV block
+                    blocks.push({
+                        rowNumber: idx + 1,
+                        data: parseFreeformLeadLine(line, options),
+                        raw: line,
+                    });
+                } else {
+                    extraNotes.push(cleaned);
+                }
+            }
+        });
+        flushBlock();
+
+        if (blocks.length > 0) return blocks;
+    }
+
+    // Strategy 3: Line-by-line freeform Notepad / Mixed WhatsApp lines
+    return nonEmptyLines.map((line, index) => ({
+        rowNumber: index + 1,
+        data: parseFreeformLeadLine(line, options),
+        raw: line,
+    }));
 };
 
 /**
@@ -343,6 +627,199 @@ exports.downloadLeadTemplate = asyncHandler(async (req, res) => {
     res.download(filePath, 'leads_template.xlsx');
 });
 
+const buildPreviewPayload = (rows) => {
+    const preview = rows.map(({ rowNumber, data }) => {
+        const validation = validateRow(data);
+        return {
+            rowNumber,
+            data: {
+                name: data.name,
+                email: data.email,
+                phone: data.phone,
+                company: data.company,
+                source: data.source,
+                status: data.status,
+                value: data.value,
+                notes: data.notes,
+            },
+            isValid: validation.isValid,
+            errors: validation.errors,
+        };
+    });
+
+    return {
+        preview: preview.slice(0, 50),
+        totalRows: preview.length,
+        validRows: preview.filter((p) => p.isValid).length,
+        invalidRows: preview.filter((p) => !p.isValid).length,
+        headers: Object.keys(rows[0]?.data || {}).filter((k) => !k.startsWith('_')),
+    };
+};
+
+const importParsedLeadRows = async ({ rows, user, followUpDate = null }) => {
+    const leadCompanyId = await getTenantCompanyId(user);
+
+    // Quota verification
+    if (leadCompanyId) {
+        const company = await Company.findById(leadCompanyId).populate('subscription.plan');
+        if (company) {
+            const plan = company.subscription?.plan || await SubscriptionPlan.findOne({ slug: company.subscription?.planSlug || 'starter' });
+            const maxLeads = plan?.limits?.maxLeads ?? (company.subscription?.planSlug === 'starter' ? 1000 : 10000);
+            const currentCount = await Lead.countDocuments({ tenantCompany: leadCompanyId, isDeleted: { $ne: true } });
+
+            if (currentCount >= maxLeads) {
+                throw new AppError(`Subscription Lead Limit Reached: Your current plan (${plan?.name || 'Starter'}) allows up to ${maxLeads.toLocaleString()} active leads. Please upgrade to import more leads.`, 403);
+            }
+        }
+    }
+
+    const parsedFollowUpDate = followUpDate ? parseFollowUpDate(followUpDate) : null;
+
+    // Resolving sales rep / uploader employee (auto-provision if user has no Employee profile yet)
+    let assignedTo = undefined;
+    let uploaderEmployee = await Employee.findOne({ user: user._id, deletedAt: null });
+    if (!uploaderEmployee) {
+        uploaderEmployee = await ensureEmployeeForUser(user).catch(() => null);
+    }
+    if (uploaderEmployee) {
+        assignedTo = uploaderEmployee._id;
+    } else if (user?._id) {
+        assignedTo = user._id;
+    }
+
+    const results = { success: [], failed: [], total: rows.length };
+    const seenEmails = new Set();
+    const seenPhones = new Set();
+
+    for (const { rowNumber, data: leadData } of rows) {
+        const validation = validateRow(leadData);
+
+        if (!validation.isValid) {
+            results.failed.push({
+                row: rowNumber,
+                name: leadData.name || 'Unnamed',
+                errors: validation.errors,
+                reason: validation.errors.join(', '),
+            });
+            continue;
+        }
+
+        try {
+            let isDuplicate = false;
+            const normalizedEmail = leadData.email ? leadData.email.toLowerCase().trim() : '';
+            if (normalizedEmail && isValidEmail(normalizedEmail)) {
+                if (seenEmails.has(normalizedEmail)) {
+                    isDuplicate = true;
+                } else {
+                    isDuplicate = await Lead.exists({
+                        tenantCompany: leadCompanyId || null,
+                        email: normalizedEmail,
+                        isDeleted: { $ne: true },
+                    });
+                }
+            }
+
+            const phoneDigits = (leadData.phone || '').replace(/\D/g, '');
+            if (!isDuplicate && phoneDigits.length >= 6) {
+                if (seenPhones.has(phoneDigits)) {
+                    isDuplicate = true;
+                } else {
+                    isDuplicate = await Lead.exists({
+                        tenantCompany: leadCompanyId || null,
+                        phone: leadData.phone.trim(),
+                        isDeleted: { $ne: true },
+                    });
+                }
+            }
+
+            if (!isDuplicate && leadData.metaLeadId) {
+                isDuplicate = await Lead.exists({
+                    tenantCompany: leadCompanyId || null,
+                    metaLeadId: leadData.metaLeadId,
+                    isDeleted: { $ne: true },
+                });
+            }
+
+            if (isDuplicate) {
+                results.failed.push({
+                    row: rowNumber,
+                    name: leadData.name,
+                    errors: ['Duplicate lead (Email or Phone already exists in CRM)'],
+                    reason: 'Duplicate Lead',
+                });
+                continue;
+            }
+
+            if (normalizedEmail) seenEmails.add(normalizedEmail);
+            if (phoneDigits.length >= 6) seenPhones.add(phoneDigits);
+
+            const payload = {
+                name: leadData.name,
+                email: normalizedEmail,
+                phone: leadData.phone || '',
+                company: leadData.company || '',
+                source: leadData.source || 'website',
+                status: leadData.status || 'new',
+                value: leadData.value || 0,
+                industry: leadData.industry || '',
+                tenantCompany: leadCompanyId || null,
+                createdBy: user._id,
+                ...(assignedTo ? { assignedTo } : {}),
+                ...(parsedFollowUpDate ? { followUpDate: parsedFollowUpDate } : {}),
+                ...(leadData.metaLeadId ? { metaLeadId: leadData.metaLeadId } : {}),
+                ...(leadData.metaAttribution ? { metaAttribution: leadData.metaAttribution } : {}),
+            };
+
+            if (leadData.notes) {
+                payload.notes = [{
+                    content: leadData.notes,
+                    addedBy: user._id,
+                    addedAt: new Date(),
+                }];
+                payload.lastRemark = {
+                    content: leadData.notes,
+                    remarkType: parsedFollowUpDate ? 'followup' : 'remark',
+                    addedBy: user._id,
+                    addedByName: user?.name || user?.email || 'Team Member',
+                    addedAt: new Date(),
+                    ...(parsedFollowUpDate ? { nextFollowUpDate: parsedFollowUpDate } : {}),
+                };
+            }
+
+            const created = await Lead.create(payload);
+
+            if (parsedFollowUpDate && typeof FollowUp?.create === 'function') {
+                await FollowUp.create({
+                    company: leadCompanyId || null,
+                    type: 'lead',
+                    relatedId: created._id,
+                    title: `Follow-up: ${created.name}`,
+                    description: leadData.notes || 'Initial follow-up from lead import',
+                    scheduledDate: parsedFollowUpDate,
+                    typeOfFollowUp: 'call',
+                    assignedTo: assignedTo || user._id,
+                    createdBy: user._id,
+                }).catch(() => {});
+            }
+
+            results.success.push({
+                row: rowNumber,
+                id: created._id,
+                name: created.name,
+            });
+        } catch (createErr) {
+            results.failed.push({
+                row: rowNumber,
+                name: leadData.name,
+                errors: [createErr.message],
+                reason: 'Database Insert Error',
+            });
+        }
+    }
+
+    return results;
+};
+
 /**
  * @desc    Preview Leads Import (Validation Only)
  * @route   POST /api/sales/leads/import/preview
@@ -362,33 +839,43 @@ exports.previewLeads = asyncHandler(async (req, res) => {
             throw new AppError('The uploaded file is empty or could not be read. Please upload a valid CSV or Excel file.', 400);
         }
 
-        const preview = rows.map(({ rowNumber, data }) => {
-            const validation = validateRow(data);
-            return {
-                rowNumber,
-                data,
-                isValid: validation.isValid,
-                errors: validation.errors,
-            };
-        });
-
+        const data = buildPreviewPayload(rows);
         await removeUploadedFile(filePath);
 
         res.status(200).json({
             success: true,
-            data: {
-                preview: preview.slice(0, 50), // Send first 50 rows for preview UI
-                totalRows: preview.length,
-                validRows: preview.filter(p => p.isValid).length,
-                invalidRows: preview.filter(p => !p.isValid).length,
-                headers: Object.keys(rows[0]?.data || {}),
-            },
+            data,
         });
     } catch (error) {
         await removeUploadedFile(filePath);
         if (error instanceof AppError) throw error;
         throw new AppError(`Preview failed: ${error.message}`, 500);
     }
+});
+
+/**
+ * @desc    Preview Leads pasted as Notes / Raw Text
+ * @route   POST /api/sales/leads/import/text/preview
+ * @access  Private
+ */
+exports.previewTextLeads = asyncHandler(async (req, res) => {
+    const { text = '', source = '', status = '' } = req.body || {};
+    if (typeof text !== 'string' || !text.trim()) {
+        throw new AppError('Please paste lead notes or text lines to preview.', 400);
+    }
+    if (Buffer.byteLength(text, 'utf8') > MAX_TEXT_IMPORT_LENGTH) {
+        throw new AppError('Pasted text exceeds the 500KB limit. Split into smaller batches.', 400);
+    }
+
+    const rows = parseLeadNotesText(text, { defaultSource: source, defaultStatus: status });
+    if (!rows || rows.length === 0) {
+        throw new AppError('No readable leads were detected in the pasted text.', 400);
+    }
+
+    res.status(200).json({
+        success: true,
+        data: buildPreviewPayload(rows),
+    });
 });
 
 /**
@@ -410,124 +897,7 @@ exports.importLeads = asyncHandler(async (req, res) => {
             throw new AppError('The file contains no readable data rows.', 400);
         }
 
-        // Multi-tenant company resolution
-        const leadCompanyId = await getTenantCompanyId(req.user);
-
-        // Quota verification
-        if (leadCompanyId) {
-            const company = await Company.findById(leadCompanyId).populate('subscription.plan');
-            if (company) {
-                const plan = company.subscription?.plan || await SubscriptionPlan.findOne({ slug: company.subscription?.planSlug || 'starter' });
-                const maxLeads = plan?.limits?.maxLeads ?? (company.subscription?.planSlug === 'starter' ? 1000 : 10000);
-                const currentCount = await Lead.countDocuments({ tenantCompany: leadCompanyId, isDeleted: { $ne: true } });
-
-                if (currentCount >= maxLeads) {
-                    throw new AppError(`Subscription Lead Limit Reached: Your current plan (${plan?.name || 'Starter'}) allows up to ${maxLeads.toLocaleString()} active leads. Please upgrade to import more leads.`, 403);
-                }
-            }
-        }
-
-        // Resolving sales rep / uploader employee
-        let assignedTo = undefined;
-        const uploaderEmployee = await Employee.findOne({ user: req.user._id, deletedAt: null });
-        if (uploaderEmployee) {
-            assignedTo = uploaderEmployee._id;
-        }
-
-        const results = { success: [], failed: [], total: rows.length };
-
-        for (const { rowNumber, data: leadData } of rows) {
-            const validation = validateRow(leadData);
-
-            if (!validation.isValid) {
-                results.failed.push({
-                    row: rowNumber,
-                    name: leadData.name || 'Unnamed',
-                    errors: validation.errors,
-                    reason: validation.errors.join(', ')
-                });
-                continue;
-            }
-
-            try {
-                // Tenant-scoped duplicate checking
-                let isDuplicate = false;
-                if (leadData.email && isValidEmail(leadData.email)) {
-                    isDuplicate = await Lead.exists({
-                        tenantCompany: leadCompanyId || null,
-                        email: leadData.email.toLowerCase().trim(),
-                        isDeleted: { $ne: true }
-                    });
-                }
-                // Only check phone duplicate if it has at least 6 digits (never match on booleans or garbage)
-                const phoneDigits = (leadData.phone || '').replace(/\D/g, '');
-                if (!isDuplicate && phoneDigits.length >= 6) {
-                    isDuplicate = await Lead.exists({
-                        tenantCompany: leadCompanyId || null,
-                        phone: leadData.phone.trim(),
-                        isDeleted: { $ne: true }
-                    });
-                }
-                if (!isDuplicate && leadData.metaLeadId) {
-                    isDuplicate = await Lead.exists({
-                        tenantCompany: leadCompanyId || null,
-                        metaLeadId: leadData.metaLeadId,
-                        isDeleted: { $ne: true }
-                    });
-                }
-
-                if (isDuplicate) {
-                    results.failed.push({
-                        row: rowNumber,
-                        name: leadData.name,
-                        errors: ['Duplicate lead (Email or Phone already exists in CRM)'],
-                        reason: 'Duplicate Lead'
-                    });
-                    continue;
-                }
-
-                // Construct full lead document
-                const payload = {
-                    name: leadData.name,
-                    email: leadData.email || '',
-                    phone: leadData.phone || '',
-                    company: leadData.company || '',
-                    source: leadData.source || 'website',
-                    status: leadData.status || 'new',
-                    value: leadData.value || 0,
-                    industry: leadData.industry || '',
-                    tenantCompany: leadCompanyId || null,
-                    createdBy: req.user._id,
-                    ...(assignedTo ? { assignedTo } : {}),
-                    ...(leadData.metaLeadId ? { metaLeadId: leadData.metaLeadId } : {}),
-                    ...(leadData.metaAttribution ? { metaAttribution: leadData.metaAttribution } : {}),
-                };
-
-                if (leadData.notes) {
-                    payload.notes = [{
-                        content: leadData.notes,
-                        addedBy: req.user._id,
-                        addedAt: new Date(),
-                    }];
-                }
-
-                const created = await Lead.create(payload);
-
-                results.success.push({
-                    row: rowNumber,
-                    id: created._id,
-                    name: created.name,
-                });
-
-            } catch (createErr) {
-                results.failed.push({
-                    row: rowNumber,
-                    name: leadData.name,
-                    errors: [createErr.message],
-                    reason: 'Database Insert Error'
-                });
-            }
-        }
+        const results = await importParsedLeadRows({ rows, user: req.user });
 
         await removeUploadedFile(filePath);
 
@@ -536,15 +906,50 @@ exports.importLeads = asyncHandler(async (req, res) => {
         res.status(200).json({
             success: true,
             message: msg,
-            data: results
+            data: results,
         });
-
     } catch (error) {
         await removeUploadedFile(filePath);
         if (error instanceof AppError) throw error;
         throw new AppError(`Import process failed: ${error.message}`, 500);
     }
 });
+
+/**
+ * @desc    Import Leads from pasted Notes / Raw Text
+ * @route   POST /api/sales/leads/import/text
+ * @access  Private
+ */
+exports.importTextLeads = asyncHandler(async (req, res) => {
+    const { text = '', source = '', status = '', followUpDate = '' } = req.body || {};
+    if (typeof text !== 'string' || !text.trim()) {
+        throw new AppError('Please paste lead notes or text lines to import.', 400);
+    }
+    if (Buffer.byteLength(text, 'utf8') > MAX_TEXT_IMPORT_LENGTH) {
+        throw new AppError('Pasted text exceeds the 500KB limit. Split into smaller batches.', 400);
+    }
+
+    const rows = parseLeadNotesText(text, { defaultSource: source, defaultStatus: status });
+    if (!rows || rows.length === 0) {
+        throw new AppError('No readable leads were found in the pasted notes.', 400);
+    }
+
+    const results = await importParsedLeadRows({
+        rows,
+        user: req.user,
+        followUpDate: followUpDate || null,
+    });
+
+    const msg = `${results.total} rows parsed → ${results.success.length} successfully imported → ${results.failed.length} skipped${results.failed.length > 0 ? ' (duplicate or invalid)' : ''}`;
+
+    res.status(200).json({
+        success: true,
+        message: msg,
+        data: results,
+    });
+});
+
+exports.parseLeadNotesText = parseLeadNotesText;
 
 /**
  * Export Leads to CSV

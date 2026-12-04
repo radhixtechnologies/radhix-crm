@@ -23,7 +23,7 @@ const buildClientAccessQuery = async (baseQuery, user) => {
       : { assignedTo: { $in: assigneeIds } };
     query = intersectQuery(query, ownershipFilter);
   }
-  return applyTenantScope(query, user);
+  return applyTenantScope(query, user, 'client');
 };
 
 const sendError = (res, error) => res.status(error.statusCode || 500).json({
@@ -70,7 +70,7 @@ exports.getClient = async (req, res) => { try { if (!mongoose.isValidObjectId(re
 exports.createClient = async (req, res) => {
   try {
     const body = { ...(req.body || {}) };
-    delete body.company;
+    delete body.tenantCompany;
     delete body.createdBy;
     const isManager = isTeamManagerOrAdmin(req.user);
     const { ownEmpId } = await resolveOwnAssigneeIds(req.user);
@@ -80,7 +80,12 @@ exports.createClient = async (req, res) => {
       body.assignedTo = ownEmpId;
     }
     const companyId = await getTenantCompanyId(req.user);
-    const data = await Client.create({ ...body, company: companyId || null, createdBy: req.user._id });
+    const data = await Client.create({
+      ...body,
+      company: body.company || '',
+      tenantCompany: companyId || null,
+      createdBy: req.user._id,
+    });
     res.status(201).json({ success: true, data });
   } catch (e) {
     sendError(res, e);
@@ -90,7 +95,7 @@ exports.updateClient = async (req, res) => {
   try {
     if (!mongoose.isValidObjectId(req.params.id)) return res.status(400).json({ success: false, message: 'Invalid client ID' });
     const updates = { ...(req.body || {}), updatedAt: new Date() };
-    delete updates.company;
+    delete updates.tenantCompany;
     delete updates.createdBy;
     if (!isTeamManagerOrAdmin(req.user)) {
       delete updates.assignedTo;

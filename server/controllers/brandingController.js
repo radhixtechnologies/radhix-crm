@@ -1,5 +1,7 @@
 const Company = require('../models/Company');
 const User = require('../models/User');
+const SubscriptionPlan = require('../models/SubscriptionPlan');
+const { hydrateUserCompanyPlan } = require('../utils/tenantHelper');
 
 const DEFAULT_BRANDING = {
   brandColor: '#6366f1',
@@ -55,20 +57,28 @@ const formatBrandingResponse = (company) => {
 
 // Helper to get or create company
 const resolveUserCompany = async (user) => {
+  await hydrateUserCompanyPlan(user);
   if (user && user.company) {
-    const existing = await Company.findById(user.company);
+    const existing = await Company.findById(user.company?._id || user.company);
     if (existing) return existing;
   }
 
   // Find or create default
   let company = await Company.findOne({ owner: user._id });
   if (!company) {
+    const starterPlan = await SubscriptionPlan.findOne({ slug: 'starter' }) || await SubscriptionPlan.findOne();
     company = await Company.create({
       name: `${user.name}'s Organization`,
       email: user.email,
       owner: user._id,
       upiId: 'merchant@upi',
       upiName: user.name,
+      ...(starterPlan ? {
+        subscription: {
+          plan: starterPlan._id,
+          planSlug: starterPlan.slug,
+        },
+      } : {}),
       branding: {
         ...DEFAULT_BRANDING,
         companyDisplayName: `${user.name}'s CRM`,

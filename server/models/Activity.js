@@ -245,6 +245,12 @@ const activitySchema = new mongoose.Schema({
         type: Date,
         default: Date.now,
     },
+    company: {
+        type: mongoose.Schema.Types.ObjectId,
+        ref: 'Company',
+        default: null,
+        index: true,
+    },
     createdBy: {
         type: mongoose.Schema.Types.ObjectId,
         ref: 'User',

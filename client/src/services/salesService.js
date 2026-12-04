@@ -53,6 +53,8 @@ export const salesService = {
       headers: { 'Content-Type': 'multipart/form-data' }
     });
   },
+  previewLeadTextImport: (payload) => api.post('/sales/leads/import/text/preview', payload),
+  importLeadsFromText: (payload) => api.post('/sales/leads/import/text', payload),
   importLeads: (file) => {
     const formData = new FormData();
     formData.append('file', file);
