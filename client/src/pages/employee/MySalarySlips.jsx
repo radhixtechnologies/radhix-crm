@@ -1,6 +1,6 @@
 import { useState, useEffect, useRef } from 'react';
 import { FiDownload, FiSearch, FiCalendar, FiCheckCircle, FiClock, FiDollarSign, FiFilter, FiChevronDown, FiChevronUp, FiX } from 'react-icons/fi';
-import { financeService } from '../../services/financeService';
+import { employeeService } from '../../services/employeeService';
 import Loader from '../../components/common/Loader';
 import '../../styles/employee/salary-slips.css';
 import '../../styles/finance/expenses.css';
@@ -32,7 +32,7 @@ const MySalarySlips = () => {
       if (!params.month) delete params.month;
       if (!params.year) delete params.year;
 
-      const res = await financeService.getSalarySlips(params);
+      const res = await employeeService.getSalarySlips(params);
       if (res.data.success) {
         setSalarySlips(res.data.data || []);
       }
@@ -45,7 +45,7 @@ const MySalarySlips = () => {
 
   const handleDownload = (pdfUrl) => {
     if (pdfUrl) {
-      financeService.downloadSalarySlip(pdfUrl);
+      employeeService.downloadSalarySlip(pdfUrl);
     } else {
       alert('PDF not available');
     }
@@ -479,7 +479,7 @@ const MySalarySlips = () => {
                     <div>
                       <h3>{getMonthName(slip.month)} {slip.year}</h3>
                       <p className="card-subtitle">
-                        Generated on {new Date(slip.generatedAt).toLocaleDateString()}
+                        Generated on {new Date(slip.generatedAt || slip.paidAt || slip.createdAt || Date.now()).toLocaleDateString()}
                       </p>
                       <div style={{ marginTop: '8px' }}>
                         {getStatusBadge(slip.status || 'pending')}
@@ -502,7 +502,7 @@ const MySalarySlips = () => {
                         <h4>Earnings</h4>
                         <div className="breakdown-item">
                           <span>Basic Salary:</span>
-                          <span>{formatCurrency(slip.earnings?.basic)}</span>
+                          <span>{formatCurrency(slip.earnings?.basic ?? slip.basicSalary ?? 0)}</span>
                         </div>
                         {slip.earnings?.hra > 0 && (
                           <div className="breakdown-item">
@@ -530,7 +530,7 @@ const MySalarySlips = () => {
                         )}
                         <div className="breakdown-total">
                           <span>Total Earnings:</span>
-                          <span className="earnings">{formatCurrency(slip.earnings?.totalEarnings)}</span>
+                          <span className="earnings">{formatCurrency(slip.earnings?.totalEarnings ?? slip.grossSalary ?? 0)}</span>
                         </div>
                       </div>
 
@@ -574,7 +574,13 @@ const MySalarySlips = () => {
                         )}
                         <div className="breakdown-total">
                           <span>Total Deductions:</span>
-                          <span className="deductions">{formatCurrency(slip.deductions?.totalDeductions)}</span>
+                          <span className="deductions">
+                            {formatCurrency(
+                              typeof slip.deductions === 'object'
+                                ? (slip.deductions?.totalDeductions ?? slip.deductions?.total ?? 0)
+                                : (slip.deductions ?? 0)
+                            )}
+                          </span>
                         </div>
                       </div>
                     </div>

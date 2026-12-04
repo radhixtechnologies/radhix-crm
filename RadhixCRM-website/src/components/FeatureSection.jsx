@@ -21,12 +21,6 @@ const imageMap = {
 
 gsap.registerPlugin(ScrollTrigger);
 
-const colorThemes = {
-  1: { bg: "from-green-50 to-green-100", accent: "text-green-600", border: "border-green-200" },
-  2: { bg: "from-purple-50 to-purple-100", accent: "text-purple-600", border: "border-purple-200" },
-  3: { bg: "from-blue-50 to-blue-100", accent: "text-blue-600", border: "border-blue-200" },
-};
-
 function FeatureSection() {
   const sectionRef = useRef(null);
   const cardsContainerRef = useRef(null);
@@ -167,8 +161,6 @@ function FeatureSection() {
     };
   }, [isMobile]);
 
-  const currentTheme = colorThemes[features[activeSection]?.id] || colorThemes[1];
-
   // Mobile: Simple stacked layout
   if (isMobile) {
     return (
@@ -278,7 +270,7 @@ function SubFeatureCard({ item }) {
         )}
 
         <img
-          src={item.image}
+          src={imageMap[item.image] || item.image}
           alt={item.title}
           className={`h-full w-full object-cover transition-all duration-300 ${imageLoaded ? "opacity-100" : "opacity-0"
             } ${!isActive ? "group-hover:scale-110" : ""}`}

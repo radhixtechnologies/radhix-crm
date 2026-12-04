@@ -1,6 +1,6 @@
 import { useState, useEffect, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { FiPlus, FiSearch, FiFilter, FiGrid, FiList, FiDownload, FiUpload, FiX, FiChevronDown, FiChevronUp, FiUsers, FiCheckCircle, FiTarget, FiTrendingUp, FiCpu, FiClock } from 'react-icons/fi';
+import { FiPlus, FiSearch, FiFilter, FiGrid, FiList, FiDownload, FiUpload, FiX, FiChevronDown, FiChevronUp, FiUsers, FiCheckCircle, FiTarget, FiTrendingUp, FiCpu, FiClock, FiAlertCircle } from 'react-icons/fi';
 import { FaFacebook, FaWhatsapp } from 'react-icons/fa';
 import { salesService, normalizeSalesListResponse } from '../../services/salesService';
 import { marketingService } from '../../services/marketingService';
@@ -25,6 +25,7 @@ const LeadList = () => {
   const [leads, setLeads] = useState([]);
   const [initialLoading, setInitialLoading] = useState(true);
   const [loading, setLoading] = useState(false);
+  const [loadError, setLoadError] = useState('');
   // Split state for Search (Instant/Debounced) vs Filters (Manual Apply)
   const [searchQuery, setSearchQuery] = useState('');
   const [debouncedSearch, setDebouncedSearch] = useState('');
@@ -150,6 +151,7 @@ const LeadList = () => {
     try {
       if (isInitialLoad) setInitialLoading(true);
       else setLoading(true);
+      setLoadError('');
 
       const params = {
         page: pagination.page,
@@ -181,9 +183,13 @@ const LeadList = () => {
           total: normalized.total,
           pages: normalized.pages,
         }));
+      } else {
+        setLoadError(res?.data?.message || 'Unable to load leads right now.');
       }
     } catch (error) {
       console.error('Error fetching leads:', error);
+      const message = error?.response?.data?.message || error?.message || 'Failed to load leads. Please check your connection or permissions.';
+      setLoadError(message);
       setLeads([]);
       setPagination(prev => ({ ...prev, total: 0, pages: 0 }));
     } finally {
@@ -400,7 +406,7 @@ const LeadList = () => {
             </span>
             Justdial Sync
           </button>
-          <button className="btn btn-outline" onClick={() => setShowImportModal(true)} title="Import leads from Excel or CSV">
+          <button className="btn btn-outline" onClick={() => setShowImportModal(true)} title="Import leads from Excel, CSV, or Paste Notes">
             <FiUpload /> Import
           </button>
           <button className="btn btn-outline" onClick={handleExportCsv} disabled={exporting} title="Export all leads to CSV">
@@ -443,6 +449,47 @@ const LeadList = () => {
           </button>
         </div>
       </div>
+
+      {loadError && (
+        <div
+          role="alert"
+          style={{
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            gap: '12px',
+            padding: '12px 16px',
+            marginBottom: '16px',
+            borderRadius: '10px',
+            background: '#fef2f2',
+            border: '1px solid #fecaca',
+            color: '#991b1b',
+            fontSize: '13px',
+            fontWeight: 500,
+          }}
+        >
+          <span style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+            <FiAlertCircle size={16} style={{ flexShrink: 0 }} />
+            {loadError}
+          </span>
+          <button
+            type="button"
+            onClick={() => setLoadError('')}
+            aria-label="Dismiss error"
+            style={{
+              background: 'transparent',
+              border: 'none',
+              color: '#991b1b',
+              cursor: 'pointer',
+              padding: '2px',
+              display: 'inline-flex',
+              alignItems: 'center',
+            }}
+          >
+            <FiX size={16} />
+          </button>
+        </div>
+      )}
 
       {/* Stats Cards */}
       <div style={{
@@ -1307,6 +1354,7 @@ const LeadList = () => {
       <ImportLeadsModal
         isOpen={showImportModal}
         onClose={() => setShowImportModal(false)}
+        onLeadsUpdated={() => fetchLeads(false)}
         onImportSuccess={() => {
           fetchLeads(false);
           setShowImportModal(false);

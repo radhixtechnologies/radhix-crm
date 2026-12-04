@@ -27,7 +27,13 @@ const ProtectedRoute = ({ children, requiredRole, allowedRoles, requiredModule, 
   }
 
   if (requiredModule && !isSuperAdmin && !hasModuleAccess(requiredModule)) {
-    return <Navigate to="/dashboard" replace />;
+    return (
+      <Navigate
+        to="/dashboard"
+        replace
+        state={{ accessError: `Access to "${requiredModule}" module is unavailable under your current subscription or role.` }}
+      />
+    );
   }
 
   if (
@@ -36,13 +42,25 @@ const ProtectedRoute = ({ children, requiredRole, allowedRoles, requiredModule, 
     !isSuperAdmin &&
     !allowedModules.some((mod) => hasModuleAccess(mod))
   ) {
-    return <Navigate to="/dashboard" replace />;
+    return (
+      <Navigate
+        to="/dashboard"
+        replace
+        state={{ accessError: 'This section is unavailable under your current workspace subscription or role.' }}
+      />
+    );
   }
 
   if (requiredSuite && !isSuperAdmin) {
     const canUseSuite = (availableSuites || []).some((s) => s.id === requiredSuite);
     if (!canUseSuite) {
-      return <Navigate to="/dashboard" replace />;
+      return (
+        <Navigate
+          to="/dashboard"
+          replace
+          state={{ accessError: `The "${requiredSuite}" suite is not enabled for your workspace.` }}
+        />
+      );
     }
   }
 

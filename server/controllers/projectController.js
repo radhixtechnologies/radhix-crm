@@ -2,6 +2,8 @@ const mongoose = require('mongoose');
 const Project = require('../models/Project');
 const ProjectTask = require('../models/ProjectTask');
 const Employee = require('../models/Employee');
+const { ensureEmployeeForUser } = require('../utils/employeeHelper');
+const { applyTenantScope, getTenantCompanyId } = require('../utils/tenantHelper');
 
 const roleSlug = (user) => typeof user?.role === 'object' ? user.role?.slug : user?.role;
 const isAdmin = (user) => {
@@ -20,7 +22,11 @@ const sendError = (res, error) => {
 const fail = (message, statusCode = 400) => Object.assign(new Error(message), { statusCode });
 const escapeRegex = (value) => value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
-const getEmployee = (userId) => Employee.findOne({ user: userId, deletedAt: null }).select('_id user');
+const getEmployee = (userOrId) => (
+  userOrId && typeof userOrId === 'object' && userOrId._id
+    ? ensureEmployeeForUser(userOrId).catch(() => null)
+    : Employee.findOne({ user: userOrId, deletedAt: null }).select('_id user')
+);
 const populateTask = (query) => query
   .populate({ path: 'assignedTo', select: 'employeeId department designation user', populate: { path: 'user', select: 'name email' } })
   .populate('workUpdates.createdBy', 'name email');
@@ -31,13 +37,13 @@ const populateProject = (query) => query
 
 const canManageProject = async (project, user) => {
   if (isAdmin(user) || String(project.createdBy) === String(user._id)) return true;
-  const employee = await getEmployee(user._id);
+  const employee = await getEmployee(user);
   return !!employee && String(project.projectManager) === String(employee._id);
 };
 
 const canViewProject = async (project, user) => {
   if (await canManageProject(project, user)) return true;
-  const employee = await getEmployee(user._id);
+  const employee = await getEmployee(user);
   return !!employee && project.team.some((id) => String(id) === String(employee._id));
 };
 
@@ -89,13 +95,18 @@ exports.listProjects = async (req, res) => {
       query.name = { $regex: escapeRegex(search.trim().slice(0, 100)), $options: 'i' };
     }
 
+    let finalQuery = query;
     if (!isAdmin(req.user)) {
-      const employee = await getEmployee(req.user._id);
+      const employee = await getEmployee(req.user);
       if (!employee) return res.status(403).json({ success: false, message: 'Your employee profile is required to access projects' });
-      query.$or = [{ team: employee._id }, { projectManager: employee._id }, { createdBy: req.user._id }];
+      finalQuery.$or = [{ team: employee._id }, { projectManager: employee._id }, { createdBy: req.user._id }];
+    }
+    const companyId = await getTenantCompanyId(req.user);
+    if (companyId) {
+      finalQuery = await applyTenantScope(finalQuery, req.user, 'default');
     }
 
-    const projects = await populateProject(Project.find(query).sort({ updatedAt: -1 })).lean();
+    const projects = await populateProject(Project.find(finalQuery).sort({ updatedAt: -1 })).lean();
     const projectIds = projects.map((project) => project._id);
     const progressRows = projectIds.length ? await ProjectTask.aggregate([
       { $match: { project: { $in: projectIds }, isArchived: false } },
@@ -137,6 +148,7 @@ exports.createProject = async (req, res) => {
     const start = normalizeDate(startDate, 'Start date');
     const due = normalizeDate(dueDate, 'Due date');
     if (start && due && due < start) throw fail('Due date cannot be before the start date');
+    const companyId = await getTenantCompanyId(req.user);
     const project = await Project.create({
       name: name.trim(),
       description,
@@ -145,6 +157,7 @@ exports.createProject = async (req, res) => {
       dueDate: due,
       projectManager: managerId,
       team: teamIds,
+      company: companyId || null,
       createdBy: req.user._id,
       updatedBy: req.user._id,
     });

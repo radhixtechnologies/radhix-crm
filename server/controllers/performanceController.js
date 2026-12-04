@@ -3,10 +3,10 @@ const Goal = require('../models/Goal');
 const PerformanceReview = require('../models/PerformanceReview');
 const Employee = require('../models/Employee');
 const AppraisalCycle = require('../models/AppraisalCycle');
-const { applyTenantScope, getTenantCompanyId } = require('../utils/tenantHelper');
+const { applyTenantScope, getTenantCompanyId, isTeamManagerOrAdmin } = require('../utils/tenantHelper');
 
 const getRoleSlug = (user) => (typeof user?.role === 'object' ? user.role?.slug : user?.role);
-const isAdminUser = (user) => ['super_admin', 'admin', 'hrm_admin'].includes(getRoleSlug(user));
+const isAdminUser = (user) => isTeamManagerOrAdmin(user);
 const result = (res, data) => res.json({ success: true, data });
 const populateReview = (query) => query
 	.populate({ path: 'employee', select: 'employeeId designation department user', populate: { path: 'user', select: 'name email' } })
@@ -33,14 +33,14 @@ exports.getGoals = async (req, res) => {
 			return res.status(400).json({ success: false, message: 'Invalid employee id' });
 		}
 		const employee = requestedEmpId || (await Employee.findOne({ user: req.user._id, deletedAt: null }))?._id;
-		const filter = await applyTenantScope(employee ? { assignedTo: employee } : {}, req.user, 'default');
+		const filter = await applyTenantScope(employee ? { assignedTo: employee } : {}, req.user, 'goal');
 		result(res, await Goal.find(filter).populate('assignedTo', 'employeeId designation').sort({ targetDate: 1 }));
 	} catch (e) { res.status(500).json({ success: false, message: e.message }); }
 };
 exports.getGoal = async (req, res) => {
 	try {
 		if (!mongoose.isValidObjectId(req.params.id)) return res.status(400).json({ success: false, message: 'Invalid goal id' });
-		const filter = await applyTenantScope({ _id: req.params.id }, req.user, 'default');
+		const filter = await applyTenantScope({ _id: req.params.id }, req.user, 'goal');
 		const goal = await Goal.findOne(filter);
 		if (!goal) return res.status(404).json({ success: false, message: 'Goal not found' });
 		result(res, goal);
@@ -48,8 +48,15 @@ exports.getGoal = async (req, res) => {
 };
 exports.getAllGoals = async (req, res) => {
 	try {
-		const filter = await applyTenantScope({}, req.user, 'default');
-		result(res, await Goal.find(filter).sort({ targetDate: 1 }));
+		const isAdmin = isAdminUser(req.user);
+		let baseFilter = {};
+		if (!isAdmin) {
+			const ownEmp = await Employee.findOne({ user: req.user._id, deletedAt: null }).select('_id');
+			if (!ownEmp) return result(res, []);
+			baseFilter.assignedTo = ownEmp._id;
+		}
+		const filter = await applyTenantScope(baseFilter, req.user, 'goal');
+		result(res, await Goal.find(filter).populate('assignedTo', 'employeeId designation').sort({ targetDate: 1 }));
 	} catch (e) { res.status(500).json({ success: false, message: e.message }); }
 };
 exports.createGoal = async (req, res) => {
@@ -58,7 +65,15 @@ exports.createGoal = async (req, res) => {
 		const payload = { ...(req.body || {}) };
 		delete payload._id;
 		delete payload.company;
-		res.status(201).json({ success: true, data: await Goal.create({ ...payload, company: companyId || null, assignedBy: req.user._id }) });
+		res.status(201).json({
+			success: true,
+			data: await Goal.create({
+				...payload,
+				employee: payload.employee || payload.assignedTo,
+				company: companyId || null,
+				assignedBy: req.user._id,
+			}),
+		});
 	} catch (e) { res.status(400).json({ success: false, message: e.message }); }
 };
 exports.updateGoal = async (req, res) => {
@@ -67,7 +82,7 @@ exports.updateGoal = async (req, res) => {
 		const updates = { ...(req.body || {}) };
 		delete updates._id;
 		delete updates.company;
-		const filter = await applyTenantScope({ _id: req.params.id }, req.user, 'default');
+		const filter = await applyTenantScope({ _id: req.params.id }, req.user, 'goal');
 		const goal = await Goal.findOneAndUpdate(filter, updates, { new: true, runValidators: true });
 		if (!goal) return res.status(404).json({ success: false, message: 'Goal not found' });
 		result(res, goal);
@@ -109,7 +124,14 @@ exports.getReviews = async (req, res) => {
 };
 exports.getAllReviews = async (req, res) => {
 	try {
-		const filter = await applyTenantScope({}, req.user, 'attendance');
+		const isAdmin = isAdminUser(req.user);
+		let baseFilter = {};
+		if (!isAdmin) {
+			const ownEmp = await Employee.findOne({ user: req.user._id, deletedAt: null }).select('_id');
+			if (!ownEmp) return result(res, []);
+			baseFilter.employee = ownEmp._id;
+		}
+		const filter = await applyTenantScope(baseFilter, req.user, 'attendance');
 		result(res, await populateReview(PerformanceReview.find(filter)).sort({ createdAt: -1 }));
 	}
 	catch (e) { res.status(500).json({ success: false, message: e.message }); }

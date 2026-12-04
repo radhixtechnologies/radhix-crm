@@ -19,12 +19,6 @@ function Header() {
     return () => window.removeEventListener("scroll", handleScroll);
   }, []);
 
-  // Close mobile menu when route changes
-  useEffect(() => {
-    setMobileMenuOpen(false);
-    setCompanyDropdownOpen(false);
-  }, [location]);
-
   // Prevent body scroll when sidebar is open
   useEffect(() => {
     if (mobileMenuOpen) {
@@ -124,7 +118,7 @@ function Header() {
                 <div className="absolute top-full left-0 mt-0 w-48 rounded-lg border border-slate-100 bg-white shadow-lg ring-1 ring-black/5 py-1 z-50">
                   <Link
                     to="/terms-and-services"
-                    onClick={(e) => {
+                    onClick={() => {
                       setCompanyDropdownOpen(false);
                       window.scrollTo({ top: 0, behavior: 'smooth' });
                     }}
@@ -135,7 +129,7 @@ function Header() {
                   </Link>
                   <Link
                     to="/privacy-policy"
-                    onClick={(e) => {
+                    onClick={() => {
                       setCompanyDropdownOpen(false);
                       window.scrollTo({ top: 0, behavior: 'smooth' });
                     }}
@@ -261,6 +255,7 @@ function Header() {
             <div className="mt-auto pb-8 px-4">
               <Link
                 to="/contact-us"
+                onClick={() => setMobileMenuOpen(false)}
                 className="flex w-full items-center justify-center rounded-lg py-3.5 text-base font-bold text-white shadow-lg shadow-indigo-200 transition-all hover:shadow-indigo-300 hover:-translate-y-0.5"
                 style={{ backgroundColor: "#6366f1" }}
               >

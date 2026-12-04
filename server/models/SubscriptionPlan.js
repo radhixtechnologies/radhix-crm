@@ -69,18 +69,14 @@ const subscriptionPlanSchema = new mongoose.Schema(
       min: 1,
       max: 11,
     },
-    allowedSuites: [
-      {
-        type: String,
-        default: 'all',
-      },
-    ],
-    allowedModules: [
-      {
-        type: String,
-        default: ['dashboard', 'employee', 'sales', 'hrm', 'finance'],
-      },
-    ],
+    allowedSuites: {
+      type: [String],
+      default: () => ['all'],
+    },
+    allowedModules: {
+      type: [String],
+      default: () => ['dashboard', 'employee', 'sales', 'hrm', 'finance'],
+    },
   },
   { timestamps: true }
 );

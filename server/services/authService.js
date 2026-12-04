@@ -6,7 +6,7 @@ const AppError = require('../utils/AppError');
 const crypto = require('crypto');
 const { sendPasswordResetEmail } = require('../utils/emailService');
 const syncEmployeeUserRole = require('../utils/syncEmployeeUserRole');
-const { getTenantCompanyId } = require('../utils/tenantHelper');
+const { getTenantCompanyId, hydrateUserCompanyPlan, resolveCompanyPlan } = require('../utils/tenantHelper');
 
 /**
  * Authentication Service
@@ -47,6 +47,8 @@ class AuthService {
       throw new AppError('Invalid credentials', 401);
     }
 
+    await hydrateUserCompanyPlan(user);
+
     // Lookup employee record (exclude soft-deleted employees)
     const Employee = require('../models/Employee');
     const employee = await Employee.findOne({ user: user._id, deletedAt: null });
@@ -70,6 +72,14 @@ class AuthService {
       expiresAt: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000), // 7 days
     });
 
+    const companyObj = user.company?.toObject ? user.company.toObject() : user.company;
+    if (companyObj?.subscription && !Array.isArray(companyObj.subscription?.plan?.allowedModules)) {
+      const resolvedPlan = await resolveCompanyPlan(companyObj);
+      if (resolvedPlan) {
+        companyObj.subscription.plan = resolvedPlan;
+      }
+    }
+
     // Return user data without password
     const userData = {
       _id: user._id,
@@ -81,7 +91,7 @@ class AuthService {
       isActive: user.isActive,
       modulesAccess: user.modulesAccess || {},
       employeeId: employee?._id || null,
-      company: user.company,
+      company: companyObj,
     };
 
     return {
@@ -162,14 +172,7 @@ class AuthService {
     if (!user) {
       throw new AppError('User not found', 404);
     }
-    if (!user.company) {
-      const Company = require('../models/Company');
-      const owned = await Company.findOne({ owner: userId });
-      if (owned) {
-        user.company = owned;
-        await User.findByIdAndUpdate(userId, { company: owned._id });
-      }
-    }
+    await hydrateUserCompanyPlan(user);
 
 
     // Get employee record and keep the role aligned with its department.
@@ -183,6 +186,12 @@ class AuthService {
 
     // Return user with employee ID
     const userData = user.toObject();
+    if (userData.company?.subscription && !Array.isArray(userData.company.subscription?.plan?.allowedModules)) {
+      const resolvedPlan = await resolveCompanyPlan(userData.company);
+      if (resolvedPlan) {
+        userData.company.subscription.plan = resolvedPlan;
+      }
+    }
     const role = await Role.findOne({ slug: user.role }).lean();
     userData.role = role || { slug: user.role, name: user.role, modules: [] };
     userData.employeeId = employee?._id || null;
@@ -255,14 +264,7 @@ class AuthService {
       throw new AppError('User not found', 404);
     }
     
-    if (!user.company) {
-      const Company = require('../models/Company');
-      const owned = await Company.findOne({ owner: userId });
-      if (owned) {
-        user.company = owned;
-        await User.findByIdAndUpdate(userId, { company: owned._id });
-      }
-    }
+    await hydrateUserCompanyPlan(user);
 
     // Check if current password matches
     const isMatch = await user.matchPassword(currentPassword);
@@ -478,11 +480,13 @@ class AuthService {
     }
 
     // Create user
+    const creatorCompanyId = currentUser ? await getTenantCompanyId(currentUser).catch(() => null) : null;
     const user = await User.create({
       name,
       email: email.toLowerCase(),
       password,
       role: role || 'employee',
+      company: creatorCompanyId || null,
       modulesAccess: role === 'admin' ? modulesAccess || {} : {},
     });
 

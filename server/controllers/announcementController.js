@@ -39,7 +39,7 @@ exports.getAnnouncements = async (req, res) => {
       baseQuery.$and = andConditions;
     }
 
-    const query = await applyTenantScope(baseQuery, req.user, 'default');
+    const query = await applyTenantScope(baseQuery, req.user, 'announcement');
 
     const announcements = await Announcement.find(query)
       .populate('author', 'name email avatar')
@@ -127,7 +127,7 @@ exports.createAnnouncement = async (req, res) => {
 exports.toggleLike = async (req, res) => {
   try {
     if (!mongoose.isValidObjectId(req.params.id)) throw fail('Invalid announcement id', 400);
-    const announcement = await Announcement.findOne(await applyTenantScope({ _id: req.params.id }, req.user, 'default'));
+    const announcement = await Announcement.findOne(await applyTenantScope({ _id: req.params.id }, req.user, 'announcement'));
     if (!announcement) throw fail('Announcement not found', 404);
 
     const userId = req.user._id;
@@ -163,7 +163,7 @@ exports.addComment = async (req, res) => {
       throw fail('Comment text cannot be empty', 400);
     }
 
-    const announcement = await Announcement.findOne(await applyTenantScope({ _id: req.params.id }, req.user, 'default'));
+    const announcement = await Announcement.findOne(await applyTenantScope({ _id: req.params.id }, req.user, 'announcement'));
     if (!announcement) throw fail('Announcement not found', 404);
 
     announcement.comments.push({
@@ -192,7 +192,7 @@ exports.addComment = async (req, res) => {
 exports.deleteAnnouncement = async (req, res) => {
   try {
     if (!mongoose.isValidObjectId(req.params.id)) throw fail('Invalid announcement id', 400);
-    const announcement = await Announcement.findOne(await applyTenantScope({ _id: req.params.id }, req.user, 'default'));
+    const announcement = await Announcement.findOne(await applyTenantScope({ _id: req.params.id }, req.user, 'announcement'));
     if (!announcement) throw fail('Announcement not found', 404);
 
     if (!isAdmin(req.user) && String(announcement.author) !== String(req.user._id)) {

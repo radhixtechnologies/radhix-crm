@@ -85,7 +85,7 @@ exports.getTasks = asyncHandler(async (req, res) => {
     }
   }
 
-  query = await applyTenantScope(query, req.user, 'attendance');
+  query = await applyTenantScope(query, req.user, 'task');
 
   let tasks;
   if (req.query.department && (roleCategory === 'admin' || roleCategory === 'super_admin')) {
@@ -167,7 +167,7 @@ exports.createTask = asyncHandler(async (req, res) => {
   let assignedToId;
   const roleCategory = getRoleCategory(req.user);
 
-  const currentEmployee = await Employee.findOne({ user: req.user._id, deletedAt: null });
+  const currentEmployee = await ensureEmployeeForUser(req.user);
 
   if (roleCategory === 'employee') {
     if (!currentEmployee) {
@@ -224,7 +224,7 @@ exports.updateTask = asyncHandler(async (req, res) => {
   if (!mongoose.isValidObjectId(req.params.id)) {
     throw new AppError('Invalid task id', 400);
   }
-  const task = await Task.findOne(await applyTenantScope({ _id: req.params.id }, req.user, 'attendance'));
+  const task = await Task.findOne(await applyTenantScope({ _id: req.params.id }, req.user, 'task'));
 
   if (!task) {
     throw new AppError('Task not found', 404);
@@ -233,7 +233,7 @@ exports.updateTask = asyncHandler(async (req, res) => {
   const userRole = getRoleSlug(req.user);
 
   if (userRole === 'employee') {
-    const employee = await Employee.findOne({ user: req.user._id, deletedAt: null });
+    const employee = await ensureEmployeeForUser(req.user);
     if (!employee || task.assignedTo.toString() !== employee._id.toString()) {
       throw new AppError('Not authorized to update this task', 403);
     }
@@ -289,7 +289,7 @@ exports.submitTask = asyncHandler(async (req, res) => {
   if (!mongoose.isValidObjectId(req.params.id)) {
     throw new AppError('Invalid task id', 400);
   }
-  const task = await Task.findOne(await applyTenantScope({ _id: req.params.id }, req.user, 'attendance'));
+  const task = await Task.findOne(await applyTenantScope({ _id: req.params.id }, req.user, 'task'));
 
   if (!task) {
     throw new AppError('Task not found', 404);
@@ -336,7 +336,7 @@ exports.approveTask = asyncHandler(async (req, res) => {
   if (!mongoose.isValidObjectId(req.params.id)) {
     throw new AppError('Invalid task id', 400);
   }
-  const task = await Task.findOne(await applyTenantScope({ _id: req.params.id }, req.user, 'attendance'));
+  const task = await Task.findOne(await applyTenantScope({ _id: req.params.id }, req.user, 'task'));
 
   if (!task) {
     throw new AppError('Task not found', 404);
@@ -391,7 +391,7 @@ exports.rejectTask = asyncHandler(async (req, res) => {
     throw new AppError('Invalid task id', 400);
   }
   const { rejectionReason } = req.body;
-  const task = await Task.findOne(await applyTenantScope({ _id: req.params.id }, req.user, 'attendance'));
+  const task = await Task.findOne(await applyTenantScope({ _id: req.params.id }, req.user, 'task'));
 
   if (!task) {
     throw new AppError('Task not found', 404);
@@ -446,7 +446,7 @@ exports.getTask = asyncHandler(async (req, res) => {
   if (!mongoose.isValidObjectId(req.params.id)) {
     throw new AppError('Invalid task id', 400);
   }
-  const task = await Task.findOne(await applyTenantScope({ _id: req.params.id }, req.user, 'attendance'))
+  const task = await Task.findOne(await applyTenantScope({ _id: req.params.id }, req.user, 'task'))
     .populate({ path: 'assignedTo', select: 'employeeId designation department user', populate: { path: 'user', select: 'name email' } })
     .populate('assignedBy', 'name email')
     .populate('createdBy', 'name email role')
@@ -459,12 +459,12 @@ exports.getTask = asyncHandler(async (req, res) => {
   const roleCategory = getRoleCategory(req.user);
 
   if (roleCategory === 'employee') {
-    const employee = await Employee.findOne({ user: req.user._id, deletedAt: null });
+    const employee = await ensureEmployeeForUser(req.user);
     const assignedId = String(task.assignedTo?._id || task.assignedTo || '');
     if (!employee || assignedId !== String(employee._id)) {
       throw new AppError('Not authorized to view this task', 403);
     }
-    if (task.roleOfCreator !== 'employee') {
+    if (task.roleOfCreator === 'super_admin') {
       throw new AppError('Not authorized to view this task', 403);
     }
   } else if (roleCategory === 'admin') {

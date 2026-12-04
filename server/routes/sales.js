@@ -25,6 +25,8 @@ const {
   downloadLeadTemplate,
   previewLeads,
   importLeads,
+  previewTextLeads,
+  importTextLeads,
   exportLeads,
 } = require('../controllers/sales/leadImportController');
 
@@ -136,6 +138,8 @@ router.use(protect);
 router.get('/leads/import/template', checkModuleAccess('sales'), downloadLeadTemplate);
 router.get('/leads/export/csv', checkModuleAccess('sales'), exportLeads);
 router.post('/leads/import/preview', checkModuleAccess('sales'), uploadLeadImport, previewLeads);
+router.post('/leads/import/text/preview', checkModuleAccess('sales'), previewTextLeads);
+router.post('/leads/import/text', checkModuleAccess('sales'), importTextLeads);
 router.post('/leads/import', checkModuleAccess('sales'), uploadLeadImport, importLeads);
 router.get('/lead-owners', checkModuleAccess('sales'), getLeadOwners);
 

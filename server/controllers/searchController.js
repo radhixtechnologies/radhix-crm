@@ -54,7 +54,7 @@ exports.globalSearch = async (req, res) => {
       : Promise.resolve([]);
 
     const contactQueryPromise = canSearchSales
-      ? applyTenantScope(withSalesOwner({ $or: [{ firstName: regex }, { lastName: regex }, { email: regex }, { company: regex }] }), user, 'default')
+      ? applyTenantScope(withSalesOwner({ $or: [{ firstName: regex }, { lastName: regex }, { email: regex }, { company: regex }] }), user, 'contact')
           .then((q) => Contact.find(q).select('firstName lastName email company').limit(8).lean())
       : Promise.resolve([]);
 

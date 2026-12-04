@@ -571,7 +571,7 @@ const AppRoutes = () => {
       <Route
         path="/employees/me"
         element={
-          <ProtectedRoute requiredModule="employee">
+          <ProtectedRoute>
             <Layout>
               <EmployeeProfile />
             </Layout>

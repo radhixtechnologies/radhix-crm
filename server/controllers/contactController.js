@@ -22,7 +22,7 @@ const buildContactAccessQuery = async (baseQuery, user) => {
             : { assignedTo: { $in: assigneeIds } };
         query = intersectQuery(query, ownerCond);
     }
-    return applyTenantScope(query, user, 'default');
+    return applyTenantScope(query, user, 'contact');
 };
 
 const canAccessContactOrLead = async (doc, user) => {
@@ -146,7 +146,7 @@ exports.getContactById = async (req, res) => {
         if (!mongoose.isValidObjectId(req.params.id)) {
             return res.status(400).json({ success: false, error: { code: 'INVALID_ID', message: 'Invalid contact id' } });
         }
-        const contact = await Contact.findOne(await applyTenantScope({ _id: req.params.id }, req.user, 'default'))
+        const contact = await Contact.findOne(await applyTenantScope({ _id: req.params.id }, req.user, 'contact'))
             .populate({
                 path: 'assignedTo',
                 select: 'employeeId user department designation',
@@ -209,7 +209,7 @@ exports.createContact = async (req, res) => {
         const companyId = await getTenantCompanyId(req.user);
         const payload = { ...(req.body || {}) };
         delete payload._id;
-        delete payload.company;
+        delete payload.tenantCompany;
         const isManager = isTeamManagerOrAdmin(req.user);
         const { ownEmpId } = await resolveOwnAssigneeIds(req.user);
         if (!isManager) {
@@ -220,7 +220,8 @@ exports.createContact = async (req, res) => {
         }
         const contactData = {
             ...payload,
-            company: companyId || null,
+            company: payload.company || 'Individual',
+            tenantCompany: companyId || null,
             createdBy: req.user._id,
         };
 
@@ -289,7 +290,7 @@ exports.updateContact = async (req, res) => {
         // Update contact
         const updates = { ...(req.body || {}) };
         delete updates._id;
-        delete updates.company;
+        delete updates.tenantCompany;
         delete updates.createdBy;
         if (!isTeamManagerOrAdmin(req.user)) {
             delete updates.assignedTo;

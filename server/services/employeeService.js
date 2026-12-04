@@ -8,7 +8,7 @@ const buildQuery = require('../utils/buildQuery');
 const { addSuperAdminFilter, canAccessEmployeeResource, filterSuperAdminEmployees } = require('../utils/roleFilter');
 const permissionService = require('./permissionService');
 const syncEmployeeUserRole = require('../utils/syncEmployeeUserRole');
-const { applyTenantScope, getTenantCompanyId, getTenantUserAndEmployeeIds } = require('../utils/tenantHelper');
+const { applyTenantScope, getTenantCompanyId, getTenantUserAndEmployeeIds, invalidateTenantCache } = require('../utils/tenantHelper');
 
 /**
  * Employee Service
@@ -378,6 +378,10 @@ class EmployeeService {
         if (existingEmployee) {
           throw new AppError('Employee already exists for this email', 400);
         }
+        if (creatorCompanyId && !userToUse.company) {
+          userToUse.company = creatorCompanyId;
+          await userToUse.save();
+        }
       }
     } else {
       throw new AppError('Either userId or email is required', 400);
@@ -395,6 +399,7 @@ class EmployeeService {
     delete data.password;
 
     const employee = await employeeRepository.create(employeeData);
+    if (creatorCompanyId) invalidateTenantCache(creatorCompanyId);
 
     // Create leave balance for new employee with default values
     const currentYear = new Date().getFullYear();

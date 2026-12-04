@@ -57,8 +57,25 @@ async function getTenantCompanyId(user) {
   if (owned) {
     const compId = owned._id.toString();
     setCached(tenantCompanyCache, userIdStr, compId);
-    await User.findByIdAndUpdate(user._id, { company: owned._id });
+    if (typeof User?.findByIdAndUpdate === 'function') {
+      await User.findByIdAndUpdate(user._id, { company: owned._id }).catch(() => {});
+    }
     return compId;
+  }
+
+  // Fallback to Employee.company when User.company wasn't synced yet
+  const Employee = require('../models/Employee');
+  if (typeof Employee?.findOne === 'function') {
+    const emp = await Employee.findOne({ user: user._id, deletedAt: null }).select('company').lean?.()
+      || await Employee.findOne({ user: user._id, deletedAt: null }).select('company');
+    if (emp?.company) {
+      const empCompId = emp.company._id ? emp.company._id.toString() : emp.company.toString();
+      setCached(tenantCompanyCache, userIdStr, empCompId);
+      if (typeof User?.findByIdAndUpdate === 'function') {
+        await User.findByIdAndUpdate(user._id, { company: emp.company }).catch(() => {});
+      }
+      return empCompId;
+    }
   }
 
   setCached(tenantCompanyCache, userIdStr, null, 10000);
@@ -139,19 +156,51 @@ async function applyTenantScope(query = {}, user, modelType = 'default') {
         ? { $and: [query, { employee: ownEmpId }] }
         : { employee: ownEmpId };
     }
-    if (modelType === 'lead') {
+    if (modelType === 'task') {
+      const Employee = require('../models/Employee');
+      const selfEmp = await Employee.findOne({ user: user._id, deletedAt: null }).select('_id');
+      const cond = {
+        $or: [
+          { createdBy: user._id },
+          ...(selfEmp ? [{ assignedTo: selfEmp._id }] : []),
+        ],
+      };
+      return query && Object.keys(query).length > 0
+        ? { $and: [query, cond] }
+        : cond;
+    }
+    if (modelType === 'goal') {
+      const Employee = require('../models/Employee');
+      const selfEmp = await Employee.findOne({ user: user._id, deletedAt: null }).select('_id');
+      const cond = {
+        $or: [
+          { assignedBy: user._id },
+          ...(selfEmp ? [{ assignedTo: selfEmp._id }, { employee: selfEmp._id }] : []),
+        ],
+      };
+      return query && Object.keys(query).length > 0
+        ? { $and: [query, cond] }
+        : cond;
+    }
+    if (modelType === 'announcement') {
+      const cond = { author: user._id };
+      return query && Object.keys(query).length > 0
+        ? { $and: [query, cond] }
+        : cond;
+    }
+    if (modelType === 'lead' || modelType === 'followup' || modelType === 'client' || modelType === 'contact') {
       const Employee = require('../models/Employee');
       const selfEmp = await Employee.findOne({ user: user._id, deletedAt: null }).select('_id');
       const assigneeIds = selfEmp ? [selfEmp._id, user._id] : [user._id];
-      const leadOwnCondition = {
+      const ownCondition = {
         $or: [
           { createdBy: user._id },
           { assignedTo: { $in: assigneeIds } },
         ],
       };
       return query && Object.keys(query).length > 0
-        ? { $and: [query, leadOwnCondition] }
-        : leadOwnCondition;
+        ? { $and: [query, ownCondition] }
+        : ownCondition;
     }
     return query && Object.keys(query).length > 0
       ? { $and: [query, { createdBy: user._id }] }
@@ -172,6 +221,29 @@ async function applyTenantScope(query = {}, user, modelType = 'default') {
   } else if (modelType === 'attendance' || modelType === 'leave') {
     tenantCondition = {
       employee: { $in: employeeIds.length > 0 ? employeeIds : [new mongoose.Types.ObjectId()] },
+    };
+  } else if (modelType === 'task') {
+    tenantCondition = {
+      $or: [
+        { createdBy: { $in: userIds } },
+        { assignedBy: { $in: userIds } },
+        ...(employeeIds.length ? [{ assignedTo: { $in: employeeIds } }] : []),
+      ],
+    };
+  } else if (modelType === 'goal') {
+    tenantCondition = {
+      $or: [
+        { company: compObjId },
+        { assignedBy: { $in: userIds } },
+        ...(employeeIds.length ? [{ assignedTo: { $in: employeeIds } }, { employee: { $in: employeeIds } }] : []),
+      ],
+    };
+  } else if (modelType === 'announcement') {
+    tenantCondition = {
+      $or: [
+        { company: compObjId },
+        { author: { $in: userIds } },
+      ],
     };
   } else if (modelType === 'realEstateProperty') {
     tenantCondition = {
@@ -202,6 +274,29 @@ async function applyTenantScope(query = {}, user, modelType = 'default') {
         { tenantCompany: compObjId },
         { createdBy: { $in: userIds } },
         ...(userIds.length ? [{ assignedTo: { $in: userIds } }] : []),
+      ],
+    };
+  } else if (modelType === 'followup') {
+    const isMgr = isTeamManagerOrAdmin(user);
+    const { assigneeIds } = isMgr ? { assigneeIds: [] } : await resolveOwnAssigneeIds(user);
+    const assigneeScope = isMgr ? [...employeeIds, ...userIds] : assigneeIds;
+    tenantCondition = {
+      $or: [
+        { company: compObjId },
+        { createdBy: { $in: userIds } },
+        ...(assigneeScope.length ? [{ assignedTo: { $in: assigneeScope } }] : []),
+      ],
+    };
+  } else if (modelType === 'client' || modelType === 'contact') {
+    const isMgr = isTeamManagerOrAdmin(user);
+    const { assigneeIds } = isMgr ? { assigneeIds: [] } : await resolveOwnAssigneeIds(user);
+    const assigneeScope = isMgr ? [...employeeIds, ...userIds] : assigneeIds;
+    tenantCondition = {
+      $or: [
+        { tenantCompany: compObjId },
+        { company: compObjId },
+        { createdBy: { $in: userIds } },
+        ...(assigneeScope.length ? [{ assignedTo: { $in: assigneeScope } }] : []),
       ],
     };
   } else if (modelType === 'vendor' || modelType === 'quotation' || modelType === 'proposal') {
@@ -306,6 +401,81 @@ async function resolveOwnAssigneeIds(user) {
   return { ownUserId, ownEmpId, assigneeIds };
 }
 
+const DEFAULT_PLAN_MODULES_BY_SLUG = {
+  starter: ['dashboard', 'employee', 'sales', 'hrm', 'finance'],
+  pro: ['dashboard', 'employee', 'sales', 'hrm', 'finance', 'operations', 'reports', 'marketing', 'inventory', 'support', 'reports_analytics'],
+  enterprise: ['dashboard', 'employee', 'sales', 'hrm', 'finance', 'operations', 'reports', 'marketing', 'inventory', 'support', 'reports_analytics', 'settings'],
+};
+
+/**
+ * Resolve a SubscriptionPlan object for a company when subscription.plan was not populated
+ * or had empty modules in legacy database documents.
+ *
+ * @param {Object} company
+ * @returns {Promise<Object|null>}
+ */
+async function resolveCompanyPlan(company) {
+  const existingPlan = company?.subscription?.plan;
+  if (existingPlan && Array.isArray(existingPlan.allowedModules) && existingPlan.allowedModules.length > 0) {
+    return existingPlan;
+  }
+
+  const slug = String(company?.subscription?.planSlug || existingPlan?.slug || '').toLowerCase().trim();
+  const SubscriptionPlan = require('../models/SubscriptionPlan');
+
+  if (existingPlan && mongoose.isValidObjectId(existingPlan?._id || existingPlan)) {
+    const byId = await SubscriptionPlan.findById(existingPlan._id || existingPlan).lean().catch(() => null);
+    if (byId && Array.isArray(byId.allowedModules) && byId.allowedModules.length > 0) {
+      return byId;
+    }
+  }
+
+  if (slug) {
+    const bySlug = await SubscriptionPlan.findOne({ slug }).lean().catch(() => null);
+    if (bySlug && Array.isArray(bySlug.allowedModules) && bySlug.allowedModules.length > 0) {
+      return bySlug;
+    }
+    if (DEFAULT_PLAN_MODULES_BY_SLUG[slug]) {
+      return { slug, allowedModules: DEFAULT_PLAN_MODULES_BY_SLUG[slug] };
+    }
+  }
+
+  if (company?._id || existingPlan?._id) {
+    return { slug: slug || 'starter', allowedModules: DEFAULT_PLAN_MODULES_BY_SLUG.starter };
+  }
+
+  return existingPlan || null;
+}
+
+/**
+ * Hydrate user.company (owner or employee record fallback) with populated subscription.plan.
+ *
+ * @param {Object} user
+ * @returns {Promise<Object|null>}
+ */
+async function hydrateUserCompanyPlan(user) {
+  if (!user || typeof user !== 'object') return null;
+
+  if (!user.company) {
+    let company = await Company.findOne({ owner: user._id }).populate('subscription.plan');
+    if (!company) {
+      const Employee = require('../models/Employee');
+      const emp = await Employee.findOne({ user: user._id, deletedAt: null }).select('company').lean();
+      if (emp?.company) {
+        company = await Company.findById(emp.company).populate('subscription.plan');
+      }
+    }
+    if (company) {
+      user.company = company;
+      await User.findByIdAndUpdate(user._id, { company: company._id });
+    }
+  } else if (typeof user.company.populate === 'function' && user.company.subscription?.plan && !Array.isArray(user.company.subscription.plan.allowedModules)) {
+    await user.company.populate('subscription.plan');
+  }
+
+  return user.company || null;
+}
+
 module.exports = {
   getTenantCompanyId,
   getTenantUserAndEmployeeIds,
@@ -316,4 +486,6 @@ module.exports = {
   isTeamManagerOrAdmin,
   intersectQuery,
   resolveOwnAssigneeIds,
+  resolveCompanyPlan,
+  hydrateUserCompanyPlan,
 };

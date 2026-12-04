@@ -1,5 +1,4 @@
 import { useState, useEffect } from 'react';
-import { useAuth } from '../../context/AuthContext';
 import { employeeService } from '../../services/employeeService';
 import { FiPlus, FiCalendar, FiFileText, FiInfo, FiChevronDown, FiChevronUp, FiCheckCircle, FiClock, FiX } from 'react-icons/fi';
 import Modal from '../../components/common/Modal';
@@ -9,7 +8,6 @@ import dayjs from 'dayjs';
 import '../../styles/employee/leaves.css';
 
 const MyLeaves = () => {
-    const { user } = useAuth();
     const [leaves, setLeaves] = useState([]);
     const [initialLoading, setInitialLoading] = useState(true);
     const [loading, setLoading] = useState(false);
@@ -29,7 +27,6 @@ const MyLeaves = () => {
     useEffect(() => {
         fetchLeaves(true);
         fetchLeaveBalance();
-        // eslint-disable-next-line react-hooks/exhaustive-deps
     }, []);
 
     const fetchLeaves = async (isInitialLoad = false) => {
@@ -52,23 +49,13 @@ const MyLeaves = () => {
 
     const fetchLeaveBalance = async () => {
         try {
-            const employeesResponse = await employeeService.getEmployees();
-            if (employeesResponse.data.success && employeesResponse.data.data.length > 0) {
-                const userId = user?._id || user?.id;
-                const userIdString = userId?.toString();
-
-                const emp = employeesResponse.data.data.find(e => {
-                    const empUserId = e.user?._id || e.user?.id;
-                    const empUserIdString = empUserId?.toString();
-                    return empUserIdString === userIdString;
-                });
-
-                if (emp && emp._id) {
-                    setEmployeeId(emp._id);
-                    const response = await employeeService.getLeaveBalance(emp._id, {});
-                    if (response.data.success) {
-                        setLeaveBalance(response.data.data);
-                    }
+            const profileRes = await employeeService.getMyProfile();
+            const emp = profileRes.data?.data;
+            if (emp?._id) {
+                setEmployeeId(emp._id);
+                const response = await employeeService.getLeaveBalance(emp._id, {});
+                if (response.data.success) {
+                    setLeaveBalance(response.data.data);
                 }
             }
         } catch (error) {

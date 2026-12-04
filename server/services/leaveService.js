@@ -2,6 +2,7 @@ const leaveRepository = require('../repositories/leaveRepository');
 const leaveBalanceRepository = require('../repositories/leaveBalanceRepository');
 const leaveBalanceService = require('../services/leaveBalanceService');
 const employeeRepository = require('../repositories/employeeRepository');
+const { ensureEmployeeForUser } = require('../utils/employeeHelper');
 const AppError = require('../utils/AppError');
 const buildQuery = require('../utils/buildQuery');
 
@@ -63,7 +64,7 @@ class LeaveService {
     if (roleSlug === 'employee' || roleSlug === 'sales_employee' || 
         roleSlug === 'hrm_employee' || roleSlug === 'finance_employee' ||
         roleSlug === 'operations_employee' || roleSlug === 'management_employee') {
-      const currentEmployee = await employeeRepository.findByUserId(user._id);
+      const currentEmployee = await employeeRepository.findByUserId(user._id) || await ensureEmployeeForUser(user).catch(() => null);
       if (!currentEmployee) {
         throw new AppError('Employee record not found', 404);
       }
@@ -299,7 +300,7 @@ class LeaveService {
     if (roleSlug === 'employee' || roleSlug === 'sales_employee' || 
         roleSlug === 'hrm_employee' || roleSlug === 'finance_employee' ||
         roleSlug === 'operations_employee' || roleSlug === 'management_employee') {
-      const employee = await employeeRepository.findByUserId(user._id);
+      const employee = await employeeRepository.findByUserId(user._id) || await ensureEmployeeForUser(user).catch(() => null);
       if (!employee) {
         throw new AppError('Employee record not found', 404);
       }
@@ -386,7 +387,7 @@ class LeaveService {
     if (roleSlug === 'employee' || roleSlug === 'sales_employee' || 
         roleSlug === 'hrm_employee' || roleSlug === 'finance_employee' ||
         roleSlug === 'operations_employee' || roleSlug === 'management_employee') {
-      const employee = await employeeRepository.findByUserId(user._id);
+      const employee = await employeeRepository.findByUserId(user._id) || await ensureEmployeeForUser(user).catch(() => null);
       if (!employee) {
         throw new AppError('Employee record not found', 404);
       }
@@ -432,7 +433,7 @@ class LeaveService {
     if (roleSlug === 'employee' || roleSlug === 'sales_employee' || 
         roleSlug === 'hrm_employee' || roleSlug === 'finance_employee' ||
         roleSlug === 'operations_employee' || roleSlug === 'management_employee') {
-      const employee = await employeeRepository.findByUserId(user._id);
+      const employee = await employeeRepository.findByUserId(user._id) || await ensureEmployeeForUser(user).catch(() => null);
       if (!employee) {
         throw new AppError('Employee record not found', 404);
       }

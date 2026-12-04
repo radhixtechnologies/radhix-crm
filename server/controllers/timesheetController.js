@@ -1,11 +1,12 @@
 const Employee = require('../models/Employee');
 const Timesheet = require('../models/Timesheet');
 const logActivity = require('../utils/activityLogger');
-const { requireEmployee } = require('../utils/employeeHelper');
+const { requireEmployee, ensureEmployeeForUser } = require('../utils/employeeHelper');
 const { asyncHandler } = require('../utils/asyncHandler');
 const AppError = require('../utils/AppError');
 const buildQuery = require('../utils/buildQuery');
 const { filterSuperAdminData, canAccessEmployeeResource } = require('../utils/roleFilter');
+const { applyTenantScope, isTeamManagerOrAdmin } = require('../utils/tenantHelper');
 
 // Helper function to get role slug from user object
 const getRoleSlug = (user) => {
@@ -20,29 +21,39 @@ exports.getTimesheets = asyncHandler(async (req, res) => {
   // Use query builder to build advanced filters
   let { query, options: queryOptions } = buildQuery.buildTimesheetQuery(req.query);
 
-  // Get current user's employee record
-  const currentEmployee = await Employee.findOne({ user: req.user._id });
+  // Get or ensure current user's employee record
+  const currentEmployee = await ensureEmployeeForUser(req.user);
   if (!currentEmployee) {
     throw new AppError('Employee record not found', 404);
   }
 
   const userRole = getRoleSlug(req.user);
-  const employee = await Employee.findOne({ user: req.user._id });
+  const isManager = isTeamManagerOrAdmin(req.user);
 
   // Role-based filtering
-  if (userRole === 'super_admin' || userRole === 'hrm_admin') {
-    // Super Admin & HRM Admin: see everything by default
+  if (!isManager) {
+    query.$or = [
+      { employee: currentEmployee._id },
+      { createdBy: req.user._id },
+    ];
+  } else if (userRole === 'super_admin' || userRole === 'hrm_admin') {
     if (req.query.view === 'my') {
-      query.createdBy = req.user._id;
+      query.$or = [
+        { employee: currentEmployee._id },
+        { createdBy: req.user._id },
+      ];
     }
-  } else if (userRole === 'admin' || userRole?.endsWith('_admin')) {
-    // Other Admins: see theirs + department by default, OR only theirs if view=my
+  } else {
     if (req.query.view === 'my') {
-      query.createdBy = req.user._id;
+      query.$or = [
+        { employee: currentEmployee._id },
+        { createdBy: req.user._id },
+      ];
     } else {
-      const dept = employee ? employee.department : req.user.department;
+      const dept = currentEmployee.department || req.user.department;
       if (dept) {
-        const deptEmployees = await Employee.find({ department: dept }).select('_id');
+        const deptEmpFilter = await applyTenantScope({ department: dept, deletedAt: null }, req.user, 'employee');
+        const deptEmployees = await Employee.find(deptEmpFilter).select('_id');
         const deptEmpIds = deptEmployees.map(e => e._id);
 
         query.$or = [
@@ -50,13 +61,15 @@ exports.getTimesheets = asyncHandler(async (req, res) => {
           { createdBy: req.user._id }
         ];
       } else {
-        query.createdBy = req.user._id;
+        query.$or = [
+          { employee: currentEmployee._id },
+          { createdBy: req.user._id },
+        ];
       }
     }
-  } else {
-    // Normal employees see only their own
-    query.createdBy = req.user._id;
   }
+
+  query = await applyTenantScope(query, req.user, 'attendance');
 
   // Handle department filtering for admin/super admin/hrm_admin
   let timesheets;
@@ -168,8 +181,8 @@ exports.createTimesheet = asyncHandler(async (req, res) => {
     throw new AppError('Hours must be between 0 and 24', 400);
   }
 
-  // Get employee record for the current user
-  const employee = await Employee.findOne({ user: req.user._id });
+  // Get or ensure employee record for the current user
+  const employee = await ensureEmployeeForUser(req.user);
   if (!employee) {
     throw new AppError('Employee record not found', 404);
   }

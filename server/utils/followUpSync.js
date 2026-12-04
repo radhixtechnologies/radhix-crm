@@ -1,6 +1,7 @@
 const mongoose = require('mongoose');
 const Employee = require('../models/Employee');
 const FollowUp = require('../models/FollowUp');
+const { getTenantCompanyId } = require('./tenantHelper');
 
 /**
  * Get IST (+05:30) day boundaries expressed as normalized UTC day timestamps
@@ -151,6 +152,11 @@ const recordLeadRemarkAndFollowUp = async ({
   lead.lastActivityDate = now;
   lead.updatedAt = now;
 
+  const effectiveCompanyId = lead.tenantCompany || (user?._id ? await getTenantCompanyId(user).catch(() => null) : null) || null;
+  if (!lead.tenantCompany && effectiveCompanyId) {
+    lead.tenantCompany = effectiveCompanyId;
+  }
+
   if (parsedDate) {
     lead.followUpDate = parsedDate;
     lead.followUpTime = cleanTime;
@@ -176,6 +182,7 @@ const recordLeadRemarkAndFollowUp = async ({
 
     const assignee = await findEmployeeRecord(assignedTo || lead.assignedTo, user?._id);
     createdFollowUp = await FollowUp.create({
+      company: effectiveCompanyId,
       type: 'lead',
       relatedId: lead._id,
       title: String(nextFollowUpTitle || '').trim() || `Follow-up: ${lead.name}`,

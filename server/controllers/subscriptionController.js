@@ -1,5 +1,5 @@
 const mongoose = require('mongoose');
-const { getTenantUserAndEmployeeIds } = require('../utils/tenantHelper');
+const { getTenantUserAndEmployeeIds, hydrateUserCompanyPlan } = require('../utils/tenantHelper');
 const SubscriptionPlan = require('../models/SubscriptionPlan');
 const Company = require('../models/Company');
 const User = require('../models/User');
@@ -135,14 +135,33 @@ const ensureDefaultPlans = async () => {
       );
     }
   }
+
+  // Repair any custom or legacy plans missing empty allowedModules or core employee/dashboard access
+  await SubscriptionPlan.updateMany(
+    { $or: [{ allowedModules: { $exists: false } }, { allowedModules: { $size: 0 } }] },
+    { $set: { allowedModules: DEFAULT_PLANS[0].allowedModules } }
+  );
+  await SubscriptionPlan.updateMany(
+    { allowedModules: { $nin: ['all', 'employee'] } },
+    { $addToSet: { allowedModules: { $each: ['dashboard', 'employee'] } } }
+  );
 };
 exports.ensureDefaultPlans = ensureDefaultPlans;
 
 // Helper to get or create company for current user
 const getOrCreateCompanyForUser = async (user) => {
+  await hydrateUserCompanyPlan(user);
   if (user.company) {
-    const existing = await Company.findById(user.company).populate('subscription.plan');
+    const existing = await Company.findById(user.company?._id || user.company).populate('subscription.plan');
     if (existing) return existing;
+  }
+
+  // Only company owners / admins should auto-provision an organization workspace
+  const roleSlug = typeof user.role === 'object' ? user.role?.slug : user.role;
+  if (roleSlug && !['super_admin', 'admin'].includes(roleSlug)) {
+    const err = new Error('Your account is not linked to a company workspace yet.');
+    err.statusCode = 403;
+    throw err;
   }
 
   // Create default company

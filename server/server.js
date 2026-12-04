@@ -8,6 +8,7 @@ const connectDB = require('./config/db');
 const { startReminderCron } = require('./utils/reminderCron');
 const { validateJwtSecret } = require('./utils/jwtSecret');
 const migrateExpenseTypes = require('./utils/expenseTypeMigration');
+const migrateTenantOwnershipBackfill = require('./utils/tenantBackfillMigration');
 
 // Load environment variables
 dotenv.config({ path: path.join(__dirname, '.env') });
@@ -319,6 +320,7 @@ const startServer = async () => {
     }
     await require('./controllers/subscriptionController').ensureDefaultPlans();
     await migrateExpenseTypes();
+    await migrateTenantOwnershipBackfill();
 
     // Get port and host from environment or use defaults
     const PORT = process.env.PORT || 5000;

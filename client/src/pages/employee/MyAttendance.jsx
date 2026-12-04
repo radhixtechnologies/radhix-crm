@@ -183,15 +183,29 @@ const MyAttendance = () => {
             const secs = totalSeconds % 60;
             return `${hrs}h ${mins}m ${secs}s`;
         }
-        if (inTime && outTime) {
-            const diff = new Date(outTime) - new Date(inTime);
+        if (inTime) {
+            const endMs = outTime ? new Date(outTime).getTime() : Date.now();
+            const diff = Math.max(0, endMs - new Date(inTime).getTime());
             const hrs = Math.floor(diff / 3600000);
             const mins = Math.floor((diff % 3600000) / 60000);
             const secs = Math.floor((diff % 60000) / 1000);
-            return `${hrs}h ${mins}m ${secs}s`;
+            return outTime ? `${hrs}h ${mins}m ${secs}s` : `${hrs}h ${mins}m (Live)`;
         }
         return '-';
     };
+
+    const totalLoggedHours = Math.round(
+        attendanceHistory.reduce((sum, item) => {
+            if (item.hoursWorked) return sum + Number(item.hoursWorked);
+            if (item.checkIn && !item.checkOut) {
+                return sum + Math.max(0, (Date.now() - new Date(item.checkIn).getTime()) / 3600000);
+            }
+            if (item.checkIn && item.checkOut) {
+                return sum + Math.max(0, (new Date(item.checkOut).getTime() - new Date(item.checkIn).getTime()) / 3600000);
+            }
+            return sum;
+        }, 0) * 10
+    ) / 10;
 
     if (initialLoading) return <Loader />;
 
@@ -341,6 +355,39 @@ const MyAttendance = () => {
                         </div>
                         <div style={{ fontSize: '13px', color: '#6b7280', fontWeight: '500' }}>
                             Absent
+                        </div>
+                    </div>
+                </div>
+
+                {/* Hours Logged */}
+                <div style={{
+                    background: 'white',
+                    border: '1px solid #e5e7eb',
+                    borderRadius: '12px',
+                    padding: '20px 24px',
+                    display: 'flex',
+                    alignItems: 'center',
+                    gap: '16px'
+                }}>
+                    <div style={{
+                        width: '48px',
+                        height: '48px',
+                        borderRadius: '12px',
+                        background: 'linear-gradient(135deg, #f59e0b 0%, #d97706 100%)',
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                        color: 'white',
+                        fontSize: '20px'
+                    }}>
+                        <FiClock />
+                    </div>
+                    <div>
+                        <div style={{ fontSize: '24px', fontWeight: '700', color: '#111827' }}>
+                            {totalLoggedHours}h
+                        </div>
+                        <div style={{ fontSize: '13px', color: '#6b7280', fontWeight: '500' }}>
+                            Hours Worked
                         </div>
                     </div>
                 </div>

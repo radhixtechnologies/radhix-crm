@@ -71,25 +71,10 @@ const MyPerformanceReview = () => {
         return;
       }
 
-      // First try to fetch employee specifically for this user
-      let response = await employeeService.getEmployees({ user: userId });
-      let emp = null;
+      const profileRes = await employeeService.getMyProfile();
+      const emp = profileRes.data?.data;
 
-      if (response.data.success && response.data.data.length > 0) {
-        emp = response.data.data[0];
-      } else {
-        // Fallback: If querying by user fails, fetch a larger list
-        response = await employeeService.getEmployees({ limit: 500 });
-        if (response.data.success && response.data.data.length > 0) {
-          const userIdString = userId.toString();
-          emp = response.data.data.find(e => {
-            const empUserId = e.user?._id || e.user?.id;
-            return empUserId?.toString() === userIdString;
-          });
-        }
-      }
-
-      if (emp) {
+      if (emp?._id) {
         setEmployeeId(emp._id);
         // Loading is left to be toggled by fetchReviews, which will trigger since employeeId changed
       } else {

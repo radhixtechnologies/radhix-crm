@@ -7,6 +7,7 @@ const FollowUp = require('../../models/FollowUp');
 const Notification = require('../../models/Notification');
 const { executeWorkflowEngine } = require('../workflowController');
 const { applyTenantScope, getTenantCompanyId } = require('../../utils/tenantHelper');
+const { ensureEmployeeForUser } = require('../../utils/employeeHelper');
 const { getIstDayRange, parseFollowUpDate, recordLeadRemarkAndFollowUp } = require('../../utils/followUpSync');
 const { intakeLeadWithRouting } = require('../../utils/leadIntake');
 const logActivity = require('../../utils/activityLogger');
@@ -40,24 +41,20 @@ const escapeRegex = (val) => String(val || '').replace(/[.*+?^${}()|[\]\\]/g, '\
 const getCurrentEmployee = (user) => Employee.findOne({ user: user._id, deletedAt: null });
 
 const getSalesRepAssignment = async (user) => {
-  const employee = await getCurrentEmployee(user);
+  let employee = await getCurrentEmployee(user);
   if (!employee) {
-    const error = new Error('Your Sales employee profile is missing. Please contact your administrator.');
-    error.statusCode = 403;
-    throw error;
+    employee = await ensureEmployeeForUser(user).catch(() => null);
   }
-  return [employee._id, user._id];
+  return employee ? [employee._id, user._id] : [user._id];
 };
 
 const getOwnLeadAssignment = async (user) => {
   if (isSalesRep(user)) return getSalesRepAssignment(user);
-  const employee = await getCurrentEmployee(user);
+  let employee = await getCurrentEmployee(user);
   if (!employee) {
-    const error = new Error('Your employee profile is missing. Please contact your administrator.');
-    error.statusCode = 403;
-    throw error;
+    employee = await ensureEmployeeForUser(user).catch(() => null);
   }
-  return [employee._id, user._id];
+  return employee ? [employee._id, user._id] : [user._id];
 };
 
 const addAndCondition = (query, condition) => {
@@ -103,10 +100,22 @@ const buildLeadListQuery = async (req) => {
   }
 
   if (!canManageSalesTeam(req.user)) {
-    query.assignedTo = { $in: await getOwnLeadAssignment(req.user) };
+    const ownIds = await getOwnLeadAssignment(req.user);
+    addAndCondition(query, {
+      $or: [
+        { assignedTo: { $in: ownIds } },
+        { createdBy: req.user._id },
+      ],
+    });
   } else if (myLeads === 'true') {
-    const employee = await getCurrentEmployee(req.user);
-    query.assignedTo = { $in: employee ? [employee._id, req.user._id] : [req.user._id] };
+    const employee = await getCurrentEmployee(req.user) || await ensureEmployeeForUser(req.user).catch(() => null);
+    const ownIds = employee ? [employee._id, req.user._id] : [req.user._id];
+    addAndCondition(query, {
+      $or: [
+        { assignedTo: { $in: ownIds } },
+        { createdBy: req.user._id },
+      ],
+    });
   } else if (owner && owner !== 'all' && canManageSalesTeam(req.user)) {
     query.assignedTo = owner;
   }
@@ -129,7 +138,13 @@ const buildLeadListQuery = async (req) => {
 const leadAccessQuery = async (req, id) => {
   const query = { _id: id, isDeleted: { $ne: true } };
   if (!canManageSalesTeam(req.user)) {
-    query.assignedTo = { $in: await getOwnLeadAssignment(req.user) };
+    const ownIds = await getOwnLeadAssignment(req.user);
+    addAndCondition(query, {
+      $or: [
+        { assignedTo: { $in: ownIds } },
+        { createdBy: req.user._id },
+      ],
+    });
   }
   return applyTenantScope(query, req.user, 'lead');
 };
@@ -567,18 +582,15 @@ exports.convertLead = async (req, res) => {
     if (!lead) return res.status(404).json({ success: false, message: 'Lead not found' });
     const tenantCompanyId = lead.tenantCompany || (await getTenantCompanyId(req.user)) || null;
     const client = await Client.create({
-      company: tenantCompanyId,
+      tenantCompany: tenantCompanyId,
+      company: lead.company || '',
       name: lead.name,
       email: lead.email,
       phone: lead.phone,
-      companyName: undefined,
+      assignedTo: lead.assignedTo || null,
       status: 'prospect',
       createdBy: req.user._id,
     });
-    if (lead.company) {
-      client.company = lead.company;
-      await client.save().catch(() => {});
-    }
     const employee = lead.assignedTo ? await Employee.findById(lead.assignedTo).select('user') : null;
     const deal = await Deal.create({
       tenantCompany: tenantCompanyId,
@@ -669,7 +681,13 @@ exports.bulkUpdateStatus = async (req, res) => {
 
     const baseQuery = { _id: { $in: validLeadIds }, isDeleted: { $ne: true } };
     if (!canManageSalesTeam(req.user)) {
-      baseQuery.assignedTo = { $in: await getOwnLeadAssignment(req.user) };
+      const ownIds = await getOwnLeadAssignment(req.user);
+      addAndCondition(baseQuery, {
+        $or: [
+          { assignedTo: { $in: ownIds } },
+          { createdBy: req.user._id },
+        ],
+      });
     }
     const query = await applyTenantScope(baseQuery, req.user, 'lead');
 
