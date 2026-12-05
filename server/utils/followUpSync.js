@@ -18,6 +18,45 @@ const getIstDayRange = (now = new Date()) => {
   return { start, next, following, todayStr };
 };
 
+const IST_OFFSET_MS = 5.5 * 3600000;
+
+/**
+ * Convert optional YYYY-MM-DD dateFrom / dateTo strings into both:
+ *  - IST real-time UTC timestamp bounds [winStart, winEnd) for createdAt / addedAt / completedAt
+ *  - Normalized UTC midnight bounds [schedStart, schedEnd) for FollowUp.scheduledDate / Lead.followUpDate
+ */
+const getIstTimestampRange = (dateFromInput, dateToInput = null, now = new Date()) => {
+  const fallbackDay = getIstDayRange(now).todayStr;
+  const parseYmd = (val) => {
+    if (!val) return null;
+    const match = String(val).trim().match(/^(\d{4})-(\d{2})-(\d{2})/);
+    if (!match) return null;
+    const y = parseInt(match[1], 10);
+    const m = parseInt(match[2], 10);
+    const d = parseInt(match[3], 10);
+    const dt = new Date(Date.UTC(y, m - 1, d));
+    if (dt.getUTCFullYear() !== y || dt.getUTCMonth() !== m - 1 || dt.getUTCDate() !== d) return null;
+    return `${match[1]}-${match[2]}-${match[3]}`;
+  };
+
+  let startStr = parseYmd(dateFromInput) || parseYmd(dateToInput) || fallbackDay;
+  let endStr = parseYmd(dateToInput) || startStr;
+  if (endStr < startStr) {
+    const tmp = startStr;
+    startStr = endStr;
+    endStr = tmp;
+  }
+
+  const [sy, sm, sd] = startStr.split('-').map(Number);
+  const [ey, em, ed] = endStr.split('-').map(Number);
+  const schedStart = new Date(Date.UTC(sy, sm - 1, sd, 0, 0, 0, 0));
+  const schedEnd = new Date(Date.UTC(ey, em - 1, ed + 1, 0, 0, 0, 0));
+  const winStart = new Date(schedStart.getTime() - IST_OFFSET_MS);
+  const winEnd = new Date(schedEnd.getTime() - IST_OFFSET_MS);
+
+  return { dateFrom: startStr, dateTo: endStr, winStart, winEnd, schedStart, schedEnd };
+};
+
 /**
  * Parse a YYYY-MM-DD or ISO date string strictly to normalized UTC midnight.
  * Returns null if falsy; throws 400 Error if invalid.
@@ -200,6 +239,7 @@ const recordLeadRemarkAndFollowUp = async ({
 
 module.exports = {
   getIstDayRange,
+  getIstTimestampRange,
   parseFollowUpDate,
   findEmployeeRecord,
   recordLeadRemarkAndFollowUp,

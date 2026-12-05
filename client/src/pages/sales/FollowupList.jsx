@@ -1,7 +1,8 @@
 import { useState, useEffect, useCallback } from 'react';
+import { useNavigate } from 'react-router-dom';
 import {
   FiPlus, FiSearch, FiCalendar, FiClock, FiCheckCircle,
-  FiAlertCircle, FiUsers, FiTrendingUp, FiUser, FiPhone, FiDownload
+  FiAlertCircle, FiUsers, FiTrendingUp, FiUser, FiPhone, FiDownload, FiActivity, FiX
 } from 'react-icons/fi';
 import { salesService, normalizeSalesListResponse } from '../../services/salesService';
 import { employeeService } from '../../services/employeeService';
@@ -13,6 +14,7 @@ import Loader from '../../components/common/Loader';
 import '../../styles/sales/followups.css';
 
 const FollowupList = () => {
+  const navigate = useNavigate();
   const { roleSlug, isAdmin, isSuperAdmin } = useAuth();
   const canViewTeamTracker =
     isAdmin ||
@@ -31,6 +33,8 @@ const FollowupList = () => {
     search: '',
     bucket: '',
     assignedTo: '',
+    dateFrom: '',
+    dateMode: 'scheduled',
   });
   const [pagination, setPagination] = useState({ page: 1, limit: 15, total: 0, pages: 0 });
   const [showScheduleModal, setShowScheduleModal] = useState(false);
@@ -226,6 +230,14 @@ const FollowupList = () => {
           <button
             type="button"
             className="btn btn-outline"
+            onClick={() => navigate('/sales/daily-activity')}
+            style={{ borderColor: '#0284c7', color: '#0369a1', backgroundColor: '#f0f9ff', fontWeight: 600 }}
+          >
+            <FiActivity /> Daily Activity Log
+          </button>
+          <button
+            type="button"
+            className="btn btn-outline"
             onClick={handleExportCsv}
             disabled={exportingCsv}
           >
@@ -263,7 +275,7 @@ const FollowupList = () => {
           </h2>
         </div>
         <div className="pulse-meta">
-          <div className="pulse-meta-item" style={{ cursor: 'pointer' }} onClick={() => applyFilterPatch({ bucket: 'today', status: '' })}>
+          <div className="pulse-meta-item" style={{ cursor: 'pointer' }} onClick={() => applyFilterPatch({ bucket: 'today', status: '', dateFrom: '' })}>
             <FiClock />
             <span>{summaryStats.dueToday} due today</span>
           </div>
@@ -286,7 +298,7 @@ const FollowupList = () => {
         marginBottom: '20px',
       }}>
         <div
-          onClick={() => applyFilterPatch({ status: '', bucket: '' })}
+          onClick={() => applyFilterPatch({ status: '', bucket: '', dateFrom: '' })}
           style={{
             background: 'white',
             border: !filters.status && !filters.bucket ? '1.5px solid #3b82f6' : '1px solid #e5e7eb',
@@ -312,7 +324,7 @@ const FollowupList = () => {
         </div>
 
         <div
-          onClick={() => applyFilterPatch({ status: 'pending', bucket: '' })}
+          onClick={() => applyFilterPatch({ status: 'pending', bucket: '', dateFrom: '' })}
           style={{
             background: 'white',
             border: filters.status === 'pending' ? '1.5px solid #d97706' : '1px solid #e5e7eb',
@@ -338,7 +350,7 @@ const FollowupList = () => {
         </div>
 
         <div
-          onClick={() => applyFilterPatch({ status: 'completed', bucket: '' })}
+          onClick={() => applyFilterPatch({ status: 'completed', bucket: '', dateFrom: '' })}
           style={{
             background: 'white',
             border: filters.status === 'completed' ? '1.5px solid #16a34a' : '1px solid #e5e7eb',
@@ -364,7 +376,7 @@ const FollowupList = () => {
         </div>
 
         <div
-          onClick={() => applyFilterPatch({ bucket: 'overdue', status: '' })}
+          onClick={() => applyFilterPatch({ bucket: 'overdue', status: '', dateFrom: '' })}
           style={{
             background: 'white',
             border: filters.bucket === 'overdue' ? '1.5px solid #dc2626' : '1px solid #e5e7eb',
@@ -523,7 +535,7 @@ const FollowupList = () => {
         <select
           className="form-select"
           value={filters.bucket}
-          onChange={(e) => applyFilterPatch({ bucket: e.target.value })}
+          onChange={(e) => applyFilterPatch({ bucket: e.target.value, dateFrom: '' })}
           disabled={loading}
           aria-label="Filter by due date"
         >
@@ -532,6 +544,39 @@ const FollowupList = () => {
           <option value="overdue">Overdue</option>
           <option value="upcoming">Upcoming</option>
         </select>
+
+        <div style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap' }}>
+          <select
+            className="form-select"
+            value={filters.dateMode}
+            onChange={(e) => applyFilterPatch({ dateMode: e.target.value })}
+            disabled={loading}
+            aria-label="Follow-up exact date type"
+            title="Filter by scheduled date or completion date"
+          >
+            <option value="scheduled">Scheduled On</option>
+            <option value="completed">Completed On</option>
+          </select>
+          <input
+            type="date"
+            className="form-select"
+            aria-label="Exact follow-up date"
+            value={filters.dateFrom}
+            onChange={(e) => applyFilterPatch({ dateFrom: e.target.value, bucket: e.target.value ? '' : filters.bucket })}
+            disabled={loading}
+          />
+          {filters.dateFrom && (
+            <button
+              type="button"
+              className="btn btn-sm btn-outline"
+              onClick={() => applyFilterPatch({ dateFrom: '' })}
+              title="Clear exact date"
+              style={{ padding: '6px 8px' }}
+            >
+              <FiX size={14} />
+            </button>
+          )}
+        </div>
       </div>
 
       {errorMessage && <div className="alert alert-error" role="alert">{errorMessage}</div>}

@@ -36,6 +36,12 @@ const {
   createMetaTestLead,
 } = require('../controllers/sales/metaIntegrationController');
 
+// Daily Sales Activity Tracker controller
+const {
+  getDailySalesActivity,
+  exportDailySalesActivityCsv,
+} = require('../controllers/sales/dailyActivityController');
+
 const studentController = require('../controllers/institute/studentController');
 
 
@@ -277,6 +283,8 @@ router.route('/followups/:id')
   .delete(checkModuleAccess('sales'), deleteFollowUp);
 
 // Dashboard Routes
+router.get('/daily-activity/export/csv', checkModuleAccess('sales'), exportDailySalesActivityCsv);
+router.get('/daily-activity', checkModuleAccess('sales'), getDailySalesActivity);
 router.get('/dashboard/stats', checkModuleAccess('sales'), getDashboardStats);
 
 module.exports = router;

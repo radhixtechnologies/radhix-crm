@@ -6,7 +6,7 @@ const AppError = require('../utils/AppError');
 const crypto = require('crypto');
 const { sendPasswordResetEmail } = require('../utils/emailService');
 const syncEmployeeUserRole = require('../utils/syncEmployeeUserRole');
-const { getTenantCompanyId, hydrateUserCompanyPlan, resolveCompanyPlan } = require('../utils/tenantHelper');
+const { getTenantCompanyId, resolveCreatorCompanyId, hydrateUserCompanyPlan, resolveCompanyPlan } = require('../utils/tenantHelper');
 
 /**
  * Authentication Service
@@ -480,7 +480,7 @@ class AuthService {
     }
 
     // Create user
-    const creatorCompanyId = currentUser ? await getTenantCompanyId(currentUser).catch(() => null) : null;
+    const creatorCompanyId = currentUser ? await resolveCreatorCompanyId(currentUser).catch(() => null) : null;
     const user = await User.create({
       name,
       email: email.toLowerCase(),

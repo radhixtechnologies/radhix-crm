@@ -7,6 +7,7 @@ const Employee = require('../../models/Employee');
 const Notification = require('../../models/Notification');
 const {
   getIstDayRange,
+  getIstTimestampRange,
   parseFollowUpDate,
   findEmployeeRecord,
   recordLeadRemarkAndFollowUp,
@@ -210,7 +211,7 @@ const getScopedEmployeeLeadIds = async (ownScope, user = null) => {
   }
 };
 
-const buildFollowUpQuery = async ({ status, type, search, bucket, assignedTo, relatedId }, user) => {
+const buildFollowUpQuery = async ({ status, type, search, bucket, assignedTo, relatedId, dateFrom, dateTo, dateMode = 'scheduled' }, user) => {
   const { start, next } = getIstDayRange();
   const query = {};
   const andConditions = [];
@@ -259,7 +260,25 @@ const buildFollowUpQuery = async ({ status, type, search, bucket, assignedTo, re
     andConditions.push({ $or: searchOr });
   }
 
-  if (bucket === 'overdue' || status === 'overdue') {
+  if (dateFrom || dateTo) {
+    const { winStart, winEnd, schedStart, schedEnd } = getIstTimestampRange(dateFrom, dateTo);
+    if (dateMode === 'completed') {
+      query.status = 'completed';
+      andConditions.push({
+        $or: [
+          { completedAt: { $gte: winStart, $lt: winEnd } },
+          { completedAt: null, updatedAt: { $gte: winStart, $lt: winEnd } },
+        ],
+      });
+    } else {
+      andConditions.push({ scheduledDate: { $gte: schedStart, $lt: schedEnd } });
+      if (status === 'overdue') {
+        andConditions.push({ $or: [{ status: 'overdue' }, { status: 'pending', scheduledDate: { $lt: start } }] });
+      } else if (status) {
+        query.status = status;
+      }
+    }
+  } else if (bucket === 'overdue' || status === 'overdue') {
     andConditions.push({
       $or: [
         { status: 'overdue' },
@@ -290,12 +309,12 @@ const buildFollowUpQuery = async ({ status, type, search, bucket, assignedTo, re
 
 exports.getFollowUps = async (req, res) => {
   try {
-    const { page = 1, limit = 10, status, type, search, bucket, relatedId, assignedTo } = req.query;
+    const { page = 1, limit = 10, status, type, search, bucket, relatedId, assignedTo, dateFrom, dateTo, dateMode } = req.query;
     if (!type || type === 'lead') {
       await syncMissingLeadFollowUps(req.user, relatedId || null);
     }
     const query = await buildFollowUpQuery(
-      { status, type, search, bucket, assignedTo, relatedId },
+      { status, type, search, bucket, assignedTo, relatedId, dateFrom, dateTo, dateMode },
       req.user
     );
     const currentPage = Math.max(1, Number(page));
@@ -712,9 +731,9 @@ const escapeCsvCell = (val) => {
 
 exports.exportFollowUpsCsv = async (req, res) => {
   try {
-    const { status, type, search, bucket, relatedId, assignedTo } = req.query;
+    const { status, type, search, bucket, relatedId, assignedTo, dateFrom, dateTo, dateMode } = req.query;
     const query = await buildFollowUpQuery(
-      { status, type, search, bucket, assignedTo, relatedId },
+      { status, type, search, bucket, assignedTo, relatedId, dateFrom, dateTo, dateMode },
       req.user
     );
 

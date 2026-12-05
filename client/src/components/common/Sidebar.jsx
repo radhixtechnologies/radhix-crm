@@ -311,6 +311,7 @@ const Sidebar = () => {
           { path: '/sales/leads', label: 'Leads', icon: FiUsers },
           { path: '/sales/leads/tracking', label: 'Tracking', icon: FiTrendingUp },
           { path: '/sales/followups', label: 'Follow-ups', icon: FiClock },
+          { path: '/sales/daily-activity', label: 'Daily Activity', icon: FiActivity },
           { path: '/sales/ai-calling', label: 'AI Calling', icon: FiCpu },
           ...(isManagerOrAdmin ? [{ path: '/sales/routing', label: 'Routing & Portals', icon: FiRepeat }] : []),
           { path: '/sales/whatsapp-inbox', label: 'WhatsApp Inbox', icon: FaWhatsapp },

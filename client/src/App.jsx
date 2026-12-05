@@ -112,6 +112,7 @@ const LeadList = lazy(() => import('./pages/sales/LeadList'));
 const AddLead = lazy(() => import('./pages/sales/AddLead'));
 const LeadDetails = lazy(() => import('./pages/sales/LeadDetails'));
 const LeadTracking = lazy(() => import('./pages/sales/LeadTracking'));
+const DailySalesActivity = lazy(() => import('./pages/sales/DailySalesActivity'));
 const ClientList = lazy(() => import('./pages/sales/ClientList'));
 const AddClient = lazy(() => import('./pages/sales/AddClient'));
 const ClientDetails = lazy(() => import('./pages/sales/ClientDetails'));
@@ -1491,6 +1492,16 @@ const AppRoutes = () => {
           <ProtectedRoute requiredModule="sales">
             <Layout>
               <FollowupList />
+            </Layout>
+          </ProtectedRoute>
+        }
+      />
+      <Route
+        path="/sales/daily-activity"
+        element={
+          <ProtectedRoute requiredModule="sales">
+            <Layout>
+              <DailySalesActivity />
             </Layout>
           </ProtectedRoute>
         }

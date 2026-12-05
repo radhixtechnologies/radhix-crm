@@ -6,9 +6,9 @@ const Deal = require('../../models/Deal');
 const FollowUp = require('../../models/FollowUp');
 const Notification = require('../../models/Notification');
 const { executeWorkflowEngine } = require('../workflowController');
-const { applyTenantScope, getTenantCompanyId } = require('../../utils/tenantHelper');
+const { applyTenantScope, getTenantCompanyId, resolveCreatorCompanyId } = require('../../utils/tenantHelper');
 const { ensureEmployeeForUser } = require('../../utils/employeeHelper');
-const { getIstDayRange, parseFollowUpDate, recordLeadRemarkAndFollowUp } = require('../../utils/followUpSync');
+const { getIstDayRange, getIstTimestampRange, parseFollowUpDate, recordLeadRemarkAndFollowUp } = require('../../utils/followUpSync');
 const { intakeLeadWithRouting } = require('../../utils/leadIntake');
 const logActivity = require('../../utils/activityLogger');
 
@@ -62,7 +62,24 @@ const addAndCondition = (query, condition) => {
 };
 
 const buildLeadListQuery = async (req) => {
-  const { page = 1, limit = 50, search, status, source, campaign, owner, myLeads, instituteInquiry, industry, followUpBucket, sortBy } = req.query;
+  const {
+    page = 1,
+    limit = 50,
+    search,
+    status,
+    source,
+    campaign,
+    owner,
+    myLeads,
+    instituteInquiry,
+    industry,
+    followUpBucket,
+    dateFrom,
+    dateTo,
+    dateField = 'createdAt',
+    touchedToday,
+    sortBy,
+  } = req.query;
   const query = { isDeleted: { $ne: true } };
   if (industry) query.industry = industry;
   if (instituteInquiry === 'true') query.isInstituteInquiry = true;
@@ -120,10 +137,39 @@ const buildLeadListQuery = async (req) => {
     query.assignedTo = owner;
   }
 
+  if (touchedToday === 'true') {
+    const { winStart, winEnd } = getIstTimestampRange(null, null);
+    const winRange = { $gte: winStart, $lt: winEnd };
+    addAndCondition(query, {
+      $or: [
+        { lastActivityDate: winRange },
+        { 'notes.addedAt': winRange },
+        { 'communicationHistory.date': winRange },
+      ],
+    });
+  } else if (dateFrom || dateTo) {
+    const { winStart, winEnd, schedStart, schedEnd } = getIstTimestampRange(dateFrom, dateTo);
+    const winRange = { $gte: winStart, $lt: winEnd };
+    if (dateField === 'activity') {
+      addAndCondition(query, {
+        $or: [
+          { lastActivityDate: winRange },
+          { 'notes.addedAt': winRange },
+          { 'communicationHistory.date': winRange },
+        ],
+      });
+    } else if (dateField === 'followUpDate') {
+      query.followUpDate = { $gte: schedStart, $lt: schedEnd };
+    } else {
+      query.createdAt = winRange;
+    }
+  }
+
   const scopedQuery = await applyTenantScope(query, req.user, 'lead');
   const sortMap = {
     newest: { createdAt: -1 },
     oldest: { createdAt: 1 },
+    'activity-recent': { lastActivityDate: -1, updatedAt: -1 },
     'value-high': { value: -1, createdAt: -1 },
     'followup-soon': { followUpDate: 1, createdAt: -1 },
   };
@@ -242,7 +288,8 @@ exports.getLead = async (req, res) => {
 
 exports.createLead = async (req, res) => {
   try {
-    const leadCompanyId = await getTenantCompanyId(req.user);
+    const isSuperAdmin = roleSlug(req.user) === 'super_admin';
+    let leadCompanyId = await resolveCreatorCompanyId(req.user);
     const body = { ...(req.body || {}) };
     delete body._id;
     delete body.tenantCompany;
@@ -255,10 +302,14 @@ exports.createLead = async (req, res) => {
     } else if (canManageSalesTeam(req.user) && Object.prototype.hasOwnProperty.call(leadData, 'assignedTo')) {
       if (leadData.assignedTo) {
         const employee = await findEmployeeAssignee(leadData.assignedTo);
-        if (!employee || (leadCompanyId && String(employee.company || '') !== String(leadCompanyId))) {
+        if (!employee || (!isSuperAdmin && leadCompanyId && String(employee.company || '') !== String(leadCompanyId))) {
           return res.status(400).json({ success: false, message: 'Sales owner not found' });
         }
         leadData.assignedTo = employee._id;
+        if (isSuperAdmin && employee.company) {
+          leadCompanyId = employee.company._id ? employee.company._id.toString() : employee.company.toString();
+          leadData.tenantCompany = leadCompanyId;
+        }
       } else {
         leadData.assignedTo = null;
       }
@@ -476,9 +527,28 @@ exports.changeStatus = async (req, res) => {
     if (!mongoose.isValidObjectId(req.params.id)) {
       return res.status(400).json({ success: false, message: 'Invalid lead id' });
     }
+    const nextStatus = String(req.body?.status || '').trim();
+    const now = new Date();
+    const actorName = req.user?.name || req.user?.email || 'Team Member';
     const data = await Lead.findOneAndUpdate(
       await leadAccessQuery(req, req.params.id),
-      { status: req.body.status, updatedAt: new Date() },
+      {
+        $set: {
+          status: nextStatus,
+          lastActivityDate: now,
+          updatedAt: now,
+        },
+        $push: {
+          notes: {
+            content: `Lead stage updated to ${nextStatus}`,
+            remarkType: 'status_change',
+            statusSnapshot: nextStatus,
+            addedBy: req.user._id,
+            addedByEmployeeName: actorName,
+            addedAt: now,
+          },
+        },
+      },
       { new: true, runValidators: true },
     );
     if (!data) return res.status(404).json({ success: false, message: 'Lead not found' });
@@ -691,7 +761,8 @@ exports.bulkUpdateStatus = async (req, res) => {
     }
     const query = await applyTenantScope(baseQuery, req.user, 'lead');
 
-    const result = await Lead.updateMany(query, { status, updatedAt: new Date() });
+    const now = new Date();
+    const result = await Lead.updateMany(query, { status, lastActivityDate: now, updatedAt: now });
     res.json({
       success: true,
       modifiedCount: result.modifiedCount,

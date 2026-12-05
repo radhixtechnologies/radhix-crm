@@ -1,6 +1,6 @@
 import { useState, useEffect, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { FiPlus, FiSearch, FiFilter, FiGrid, FiList, FiDownload, FiUpload, FiX, FiChevronDown, FiChevronUp, FiUsers, FiCheckCircle, FiTarget, FiTrendingUp, FiCpu, FiClock, FiAlertCircle } from 'react-icons/fi';
+import { FiPlus, FiSearch, FiFilter, FiGrid, FiList, FiDownload, FiUpload, FiX, FiChevronDown, FiChevronUp, FiUsers, FiCheckCircle, FiTarget, FiTrendingUp, FiCpu, FiClock, FiAlertCircle, FiActivity } from 'react-icons/fi';
 import { FaFacebook, FaWhatsapp } from 'react-icons/fa';
 import { salesService, normalizeSalesListResponse } from '../../services/salesService';
 import { marketingService } from '../../services/marketingService';
@@ -38,6 +38,8 @@ const LeadList = () => {
     campaign: '',
     owner: '',
     followUpBucket: '',
+    touchedToday: '',
+    dateField: 'createdAt',
     dateFrom: '',
     dateTo: ''
   });
@@ -50,6 +52,8 @@ const LeadList = () => {
     campaign: '',
     owner: '',
     followUpBucket: '',
+    touchedToday: '',
+    dateField: 'createdAt',
     dateFrom: '',
     dateTo: ''
   });
@@ -204,7 +208,7 @@ const LeadList = () => {
   };
 
   const handleClearFilters = () => {
-    const resetState = { sortBy: 'newest', status: '', source: '', campaign: '', owner: '', followUpBucket: '', dateFrom: '', dateTo: '' };
+    const resetState = { sortBy: 'newest', status: '', source: '', campaign: '', owner: '', followUpBucket: '', touchedToday: '', dateField: 'createdAt', dateFrom: '', dateTo: '' };
     setFilterInputs(resetState);
     setActiveFilters(resetState);
     setSearchQuery('');
@@ -219,6 +223,7 @@ const LeadList = () => {
     if (filterInputs.campaign) count++;
     if (filterInputs.owner) count++;
     if (filterInputs.followUpBucket) count++;
+    if (filterInputs.touchedToday) count++;
     if (filterInputs.dateFrom) count++;
     return count;
   };
@@ -340,6 +345,23 @@ const LeadList = () => {
           </div>
         </div>
         <div className="header-actions">
+          <button
+            type="button"
+            className="btn btn-outline"
+            onClick={() => navigate('/sales/daily-activity')}
+            title="Track daily team calls, remarks & follow-ups"
+            style={{
+              display: 'inline-flex',
+              alignItems: 'center',
+              gap: '6px',
+              borderColor: '#0284c7',
+              color: '#0369a1',
+              backgroundColor: '#f0f9ff',
+              fontWeight: 600,
+            }}
+          >
+            <FiActivity /> Daily Activity
+          </button>
           <button
             type="button"
             className="btn btn-outline"
@@ -660,15 +682,15 @@ const LeadList = () => {
             { value: 'overdue', label: 'Overdue Call', activeBg: '#dc2626', activeColor: '#ffffff' },
             { value: 'upcoming', label: 'Upcoming Call', activeBg: '#2563eb', activeColor: '#ffffff' },
           ].map((pill) => {
-            const isActive = activeFilters.followUpBucket === pill.value;
+            const isActive = activeFilters.followUpBucket === pill.value && !activeFilters.touchedToday;
             return (
               <button
                 key={pill.value || 'all'}
                 type="button"
                 onClick={() => {
-                  const nextFilter = { ...filterInputs, followUpBucket: pill.value };
+                  const nextFilter = { ...filterInputs, followUpBucket: pill.value, touchedToday: '' };
                   setFilterInputs(nextFilter);
-                  setActiveFilters({ ...activeFilters, followUpBucket: pill.value });
+                  setActiveFilters({ ...activeFilters, followUpBucket: pill.value, touchedToday: '' });
                   setPagination((prev) => ({ ...prev, page: 1 }));
                 }}
                 style={{
@@ -687,6 +709,39 @@ const LeadList = () => {
               </button>
             );
           })}
+          <button
+            type="button"
+            onClick={() => {
+              const nextTouched = activeFilters.touchedToday === 'true' ? '' : 'true';
+              const nextFilter = {
+                ...filterInputs,
+                followUpBucket: '',
+                touchedToday: nextTouched,
+                ...(nextTouched ? { sortBy: 'activity-recent' } : {}),
+              };
+              setFilterInputs(nextFilter);
+              setActiveFilters({
+                ...activeFilters,
+                followUpBucket: '',
+                touchedToday: nextTouched,
+                ...(nextTouched ? { sortBy: 'activity-recent' } : {}),
+              });
+              setPagination((prev) => ({ ...prev, page: 1 }));
+            }}
+            style={{
+              padding: '6px 12px',
+              borderRadius: '999px',
+              border: activeFilters.touchedToday === 'true' ? '1px solid #7c3aed' : '1px solid #d1d5db',
+              background: activeFilters.touchedToday === 'true' ? '#7c3aed' : '#ffffff',
+              color: activeFilters.touchedToday === 'true' ? '#ffffff' : '#374151',
+              fontSize: '12.5px',
+              fontWeight: 600,
+              cursor: 'pointer',
+              transition: 'all 0.15s ease',
+            }}
+          >
+            Worked Today
+          </button>
         </div>
       </div>
 
@@ -765,6 +820,7 @@ const LeadList = () => {
                     }}
                   >
                     <option value="newest">Newest First</option>
+                    <option value="activity-recent">Recent Activity First</option>
                     <option value="oldest">Oldest First</option>
                     <option value="value-high">Value: High-Low</option>
                     <option value="followup-soon">Next Follow-up Soon</option>
@@ -905,8 +961,28 @@ const LeadList = () => {
 
               {/* Dates */}
               <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
-                <label style={{ fontSize: '11px', fontWeight: 700, color: '#6b7280', textTransform: 'uppercase', letterSpacing: '0.5px' }}>Date Range</label>
-                <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                <label style={{ fontSize: '11px', fontWeight: 700, color: '#6b7280', textTransform: 'uppercase', letterSpacing: '0.5px' }}>Date Filter &amp; Range</label>
+                <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+                  <select
+                    aria-label="Date filter type"
+                    value={filterInputs.dateField}
+                    onChange={(e) => setFilterInputs({ ...filterInputs, dateField: e.target.value })}
+                    style={{
+                      height: '38px',
+                      background: 'white',
+                      border: '1px solid #d1d5db',
+                      borderRadius: '6px',
+                      padding: '0 10px',
+                      fontSize: '13px',
+                      color: '#374151',
+                      boxShadow: '0 1px 2px rgba(0,0,0,0.05)',
+                      outline: 'none',
+                    }}
+                  >
+                    <option value="createdAt">Created Date</option>
+                    <option value="activity">Activity / Remark Date</option>
+                    <option value="followUpDate">Follow-up Date</option>
+                  </select>
                   <input
                     type="date"
                     value={filterInputs.dateFrom}

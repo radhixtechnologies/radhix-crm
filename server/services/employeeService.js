@@ -8,7 +8,7 @@ const buildQuery = require('../utils/buildQuery');
 const { addSuperAdminFilter, canAccessEmployeeResource, filterSuperAdminEmployees } = require('../utils/roleFilter');
 const permissionService = require('./permissionService');
 const syncEmployeeUserRole = require('../utils/syncEmployeeUserRole');
-const { applyTenantScope, getTenantCompanyId, getTenantUserAndEmployeeIds, invalidateTenantCache } = require('../utils/tenantHelper');
+const { applyTenantScope, getTenantCompanyId, resolveCreatorCompanyId, getTenantUserAndEmployeeIds, invalidateTenantCache } = require('../utils/tenantHelper');
 
 /**
  * Employee Service
@@ -258,7 +258,7 @@ class EmployeeService {
    * @returns {Promise<Object>}
    */
   async createEmployee(data, user) {
-    const creatorCompanyId = await getTenantCompanyId(user);
+    const creatorCompanyId = await resolveCreatorCompanyId(user);
 
     // Enforce tenant company subscription quota for team members
     if (creatorCompanyId) {

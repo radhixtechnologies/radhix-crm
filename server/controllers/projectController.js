@@ -3,7 +3,7 @@ const Project = require('../models/Project');
 const ProjectTask = require('../models/ProjectTask');
 const Employee = require('../models/Employee');
 const { ensureEmployeeForUser } = require('../utils/employeeHelper');
-const { applyTenantScope, getTenantCompanyId } = require('../utils/tenantHelper');
+const { applyTenantScope, getTenantCompanyId, resolveCreatorCompanyId } = require('../utils/tenantHelper');
 
 const roleSlug = (user) => typeof user?.role === 'object' ? user.role?.slug : user?.role;
 const isAdmin = (user) => {
@@ -101,7 +101,7 @@ exports.listProjects = async (req, res) => {
       if (!employee) return res.status(403).json({ success: false, message: 'Your employee profile is required to access projects' });
       finalQuery.$or = [{ team: employee._id }, { projectManager: employee._id }, { createdBy: req.user._id }];
     }
-    const companyId = await getTenantCompanyId(req.user);
+    const companyId = await resolveCreatorCompanyId(req.user);
     if (companyId) {
       finalQuery = await applyTenantScope(finalQuery, req.user, 'default');
     }
@@ -148,7 +148,7 @@ exports.createProject = async (req, res) => {
     const start = normalizeDate(startDate, 'Start date');
     const due = normalizeDate(dueDate, 'Due date');
     if (start && due && due < start) throw fail('Due date cannot be before the start date');
-    const companyId = await getTenantCompanyId(req.user);
+    const companyId = await resolveCreatorCompanyId(req.user);
     const project = await Project.create({
       name: name.trim(),
       description,

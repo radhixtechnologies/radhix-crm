@@ -110,11 +110,11 @@ async function getTenantUserAndEmployeeIds(companyId) {
     ],
   }).select('_id user').lean();
 
-  const employeeIds = employees.map((e) => e._id);
-  const employeeUserIds = employees.map((e) => e.user).filter(Boolean);
+  const employeeIds = employees.map((e) => e._id?._id || e._id).filter((id) => mongoose.isValidObjectId(id));
+  const employeeUserIds = employees.map((e) => e.user?._id || e.user).filter((id) => mongoose.isValidObjectId(id));
 
   const combinedUserIds = Array.from(new Set([
-    ...userIds.map((id) => id.toString()),
+    ...userIds.filter((id) => mongoose.isValidObjectId(id)).map((id) => id.toString()),
     ...employeeUserIds.map((id) => id.toString()),
   ])).map((id) => new mongoose.Types.ObjectId(id));
 
@@ -476,8 +476,29 @@ async function hydrateUserCompanyPlan(user) {
   return user.company || null;
 }
 
+async function resolveCreatorCompanyId(user) {
+  if (!user) return null;
+  const tenantCompanyId = await getTenantCompanyId(user);
+  if (tenantCompanyId) return tenantCompanyId;
+
+  if (user.company) {
+    return user.company._id ? user.company._id.toString() : user.company.toString();
+  }
+
+  if (user._id) {
+    const owned = await Company.findOne({ owner: user._id }).select('_id').lean?.()
+      || await Company.findOne({ owner: user._id }).select('_id');
+    if (owned?._id) {
+      return owned._id.toString();
+    }
+  }
+
+  return null;
+}
+
 module.exports = {
   getTenantCompanyId,
+  resolveCreatorCompanyId,
   getTenantUserAndEmployeeIds,
   applyTenantScope,
   invalidateTenantCache,

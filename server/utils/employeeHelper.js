@@ -49,9 +49,15 @@ async function ensureEmployeeForUser(user) {
 
   const designation = designationMap[normalizedRole] || 'Employee';
 
+  let companyId = user.company?._id || user.company || null;
+  if (!companyId) {
+    const { resolveCreatorCompanyId } = require('./tenantHelper');
+    companyId = await resolveCreatorCompanyId(user).catch(() => null);
+  }
+
   employee = await Employee.create({
     user: user._id,
-    company: user.company?._id || user.company || null,
+    company: companyId || null,
     employeeId: await generateEmployeeId(department),
     department,
     designation,

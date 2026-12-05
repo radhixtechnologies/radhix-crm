@@ -63,6 +63,13 @@ const resolveUserCompany = async (user) => {
     if (existing) return existing;
   }
 
+  const roleSlug = typeof user?.role === 'object' ? user.role?.slug : user?.role;
+  if (roleSlug && !['super_admin', 'admin'].includes(roleSlug)) {
+    const err = new Error('Only workspace administrators can create or update company branding');
+    err.statusCode = 403;
+    throw err;
+  }
+
   // Find or create default
   let company = await Company.findOne({ owner: user._id });
   if (!company) {
@@ -237,7 +244,7 @@ exports.updateBranding = async (req, res) => {
     });
   } catch (error) {
     console.error('Error updating branding:', error);
-    res.status(500).json({ success: false, message: 'Failed to update branding settings' });
+    res.status(error.statusCode || 500).json({ success: false, message: error.statusCode ? error.message : 'Failed to update branding settings' });
   }
 };
 
@@ -260,7 +267,7 @@ exports.resetBranding = async (req, res) => {
     });
   } catch (error) {
     console.error('Error resetting branding:', error);
-    res.status(500).json({ success: false, message: 'Failed to reset branding' });
+    res.status(error.statusCode || 500).json({ success: false, message: error.statusCode ? error.message : 'Failed to reset branding' });
   }
 };
 
