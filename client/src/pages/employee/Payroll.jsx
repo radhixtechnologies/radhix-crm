@@ -186,19 +186,19 @@ const Payroll = () => {
                         <div style={{ marginBottom: '12px' }}>
                           <div style={{ display: 'flex', justifyContent: 'space-between' }}>
                             <span>Basic Salary</span>
-                            <strong>{formatCurrency(slip.earnings?.basic || 0)}</strong>
+                            <strong>{formatCurrency(slip.earnings?.basic ?? slip.basicSalary ?? 0)}</strong>
                           </div>
                         </div>
                         <div style={{ marginBottom: '12px' }}>
                           <div style={{ display: 'flex', justifyContent: 'space-between' }}>
                             <span>HRA</span>
-                            <strong>{formatCurrency(slip.earnings?.hra || 0)}</strong>
+                            <strong>{formatCurrency(slip.earnings?.hra ?? 0)}</strong>
                           </div>
                         </div>
                         <div style={{ marginBottom: '12px' }}>
                           <div style={{ display: 'flex', justifyContent: 'space-between' }}>
                             <span>Allowances</span>
-                            <strong>{formatCurrency(slip.earnings?.allowances || 0)}</strong>
+                            <strong>{formatCurrency(slip.earnings?.allowances ?? Math.max(0, (slip.grossSalary || 0) - (slip.basicSalary || 0)))}</strong>
                           </div>
                         </div>
                         {slip.earnings?.bonus > 0 && (
@@ -212,7 +212,7 @@ const Payroll = () => {
                         <div style={{ marginTop: '16px', paddingTop: '16px', borderTop: '1px solid var(--border)' }}>
                           <div style={{ display: 'flex', justifyContent: 'space-between', fontWeight: 600 }}>
                             <span>Total Earnings</span>
-                            <span>{formatCurrency(slip.earnings?.totalEarnings || 0)}</span>
+                            <span>{formatCurrency(slip.earnings?.totalEarnings ?? slip.grossSalary ?? 0)}</span>
                           </div>
                         </div>
                       </div>
@@ -223,22 +223,22 @@ const Payroll = () => {
                         <div style={{ marginBottom: '12px' }}>
                           <div style={{ display: 'flex', justifyContent: 'space-between' }}>
                             <span>PF (Provident Fund)</span>
-                            <strong>{formatCurrency(slip.deductions?.pf || 0)}</strong>
+                            <strong>{formatCurrency(typeof slip.deductions === 'object' ? (slip.deductions?.pf || 0) : 0)}</strong>
                           </div>
                         </div>
                         <div style={{ marginBottom: '12px' }}>
                           <div style={{ display: 'flex', justifyContent: 'space-between' }}>
                             <span>Tax / TDS</span>
-                            <strong>{formatCurrency(slip.deductions?.tax || 0)}</strong>
+                            <strong>{formatCurrency(typeof slip.deductions === 'object' ? (slip.deductions?.tax || 0) : 0)}</strong>
                           </div>
                         </div>
                         <div style={{ marginBottom: '12px' }}>
                           <div style={{ display: 'flex', justifyContent: 'space-between' }}>
                             <span>ESI</span>
-                            <strong>{formatCurrency(slip.deductions?.esi || 0)}</strong>
+                            <strong>{formatCurrency(typeof slip.deductions === 'object' ? (slip.deductions?.esi || 0) : 0)}</strong>
                           </div>
                         </div>
-                        {slip.deductions?.loan > 0 && (
+                        {typeof slip.deductions === 'object' && slip.deductions?.loan > 0 && (
                           <div style={{ marginBottom: '12px' }}>
                             <div style={{ display: 'flex', justifyContent: 'space-between' }}>
                               <span>Loan</span>
@@ -246,7 +246,7 @@ const Payroll = () => {
                             </div>
                           </div>
                         )}
-                        {slip.deductions?.unpaidLeave > 0 && (
+                        {typeof slip.deductions === 'object' && slip.deductions?.unpaidLeave > 0 && (
                           <div style={{ marginBottom: '12px' }}>
                             <div style={{ display: 'flex', justifyContent: 'space-between' }}>
                               <span>Unpaid Leave</span>
@@ -257,7 +257,7 @@ const Payroll = () => {
                         <div style={{ marginTop: '16px', paddingTop: '16px', borderTop: '1px solid var(--border)' }}>
                           <div style={{ display: 'flex', justifyContent: 'space-between', fontWeight: 600 }}>
                             <span>Total Deductions</span>
-                            <span>{formatCurrency(slip.deductions?.totalDeductions || 0)}</span>
+                            <span>{formatCurrency(typeof slip.deductions === 'object' ? (slip.deductions?.totalDeductions || 0) : (slip.deductions || 0))}</span>
                           </div>
                         </div>
                         <div style={{ marginTop: '16px', paddingTop: '16px', borderTop: '2px solid var(--primary-color)' }}>

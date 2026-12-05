@@ -1,5 +1,5 @@
 import { useState, useEffect } from 'react';
-import { useNavigate, useLocation } from 'react-router-dom';
+import { useNavigate, useLocation, useParams } from 'react-router-dom';
 import { FiSave, FiSend, FiArrowLeft, FiUser, FiMail, FiTarget, FiLayers, FiUsers, FiUpload } from 'react-icons/fi';
 import { marketingService } from '../../services/marketingService';
 import Loader from '../../components/common/Loader';
@@ -8,6 +8,7 @@ import '../../styles/marketing/create-email.css';
 
 const CreateEmail = () => {
     const navigate = useNavigate();
+    const { id } = useParams();
     const location = useLocation();
     const { user } = useAuth();
     const [loading, setLoading] = useState(false);
@@ -32,7 +33,33 @@ const CreateEmail = () => {
 
     useEffect(() => {
         fetchDependencies();
-    }, []);
+        if (id) {
+            fetchEmail();
+        }
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [id]);
+
+    const fetchEmail = async () => {
+        try {
+            const res = await marketingService.getEmail(id);
+            if (res.data?.success && res.data.data) {
+                const emailDoc = res.data.data;
+                setFormData({
+                    subject: emailDoc.subject || '',
+                    fromName: emailDoc.fromName || user?.name || 'Sales Team',
+                    fromEmail: emailDoc.fromEmail || user?.email || 'sales@radhix.com',
+                    body: emailDoc.body || '',
+                    campaign: emailDoc.campaign?._id || emailDoc.campaign || '',
+                    recipientType: emailDoc.recipientType || 'all',
+                    segment: emailDoc.segments?.[0]?._id || emailDoc.segments?.[0] || '',
+                    status: emailDoc.status || 'draft',
+                    customEmailsStr: (emailDoc.customEmails || []).join(',\n'),
+                });
+            }
+        } catch (error) {
+            console.error('Error loading email:', error);
+        }
+    };
 
     const fetchDependencies = async () => {
         try {
@@ -103,7 +130,9 @@ const CreateEmail = () => {
 
             if (!dataToSubmit.campaign) delete dataToSubmit.campaign;
 
-            const res = await marketingService.createEmail(dataToSubmit);
+            const res = id
+                ? await marketingService.updateEmail(id, dataToSubmit)
+                : await marketingService.createEmail(dataToSubmit);
 
             if (res.data.success) {
                 const emailId = res.data.data._id;
@@ -111,16 +140,16 @@ const CreateEmail = () => {
                 if (action === 'send') {
                     // Trigger the send endpoint
                     await marketingService.sendEmail(emailId);
-                    alert('Email campaign created and sending started!');
+                    alert(id ? 'Email campaign updated and sending started!' : 'Email campaign created and sending started!');
                 } else {
-                    alert('Email draft saved successfully');
+                    alert(id ? 'Email campaign updated successfully' : 'Email draft saved successfully');
                 }
 
                 navigate('/marketing/emails');
             }
         } catch (error) {
             console.error('Error creating email:', error);
-            alert(error.response?.data?.error?.message || 'Failed to create email');
+            alert(error.response?.data?.error?.message || error.response?.data?.message || 'Failed to save email');
         } finally {
             setLoading(false);
         }
@@ -136,7 +165,7 @@ const CreateEmail = () => {
                     <button className="back-btn" onClick={() => navigate('/marketing/emails')}>
                         <FiArrowLeft /> Back
                     </button>
-                    <h1 className="page-title">New Email Campaign</h1>
+                    <h1 className="page-title">{id ? 'Edit Email Campaign' : 'New Email Campaign'}</h1>
                 </div>
                 <div className="action-buttons">
                     <button

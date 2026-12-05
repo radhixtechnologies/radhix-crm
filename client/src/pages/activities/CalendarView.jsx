@@ -120,7 +120,8 @@ const CalendarView = () => {
             setLoading(true);
             const params = {
                 search: debouncedSearch,
-                type: activeFilters.type
+                type: activeFilters.type,
+                limit: 200
             };
             const res = await activityService.getActivities(params);
             if (res.data && res.data.success) {
@@ -142,9 +143,12 @@ const CalendarView = () => {
 
                     return {
                         id: activity._id,
+                        _id: activity._id,
+                        rawActivity: activity,
                         title: displayTitle,
                         originalTitle: activity.subject,
                         description: activity.description,
+                        location: activity.meetingDetails?.location || activity.meetingDetails?.meetingLink || '',
                         type: activity.type,
                         start: start,
                         end: end,
@@ -208,6 +212,17 @@ const CalendarView = () => {
         }
     }, [debouncedSearch, activeFilters, user]);
 
+    const handleQuickTypeFilter = (typeVal) => {
+        setFilterInputs((prev) => ({ ...prev, type: typeVal }));
+        setActiveFilters((prev) => ({ ...prev, type: typeVal }));
+    };
+
+    const todayEventsCount = events.filter((e) => dayjs(e.start).isSame(dayjs(), 'day')).length;
+    const completedEventsCount = events.filter((e) => e.extendedProps?.status === 'completed').length;
+    const scheduledEventsCount = events.filter(
+        (e) => e.extendedProps?.status !== 'completed' && e.extendedProps?.status !== 'cancelled'
+    ).length;
+
     const handleApplyFilters = () => {
         setActiveFilters({
             ...activeFilters,
@@ -221,9 +236,41 @@ const CalendarView = () => {
     };
 
     const handleClearFilters = () => {
-        setFilterInputs({ type: '', owner: '', status: '', dateRange: '' });
+        setFilterInputs({ type: '', owner: '', status: '', dateRange: '', date: new Date() });
         setSearchQuery('');
         setActiveFilters({ type: '', owner: '', status: '', dateRange: '', search: '' });
+        setDate(new Date());
+    };
+
+    const handleDeleteEvent = async (event) => {
+        const targetId = event?._id || event?.id;
+        if (!targetId) return;
+        if (!window.confirm('Are you sure you want to delete this calendar event?')) return;
+        try {
+            await activityService.deleteActivity(targetId);
+            setSelectedEvents((prev) => prev.filter((item) => (item._id || item.id) !== targetId));
+            fetchEvents();
+        } catch (error) {
+            alert(error.response?.data?.message || 'Failed to delete event');
+        }
+    };
+
+    const handleCompleteEvent = async (event) => {
+        const targetId = event?._id || event?.id;
+        if (!targetId) return;
+        try {
+            await activityService.updateActivity(targetId, { status: 'completed' });
+            setSelectedEvents((prev) =>
+                prev.map((item) =>
+                    (item._id || item.id) === targetId
+                        ? { ...item, extendedProps: { ...item.extendedProps, status: 'completed' } }
+                        : item
+                )
+            );
+            fetchEvents();
+        } catch (error) {
+            alert(error.response?.data?.message || 'Failed to mark event as completed');
+        }
     };
 
     const getActiveCount = () => {
@@ -283,7 +330,8 @@ const CalendarView = () => {
     
 
     const handleEditEvent = (event) => {
-        setEventToEdit(event);
+        const raw = event?.rawActivity || (event ? { ...event, _id: event._id || event.id } : null);
+        setEventToEdit(raw);
         setIsDetailsDrawerOpen(false); // Close details
         setIsDrawerOpen(true); // Open form
     };
@@ -356,16 +404,55 @@ const CalendarView = () => {
                 </div>
             </div>
 
-            {/* Search Bar Section */}
-            <div className="search-bar-section" style={{ marginBottom: '16px' }}>
-                <div className="toolbar-search" style={{ margin: 0, width: '100%', maxWidth: '280px' }}>
-                    <FiSearch className="search-icon" />
-                    <input
-                        type="text"
-                        placeholder="Search events..."
-                        value={searchQuery}
-                        onChange={(e) => setSearchQuery(e.target.value)}
-                    />
+            {/* Search & Schedule Pulse Strip */}
+            <div className="calendar-pulse-bar">
+                <div className="calendar-search-and-stats">
+                    <div className="toolbar-search">
+                        <FiSearch className="search-icon" />
+                        <input
+                            type="text"
+                            placeholder="Search events..."
+                            value={searchQuery}
+                            onChange={(e) => setSearchQuery(e.target.value)}
+                        />
+                    </div>
+                    <div className="calendar-mini-stats">
+                        <span className="calendar-stat-chip">
+                            Total <strong>{events.length}</strong>
+                        </span>
+                        <span className="calendar-stat-chip chip-today">
+                            Today <strong>{todayEventsCount}</strong>
+                        </span>
+                        <span className="calendar-stat-chip chip-upcoming">
+                            Open <strong>{scheduledEventsCount}</strong>
+                        </span>
+                        <span className="calendar-stat-chip chip-done">
+                            Done <strong>{completedEventsCount}</strong>
+                        </span>
+                    </div>
+                </div>
+
+                <div className="calendar-type-pills" role="group" aria-label="Filter calendar by event type">
+                    {[
+                        { value: '', label: 'All Events', dot: '#64748b' },
+                        { value: 'call', label: 'Calls', dot: '#10b981' },
+                        { value: 'meeting', label: 'Meetings', dot: '#ef4444' },
+                        { value: 'email', label: 'Emails', dot: '#3b82f6' },
+                        { value: 'task', label: 'Tasks', dot: '#6366f1' },
+                    ].map((pill) => {
+                        const isActive = activeFilters.type === pill.value;
+                        return (
+                            <button
+                                key={pill.label}
+                                type="button"
+                                className={`calendar-type-pill ${isActive ? 'active' : ''}`}
+                                onClick={() => handleQuickTypeFilter(pill.value)}
+                            >
+                                <span className="type-dot" style={{ background: pill.dot }} />
+                                <span>{pill.label}</span>
+                            </button>
+                        );
+                    })}
                 </div>
             </div>
 
@@ -570,59 +657,107 @@ const CalendarView = () => {
             </div>
 
             {/* Visual Divider between Controls and Grid */}
-            <div style={{ height: '1px', background: '#e5e7eb', margin: '0' }}></div>
+            <div className="calendar-divider" />
 
             {/* Content Wrapper */}
-            <div className="employee-content-wrapper" style={{ height: 'calc(100vh - 200px)', padding: '0', overflowY: view === 'list' ? 'auto' : 'hidden' }}>
+            <div className={`employee-content-wrapper calendar-content-shell ${view === 'list' ? 'calendar-list-mode' : ''}`}>
                 {loading ? (
-                    <div style={{ height: '100%', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+                    <div className="calendar-loader-box">
                         <Loader />
                     </div>
                 ) : (
-                    <div style={{ height: '100%', position: 'relative' }}>
+                    <div className="calendar-body-inner">
                         {/* Empty State Overlay */}
                         {events.length === 0 && (
-                            <div style={{
-                                position: 'absolute',
-                                top: '50%',
-                                left: '50%',
-                                transform: 'translate(-50%, -50%)',
-                                zIndex: 5,
-                                pointerEvents: 'none', // Allow clicking through to create events if needed
-                                textAlign: 'center'
-                            }}>
-                                <div style={{
-                                    background: 'rgba(255,255,255,0.9)',
-                                    padding: '16px 24px',
-                                    borderRadius: '12px',
-                                    border: '1px solid #f3f4f6',
-                                    boxShadow: '0 4px 6px -1px rgba(0,0,0,0.05)'
-                                }}>
-                                    <p style={{ color: '#9ca3af', fontSize: '14px', fontWeight: 500, margin: 0 }}>No events scheduled</p>
+                            <div className="calendar-empty-overlay">
+                                <div className="calendar-empty-card">
+                                    <p>No events scheduled</p>
                                 </div>
                             </div>
                         )}
                         {view === 'list' ? (
-                            <EventTable events={events} onEventClick={handleSelectEvent} />
+                            <div className="calendar-list-toolbar-wrap">
+                                <div className="calendar-top-toolbar">
+                                    <div className="calendar-nav-group">
+                                        <span className="calendar-nav-title">Agenda List ({events.length})</span>
+                                    </div>
+                                    <div className="calendar-view-group">
+                                        {['month', 'week', 'day', 'list'].map((v) => (
+                                            <button
+                                                key={v}
+                                                type="button"
+                                                onClick={() => handleViewChange(v)}
+                                                className={`calendar-view-btn ${view === v ? 'active' : ''}`}
+                                            >
+                                                {v === 'list' ? 'List' : v}
+                                            </button>
+                                        ))}
+                                    </div>
+                                </div>
+                                <EventTable events={events} onEventClick={handleSelectEvent} />
+                            </div>
                         ) : (
-                            <div style={{ height: '100%', padding: '20px' }}>
-                                <Calendar
-                                    localizer={localizer}
-                                    events={events}
-                                    startAccessor="start"
-                                    endAccessor="end"
-                                    style={{ height: '100%' }}
-                                    eventPropGetter={eventStyleGetter}
-                                    onSelectEvent={handleSelectEvent}
-                                    onSelectSlot={handleSelectSlot}
-                                    selectable
-                                    views={['month', 'day']}
-                                    view={view}
-                                    onView={handleViewChange}
-                                    date={date}
-                                    onNavigate={handleNavigate}
-                                    popup={true}
-                                    toolbar={false}
+                            <div className="calendar-grid-shell">
+                                <div className="calendar-top-toolbar">
+                                    <div className="calendar-nav-group">
+                                        <button
+                                            type="button"
+                                            className="btn btn-secondary calendar-nav-btn"
+                                            onClick={() => handleNavigate(dayjs(date).subtract(1, view === 'week' ? 'week' : view === 'day' ? 'day' : 'month').toDate())}
+                                            title="Previous"
+                                        >
+                                            <FiChevronLeft />
+                                        </button>
+                                        <button
+                                            type="button"
+                                            className="btn btn-secondary calendar-today-btn"
+                                            onClick={() => handleNavigate(new Date())}
+                                        >
+                                            Today
+                                        </button>
+                                        <button
+                                            type="button"
+                                            className="btn btn-secondary calendar-nav-btn"
+                                            onClick={() => handleNavigate(dayjs(date).add(1, view === 'week' ? 'week' : view === 'day' ? 'day' : 'month').toDate())}
+                                            title="Next"
+                                        >
+                                            <FiChevronRight />
+                                        </button>
+                                        <span className="calendar-nav-title">
+                                            {view === 'day' ? dayjs(date).format('dddd, MMM D, YYYY') : dayjs(date).format('MMMM YYYY')}
+                                        </span>
+                                    </div>
+                                    <div className="calendar-view-group">
+                                        {['month', 'week', 'day', 'list'].map((v) => (
+                                            <button
+                                                key={v}
+                                                type="button"
+                                                onClick={() => handleViewChange(v)}
+                                                className={`calendar-view-btn ${view === v ? 'active' : ''}`}
+                                            >
+                                                {v === 'list' ? 'List' : v}
+                                            </button>
+                                        ))}
+                                    </div>
+                                </div>
+                                <div className="calendar-rbc-wrap">
+                                    <Calendar
+                                        localizer={localizer}
+                                        events={events}
+                                        startAccessor="start"
+                                        endAccessor="end"
+                                        style={{ height: '100%' }}
+                                        eventPropGetter={eventStyleGetter}
+                                        onSelectEvent={handleSelectEvent}
+                                        onSelectSlot={handleSelectSlot}
+                                        selectable
+                                        views={['month', 'week', 'day']}
+                                        view={view}
+                                        onView={handleViewChange}
+                                        date={date}
+                                        onNavigate={handleNavigate}
+                                        popup={true}
+                                        toolbar={false}
                                     // Enterprise Configurations
                                     allDaySlot={false}
                                     min={dayjs().startOf('day').toDate()} // Start at 00:00 to render all events correctly
@@ -647,6 +782,7 @@ const CalendarView = () => {
                                             `${dayjs(start).format('MMM D')} - ${dayjs(end).format('MMM D, YYYY')}`,
                                     }}
                                 />
+                                </div>
                             </div>
                         )}
                     </div>
@@ -659,6 +795,7 @@ const CalendarView = () => {
                 onClose={handleCloseDrawer}
                 onActivityCreated={handleEventCreated}
                 activityToEdit={eventToEdit}
+                defaultDate={selectedDate}
             />
 
             <EventDetailsDrawer
@@ -672,6 +809,8 @@ const CalendarView = () => {
                     setIsDrawerOpen(true);
                 }}
                 onEditEvent={handleEditEvent}
+                onDeleteEvent={handleDeleteEvent}
+                onCompleteEvent={handleCompleteEvent}
             />
         </div>
     );

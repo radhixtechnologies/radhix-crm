@@ -156,10 +156,14 @@ const AddSegment = () => {
 
         try {
             setLoading(true);
+            const payload = {
+                ...formData,
+                owner: formData.owner || null,
+            };
             if (id) {
-                await marketingService.updateSegment(id, formData);
+                await marketingService.updateSegment(id, payload);
             } else {
-                await marketingService.createSegment(formData);
+                await marketingService.createSegment(payload);
             }
             navigate('/marketing/segments');
         } catch (error) {
@@ -220,14 +224,18 @@ const AddSegment = () => {
         return formData.staticMembers[memberType].includes(memberId);
     };
 
+    const getMemberDisplayName = (member) =>
+        member.name || [member.firstName, member.lastName].filter(Boolean).join(' ') || member.email || 'Unnamed Member';
+
     const getFilteredMembers = () => {
         const members = memberTab === 'leads' ? leads : contacts;
         if (!memberSearch) return members;
 
+        const q = memberSearch.toLowerCase();
         return members.filter(member =>
-            member.name?.toLowerCase().includes(memberSearch.toLowerCase()) ||
-            member.email?.toLowerCase().includes(memberSearch.toLowerCase()) ||
-            member.company?.toLowerCase().includes(memberSearch.toLowerCase())
+            getMemberDisplayName(member).toLowerCase().includes(q) ||
+            member.email?.toLowerCase().includes(q) ||
+            member.company?.toLowerCase().includes(q)
         );
     };
 
@@ -677,7 +685,7 @@ const AddSegment = () => {
                                                     onChange={() => toggleMember(member._id)}
                                                 />
                                                 <div className="member-info">
-                                                    <span className="member-name">{member.name}</span>
+                                                    <span className="member-name">{getMemberDisplayName(member)}</span>
                                                     <span className="member-details">
                                                         {member.email && <span>{member.email}</span>}
                                                         {member.company && <span> • {member.company}</span>}

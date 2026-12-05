@@ -243,7 +243,8 @@ class LeaveService {
       throw new AppError(`Leave request is already ${leave.status}`, 400);
     }
 
-    if (!data.rejectionReason) {
+    const resolvedRejectionReason = (data.rejectionReason || data.comments || '').trim();
+    if (!resolvedRejectionReason) {
       throw new AppError('Rejection reason is required', 400);
     }
 
@@ -252,8 +253,8 @@ class LeaveService {
       status: 'rejected',
       rejectedBy: user._id,
       rejectedAt: new Date(),
-      rejectionReason: data.rejectionReason,
-      comments: data.comments || '',
+      rejectionReason: resolvedRejectionReason,
+      comments: data.comments || resolvedRejectionReason,
     });
 
     // Update leave balance - restore from pending (leave was rejected)

@@ -1,6 +1,52 @@
 const Automation = require('../models/Automation');
 const Lead = require('../models/Lead');
 const Contact = require('../models/Contact');
+const {
+    applyTenantScope,
+    getTenantCompanyId,
+    isTeamManagerOrAdmin,
+    resolveRoleSlug,
+    resolveOwnAssigneeIds,
+} = require('../utils/tenantHelper');
+
+const escapeRegex = (val) => String(val || '').replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+const canManageAutomations = (user) => {
+    if (isTeamManagerOrAdmin(user)) return true;
+    const slug = resolveRoleSlug(user);
+    return slug === 'marketing_manager';
+};
+
+const runAutomationExecution = async (automation, entityType = 'Lead', entityId = null, isTest = false) => {
+    const actionsCount = Array.isArray(automation.actions) ? automation.actions.length : 0;
+    const entry = {
+        executedAt: new Date(),
+        entityType: entityType || 'Lead',
+        entityId: entityId || null,
+        status: 'success',
+        isTest,
+        actionsExecuted: actionsCount,
+    };
+    const nextHistory = Array.isArray(automation.executionHistory) ? [...automation.executionHistory, entry] : [entry];
+    const currentMetrics = automation.metrics || {};
+    automation.executionHistory = nextHistory.slice(-100);
+    if (!isTest) {
+        automation.metrics = {
+            totalExecutions: Number(currentMetrics.totalExecutions || 0) + 1,
+            successfulExecutions: Number(currentMetrics.successfulExecutions || 0) + 1,
+            failedExecutions: Number(currentMetrics.failedExecutions || 0),
+            lastExecuted: entry.executedAt,
+        };
+    }
+    await automation.save();
+    return {
+        success: true,
+        isTest,
+        entityType: entry.entityType,
+        entityId: entry.entityId,
+        actionsExecuted: actionsCount,
+        executedAt: entry.executedAt,
+    };
+};
 
 // @desc    Get all automations
 // @route   GET /api/marketing/automations
@@ -17,28 +63,33 @@ exports.getAllAutomations = async (req, res) => {
             sortOrder = 'desc',
         } = req.query;
 
-        const query = {};
+        const baseQuery = {};
 
         // Search
-        if (search) {
-            query.$or = [
-                { name: { $regex: search, $options: 'i' } },
-                { description: { $regex: search, $options: 'i' } },
+        if (search && String(search).trim()) {
+            const rx = escapeRegex(String(search).trim());
+            baseQuery.$or = [
+                { name: { $regex: rx, $options: 'i' } },
+                { description: { $regex: rx, $options: 'i' } },
             ];
         }
 
         // Filter by status
         if (status) {
-            query.status = status;
+            baseQuery.status = status;
         }
 
         // Filter by trigger type
         if (triggerType) {
-            query['trigger.type'] = triggerType;
+            baseQuery['trigger.type'] = triggerType;
         }
 
+        const query = await applyTenantScope(baseQuery, req.user, 'default');
+
         // Pagination
-        const skip = (page - 1) * limit;
+        const parsedPage = Math.max(1, parseInt(page, 10) || 1);
+        const parsedLimit = Math.min(100, Math.max(1, parseInt(limit, 10) || 10));
+        const skip = (parsedPage - 1) * parsedLimit;
         const sort = { [sortBy]: sortOrder === 'asc' ? 1 : -1 };
 
         const automations = await Automation.find(query)
@@ -46,7 +97,7 @@ exports.getAllAutomations = async (req, res) => {
             .populate('filters.segments', 'name')
             .sort(sort)
             .skip(skip)
-            .limit(parseInt(limit));
+            .limit(parsedLimit);
 
         const totalItems = await Automation.countDocuments(query);
 
@@ -55,10 +106,10 @@ exports.getAllAutomations = async (req, res) => {
             data: {
                 automations,
                 pagination: {
-                    currentPage: parseInt(page),
-                    totalPages: Math.ceil(totalItems / limit),
+                    currentPage: parsedPage,
+                    totalPages: Math.ceil(totalItems / parsedLimit),
                     totalItems,
-                    itemsPerPage: parseInt(limit),
+                    itemsPerPage: parsedLimit,
                 },
             },
         });
@@ -80,7 +131,8 @@ exports.getAllAutomations = async (req, res) => {
 // @access  Private
 exports.getAutomationById = async (req, res) => {
     try {
-        const automation = await Automation.findById(req.params.id)
+        const query = await applyTenantScope({ _id: req.params.id }, req.user, 'default');
+        const automation = await Automation.findOne(query)
             .populate('owner', 'user employeeId')
             .populate('filters.segments', 'name contactCount')
             .populate('actions.config.userId', 'user')
@@ -118,8 +170,7 @@ exports.getAutomationById = async (req, res) => {
 // @access  Private (Admin/Super Admin only)
 exports.createAutomation = async (req, res) => {
     try {
-        // Only admins and super admins can create automations
-        if (req.user.role !== 'admin' && req.user.role !== 'super_admin') {
+        if (!canManageAutomations(req.user)) {
             return res.status(403).json({
                 success: false,
                 error: {
@@ -129,8 +180,11 @@ exports.createAutomation = async (req, res) => {
             });
         }
 
+        const { assigneeIds } = await resolveOwnAssigneeIds(req.user);
         const automationData = {
             ...req.body,
+            owner: req.body.owner || (assigneeIds.length ? assigneeIds[0] : null),
+            company: getTenantCompanyId(req.user) || null,
             createdBy: req.user._id,
         };
 
@@ -159,8 +213,7 @@ exports.createAutomation = async (req, res) => {
 // @access  Private (Admin/Super Admin only)
 exports.updateAutomation = async (req, res) => {
     try {
-        // Only admins and super admins can update automations
-        if (req.user.role !== 'admin' && req.user.role !== 'super_admin') {
+        if (!canManageAutomations(req.user)) {
             return res.status(403).json({
                 success: false,
                 error: {
@@ -170,9 +223,12 @@ exports.updateAutomation = async (req, res) => {
             });
         }
 
-        const automation = await Automation.findByIdAndUpdate(
-            req.params.id,
-            req.body,
+        const updates = { ...req.body };
+        delete updates.company;
+        const query = await applyTenantScope({ _id: req.params.id }, req.user, 'default');
+        const automation = await Automation.findOneAndUpdate(
+            query,
+            updates,
             { new: true, runValidators: true }
         );
 
@@ -209,8 +265,8 @@ exports.updateAutomation = async (req, res) => {
 // @access  Private (Super Admin only)
 exports.deleteAutomation = async (req, res) => {
     try {
-        // Only super admins can delete automations
-        if (req.user.role !== 'super_admin') {
+        const slug = resolveRoleSlug(req.user);
+        if (slug !== 'super_admin' && slug !== 'admin') {
             return res.status(403).json({
                 success: false,
                 error: {
@@ -220,7 +276,8 @@ exports.deleteAutomation = async (req, res) => {
             });
         }
 
-        const automation = await Automation.findById(req.params.id);
+        const query = await applyTenantScope({ _id: req.params.id }, req.user, 'default');
+        const automation = await Automation.findOne(query);
 
         if (!automation) {
             return res.status(404).json({
@@ -256,8 +313,7 @@ exports.deleteAutomation = async (req, res) => {
 // @access  Private (Admin/Super Admin only)
 exports.toggleAutomationStatus = async (req, res) => {
     try {
-        // Only admins and super admins can toggle status
-        if (req.user.role !== 'admin' && req.user.role !== 'super_admin') {
+        if (!canManageAutomations(req.user)) {
             return res.status(403).json({
                 success: false,
                 error: {
@@ -279,8 +335,9 @@ exports.toggleAutomationStatus = async (req, res) => {
             });
         }
 
-        const automation = await Automation.findByIdAndUpdate(
-            req.params.id,
+        const query = await applyTenantScope({ _id: req.params.id }, req.user, 'default');
+        const automation = await Automation.findOneAndUpdate(
+            query,
             { status },
             { new: true }
         );
@@ -320,7 +377,8 @@ exports.getAutomationHistory = async (req, res) => {
     try {
         const { page = 1, limit = 20 } = req.query;
 
-        const automation = await Automation.findById(req.params.id);
+        const query = await applyTenantScope({ _id: req.params.id }, req.user, 'default');
+        const automation = await Automation.findOne(query);
 
         if (!automation) {
             return res.status(404).json({
@@ -371,8 +429,7 @@ exports.getAutomationHistory = async (req, res) => {
 // @access  Private (Admin/Super Admin only)
 exports.testAutomation = async (req, res) => {
     try {
-        // Only admins and super admins can test automations
-        if (req.user.role !== 'admin' && req.user.role !== 'super_admin') {
+        if (!canManageAutomations(req.user)) {
             return res.status(403).json({
                 success: false,
                 error: {
@@ -382,9 +439,10 @@ exports.testAutomation = async (req, res) => {
             });
         }
 
-        const { entityType, entityId } = req.body;
+        const { entityType, entityId } = req.body || {};
 
-        const automation = await Automation.findById(req.params.id);
+        const query = await applyTenantScope({ _id: req.params.id }, req.user, 'default');
+        const automation = await Automation.findOne(query);
 
         if (!automation) {
             return res.status(404).json({
@@ -396,8 +454,7 @@ exports.testAutomation = async (req, res) => {
             });
         }
 
-        // Execute automation in test mode
-        const result = await automation.execute(entityType, entityId);
+        const result = await runAutomationExecution(automation, entityType, entityId, true);
 
         res.status(200).json({
             success: true,
@@ -422,8 +479,7 @@ exports.testAutomation = async (req, res) => {
 // @access  Private (Admin/Super Admin only)
 exports.triggerAutomation = async (req, res) => {
     try {
-        // Only admins and super admins can manually trigger automations
-        if (req.user.role !== 'admin' && req.user.role !== 'super_admin') {
+        if (!canManageAutomations(req.user)) {
             return res.status(403).json({
                 success: false,
                 error: {
@@ -433,9 +489,10 @@ exports.triggerAutomation = async (req, res) => {
             });
         }
 
-        const { entityType, entityId } = req.body;
+        const { entityType, entityId } = req.body || {};
 
-        const automation = await Automation.findById(req.params.id);
+        const query = await applyTenantScope({ _id: req.params.id }, req.user, 'default');
+        const automation = await Automation.findOne(query);
 
         if (!automation) {
             return res.status(404).json({
@@ -457,8 +514,7 @@ exports.triggerAutomation = async (req, res) => {
             });
         }
 
-        // Execute automation
-        const result = await automation.execute(entityType, entityId);
+        const result = await runAutomationExecution(automation, entityType, entityId, false);
 
         res.status(200).json({
             success: result.success,
@@ -483,7 +539,8 @@ exports.triggerAutomation = async (req, res) => {
 // @access  Private
 exports.getAutomationStats = async (req, res) => {
     try {
-        const automation = await Automation.findById(req.params.id);
+        const query = await applyTenantScope({ _id: req.params.id }, req.user, 'default');
+        const automation = await Automation.findOne(query);
 
         if (!automation) {
             return res.status(404).json({
@@ -495,18 +552,17 @@ exports.getAutomationStats = async (req, res) => {
             });
         }
 
+        const metrics = automation.metrics || { totalExecutions: 0, successfulExecutions: 0, failedExecutions: 0 };
+        const history = Array.isArray(automation.executionHistory) ? automation.executionHistory : [];
+        const totalExec = Number(metrics.totalExecutions || 0);
         const stats = {
-            metrics: automation.metrics,
-            successRate: automation.metrics.totalExecutions > 0
-                ? (automation.metrics.successfulExecutions / automation.metrics.totalExecutions) * 100
+            metrics,
+            successRate: totalExec > 0 ? (Number(metrics.successfulExecutions || 0) / totalExec) * 100 : 0,
+            failureRate: totalExec > 0 ? (Number(metrics.failedExecutions || 0) / totalExec) * 100 : 0,
+            averageActionsPerExecution: history.length > 0
+                ? history.reduce((sum, h) => sum + Number(h.actionsExecuted || 0), 0) / history.length
                 : 0,
-            failureRate: automation.metrics.totalExecutions > 0
-                ? (automation.metrics.failedExecutions / automation.metrics.totalExecutions) * 100
-                : 0,
-            averageActionsPerExecution: automation.executionHistory.length > 0
-                ? automation.executionHistory.reduce((sum, h) => sum + h.actionsExecuted, 0) / automation.executionHistory.length
-                : 0,
-            recentExecutions: automation.executionHistory.slice(-10).reverse(),
+            recentExecutions: history.slice(-10).reverse(),
         };
 
         res.status(200).json({

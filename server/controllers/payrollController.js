@@ -2,6 +2,7 @@ const mongoose = require('mongoose');
 const Payroll = require('../models/Payroll');
 const Employee = require('../models/Employee');
 const SalaryStructure = require('../models/SalaryStructure');
+const Reimbursement = require('../models/Reimbursement');
 const { applyTenantScope, getTenantCompanyId } = require('../utils/tenantHelper');
 
 const getRoleSlug = (user) => (typeof user?.role === 'object' ? user.role?.slug : user?.role);
@@ -179,11 +180,138 @@ exports.createSalarySlip = async (req, res) => {
 		res.status(400).json({ success: false, message: error.message });
 	}
 };
-exports.getReimbursements = async (req, res) => res.json({ success: true, data: [] });
-exports.getReimbursement = async (req, res) => res.status(404).json({ success: false, message: 'Reimbursement not found' });
-exports.createReimbursement = async (req, res) => res.status(201).json({ success: true, data: req.body });
-exports.updateReimbursement = async (req, res) => res.json({ success: true, data: { ...req.body, _id: req.params.id } });
-exports.deleteReimbursement = async (req, res) => res.json({ success: true });
+exports.getReimbursements = async (req, res) => {
+	try {
+		const isAdmin = isPayrollAdmin(req.user);
+		const base = {};
+		if (req.query.status) base.status = req.query.status;
+
+		if (!isAdmin) {
+			const ownEmp = await Employee.findOne({ user: req.user._id, deletedAt: null }).select('_id');
+			if (!ownEmp) return res.json({ success: true, data: [] });
+			base.employee = ownEmp._id;
+		} else if (req.query.employeeId && mongoose.isValidObjectId(req.query.employeeId)) {
+			base.employee = req.query.employeeId;
+		}
+
+		const query = await applyTenantScope(base, req.user, 'attendance');
+		const data = await Reimbursement.find(query)
+			.populate({ path: 'employee', select: 'employeeId department user', populate: { path: 'user', select: 'name email' } })
+			.sort({ createdAt: -1 });
+		res.json({ success: true, data });
+	} catch (error) {
+		res.status(500).json({ success: false, message: error.message });
+	}
+};
+
+exports.getReimbursement = async (req, res) => {
+	try {
+		if (!mongoose.isValidObjectId(req.params.id)) {
+			return res.status(400).json({ success: false, message: 'Invalid reimbursement id' });
+		}
+		const query = await applyTenantScope({ _id: req.params.id }, req.user, 'attendance');
+		const item = await Reimbursement.findOne(query)
+			.populate({ path: 'employee', select: 'employeeId department user', populate: { path: 'user', select: 'name email' } });
+		if (!item) return res.status(404).json({ success: false, message: 'Reimbursement not found' });
+		if (!isPayrollAdmin(req.user)) {
+			const ownEmp = await Employee.findOne({ user: req.user._id, deletedAt: null }).select('_id');
+			if (!ownEmp || String(item.employee?._id || item.employee) !== String(ownEmp._id)) {
+				return res.status(403).json({ success: false, message: 'Not authorized to view this reimbursement' });
+			}
+		}
+		res.json({ success: true, data: item });
+	} catch (error) {
+		res.status(500).json({ success: false, message: error.message });
+	}
+};
+
+exports.createReimbursement = async (req, res) => {
+	try {
+		const isAdmin = isPayrollAdmin(req.user);
+		const targetEmpId = isAdmin && req.body.employeeId ? req.body.employeeId : null;
+		const employee = await resolveEmployeeForUser(req, targetEmpId);
+		if (!employee) {
+			return res.status(404).json({ success: false, message: 'Employee profile not found' });
+		}
+		const created = await Reimbursement.create({
+			employee: employee._id,
+			company: getTenantCompanyId(req.user) || employee.company || null,
+			title: req.body.title || req.body.category || 'Expense Claim',
+			category: req.body.category || 'other',
+			amount: Number(req.body.amount || 0),
+			date: req.body.date || new Date(),
+			description: req.body.description || '',
+			receipt: req.body.receipt || { name: '', url: '' },
+			status: 'pending',
+			createdBy: req.user._id,
+		});
+		res.status(201).json({ success: true, data: created });
+	} catch (error) {
+		res.status(400).json({ success: false, message: error.message });
+	}
+};
+
+exports.updateReimbursement = async (req, res) => {
+	try {
+		if (!mongoose.isValidObjectId(req.params.id)) {
+			return res.status(400).json({ success: false, message: 'Invalid reimbursement id' });
+		}
+		const query = await applyTenantScope({ _id: req.params.id }, req.user, 'attendance');
+		const existing = await Reimbursement.findOne(query);
+		if (!existing) return res.status(404).json({ success: false, message: 'Reimbursement not found' });
+
+		const isAdmin = isPayrollAdmin(req.user);
+		if (!isAdmin) {
+			const ownEmp = await Employee.findOne({ user: req.user._id, deletedAt: null }).select('_id');
+			if (!ownEmp || String(existing.employee) !== String(ownEmp._id)) {
+				return res.status(403).json({ success: false, message: 'Not authorized to update this reimbursement' });
+			}
+			if (existing.status !== 'pending') {
+				return res.status(400).json({ success: false, message: 'Only pending claims can be modified' });
+			}
+		}
+
+		const allowedUpdates = { ...req.body };
+		delete allowedUpdates.company;
+		delete allowedUpdates.employee;
+		if (!isAdmin) {
+			delete allowedUpdates.status;
+			delete allowedUpdates.reviewedBy;
+			delete allowedUpdates.reviewedAt;
+		} else if (allowedUpdates.status && ['approved', 'rejected', 'paid'].includes(allowedUpdates.status)) {
+			allowedUpdates.reviewedBy = req.user._id;
+			allowedUpdates.reviewedAt = new Date();
+		}
+
+		const updated = await Reimbursement.findOneAndUpdate(query, allowedUpdates, { new: true, runValidators: true });
+		res.json({ success: true, data: updated });
+	} catch (error) {
+		res.status(400).json({ success: false, message: error.message });
+	}
+};
+
+exports.deleteReimbursement = async (req, res) => {
+	try {
+		if (!mongoose.isValidObjectId(req.params.id)) {
+			return res.status(400).json({ success: false, message: 'Invalid reimbursement id' });
+		}
+		const query = await applyTenantScope({ _id: req.params.id }, req.user, 'attendance');
+		const existing = await Reimbursement.findOne(query);
+		if (!existing) return res.status(404).json({ success: false, message: 'Reimbursement not found' });
+
+		if (!isPayrollAdmin(req.user)) {
+			const ownEmp = await Employee.findOne({ user: req.user._id, deletedAt: null }).select('_id');
+			if (!ownEmp || String(existing.employee) !== String(ownEmp._id)) {
+				return res.status(403).json({ success: false, message: 'Not authorized to delete this reimbursement' });
+			}
+		}
+
+		await existing.deleteOne();
+		res.json({ success: true });
+	} catch (error) {
+		res.status(500).json({ success: false, message: error.message });
+	}
+};
 
 exports.getPayrollEmployees = async (req, res) => {
 	try {

@@ -226,7 +226,8 @@ const SalarySlipList = () => {
   };
 
   const formatCurrency = (amount) => {
-    return `₹${amount?.toFixed(2) || '0.00'}`;
+    const num = Number(amount || 0);
+    return `₹${Number.isFinite(num) ? num.toFixed(2) : '0.00'}`;
   };
 
   return (
@@ -564,12 +565,12 @@ const SalarySlipList = () => {
                           <td>{slip.employee?.employeeId || 'N/A'}</td>
                           <td>{getMonthName(slip.month)}</td>
                           <td>{slip.year}</td>
-                          <td className="earnings">{formatCurrency(slip.earnings?.totalEarnings)}</td>
-                          <td className="deductions">{formatCurrency(slip.deductions?.totalDeductions)}</td>
+                          <td className="earnings">{formatCurrency(slip.earnings?.totalEarnings ?? slip.grossSalary)}</td>
+                          <td className="deductions">{formatCurrency(typeof slip.deductions === 'object' ? slip.deductions?.totalDeductions : slip.deductions)}</td>
                           <td className="net-salary">{formatCurrency(slip.netSalary)}</td>
                           <td>
-                            {slip.paymentDate
-                              ? new Date(slip.paymentDate).toLocaleDateString()
+                            {(slip.paymentDate || slip.paidAt)
+                              ? new Date(slip.paymentDate || slip.paidAt).toLocaleDateString()
                               : <span className="text-muted">Not set</span>
                             }
                           </td>

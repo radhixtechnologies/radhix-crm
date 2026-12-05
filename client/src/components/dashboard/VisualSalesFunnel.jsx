@@ -68,10 +68,23 @@ const DEFAULT_STAGES = [
   },
 ];
 
-const VisualSalesFunnel = ({ stages = DEFAULT_STAGES }) => {
+const VisualSalesFunnel = ({
+  stages = [],
+  avgCycleDays = 0,
+  overallWinRateProp = null,
+  bookedRevenueProp = null,
+}) => {
   const [selectedStage, setSelectedStage] = useState(null);
-  const totalWonValue = stages[stages.length - 1]?.value || 0;
-  const overallWinRate = stages[stages.length - 1]?.conversionRate || 15;
+  const activeStages = Array.isArray(stages) ? stages : [];
+  const totalDealsInFunnel = activeStages.reduce((sum, stg) => sum + (stg.count || 0), 0);
+  const lastStage = activeStages[activeStages.length - 1];
+  const totalWonValue = bookedRevenueProp ?? lastStage?.value ?? 0;
+  const overallWinRate = overallWinRateProp ?? lastStage?.conversionRate ?? 0;
+  const fastestActiveStage = activeStages.find((s) => (s.count || 0) > 0);
+  const largestDropStage = activeStages.reduce(
+    (best, stg) => ((stg.dropRate || 0) > (best?.dropRate || 0) ? stg : best),
+    null
+  );
 
   return (
     <div className="sales-funnel-card card">
@@ -98,14 +111,19 @@ const VisualSalesFunnel = ({ stages = DEFAULT_STAGES }) => {
           </div>
           <div className="funnel-kpi-pill">
             <FiClock color="#f59e0b" />
-            <span>Avg Cycle: <strong>12.8 Days</strong></span>
+            <span>Avg Cycle: <strong>{avgCycleDays > 0 ? `${avgCycleDays} Days` : '—'}</strong></span>
           </div>
         </div>
       </div>
 
       {/* 3D TAPERED FUNNEL VISUALIZATION */}
       <div className="funnel-stages-container">
-        {stages.map((stg) => {
+        {totalDealsInFunnel === 0 ? (
+          <div style={{ padding: '32px 16px', textAlign: 'center', color: '#6b7280', fontSize: '14px' }}>
+            No pipeline deals found for this view yet. Create deals or move deals through stages to view funnel metrics.
+          </div>
+        ) : (
+          activeStages.map((stg) => {
           const isSelected = selectedStage?.id === stg.id;
           return (
             <div
@@ -159,18 +177,27 @@ const VisualSalesFunnel = ({ stages = DEFAULT_STAGES }) => {
               </div>
             </div>
           );
-        })}
+        })
+        )}
       </div>
 
       {/* Funnel Footnote & Insights */}
       <div className="funnel-insights-bar">
         <div className="insight-item">
           <FiTrendingUp color="#10b981" />
-          <span><strong>Fastest Stage:</strong> Lead Engagement (1.4 days average)</span>
+          <span>
+            <strong>Leading Active Stage:</strong>{' '}
+            {fastestActiveStage ? `${fastestActiveStage.name} (${fastestActiveStage.count} Deals)` : 'No active deals yet'}
+          </span>
         </div>
         <div className="insight-item">
           <FiFilter color="#f59e0b" />
-          <span><strong>Largest Opportunity:</strong> 34% drop-off at Qualification stage (Needs follow-up speed)</span>
+          <span>
+            <strong>Stage Conversion:</strong>{' '}
+            {largestDropStage && largestDropStage.dropRate > 0
+              ? `${largestDropStage.dropRate}% drop before ${largestDropStage.name}`
+              : 'Move deals across pipeline stages to track conversion drop-off'}
+          </span>
         </div>
       </div>
     </div>

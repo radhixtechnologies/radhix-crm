@@ -13,6 +13,16 @@ const productSchema = new mongoose.Schema({
   unit: { type: String, default: 'piece' },
   image: { type: String, default: '' },
   isActive: { type: Boolean, default: true },
+  stockLogs: [
+    {
+      type: { type: String, enum: ['in', 'out'] },
+      quantity: Number,
+      notes: String,
+      updatedBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User' },
+      updatedAt: { type: Date, default: Date.now },
+    },
+  ],
+  company: { type: mongoose.Schema.Types.ObjectId, ref: 'Company', default: null },
   createdBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User' },
 }, { timestamps: true });
 

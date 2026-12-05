@@ -196,6 +196,55 @@ const SalesDocuments = () => {
                 </div>
             </div>
 
+            {/* Search & Filters */}
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '12px', marginBottom: '16px', flexWrap: 'wrap' }}>
+                <div className="toolbar-search" style={{ margin: 0, maxWidth: '320px' }}>
+                    <FiSearch className="search-icon" />
+                    <input
+                        type="text"
+                        placeholder={`Search ${activeTab}...`}
+                        value={searchQuery}
+                        onChange={(e) => setSearchQuery(e.target.value)}
+                    />
+                </div>
+                {showFilters && (
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap', background: '#f8fafc', padding: '10px 14px', borderRadius: '10px', border: '1px solid #e2e8f0' }}>
+                        <select
+                            aria-label="Filter documents by status"
+                            className="form-select"
+                            value={filterInputs.status}
+                            onChange={(e) => {
+                                const val = e.target.value;
+                                setFilterInputs({ status: val });
+                                setActiveFilters({ status: val });
+                                setPagination((p) => ({ ...p, page: 1 }));
+                            }}
+                            style={{ height: '36px' }}
+                        >
+                            <option value="">All Statuses</option>
+                            <option value="draft">Draft</option>
+                            <option value="sent">Sent</option>
+                            <option value="viewed">Viewed</option>
+                            <option value="accepted">Accepted</option>
+                            <option value="rejected">Rejected</option>
+                        </select>
+                        {filterInputs.status && (
+                            <button
+                                type="button"
+                                className="btn btn-sm btn-outline"
+                                onClick={() => {
+                                    setFilterInputs({ status: '' });
+                                    setActiveFilters({ status: '' });
+                                    setSearchQuery('');
+                                }}
+                            >
+                                Clear
+                            </button>
+                        )}
+                    </div>
+                )}
+            </div>
+
             {/* Stats Cards */}
             <div style={{
                 display: 'grid',

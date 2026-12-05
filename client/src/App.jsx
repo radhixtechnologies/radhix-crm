@@ -143,11 +143,13 @@ const MarketingDashboard = lazy(() => import('./pages/marketing/MarketingDashboa
 const WhatsAppMarketing = lazy(() => import('./pages/marketing/WhatsAppMarketing'));
 const WhatsAppInbox = lazy(() => import('./pages/marketing/WhatsAppInbox'));
 const EmailList = lazy(() => import('./pages/marketing/EmailList'));
+const EmailDetails = lazy(() => import('./pages/marketing/EmailDetails'));
 const SegmentList = lazy(() => import('./pages/marketing/SegmentList'));
 const CreateEmail = lazy(() => import('./pages/marketing/CreateEmail'));
 const AddSegment = lazy(() => import('./pages/marketing/AddSegment'));
 const SegmentDetails = lazy(() => import('./pages/marketing/SegmentDetails'));
 const AutomationList = lazy(() => import('./pages/marketing/AutomationList'));
+const AutomationDetails = lazy(() => import('./pages/marketing/AutomationDetails'));
 const AddAutomation = lazy(() => import('./pages/marketing/AddAutomation'));
 const MarketingReports = lazy(() => import('./pages/marketing/MarketingReports'));
 
@@ -2138,7 +2140,47 @@ const AppRoutes = () => {
         }
       />
       <Route
+        path="/marketing/automations/:id"
+        element={
+          <ProtectedRoute requiredModule="marketing">
+            <Layout>
+              <AutomationDetails />
+            </Layout>
+          </ProtectedRoute>
+        }
+      />
+      <Route
+        path="/marketing/automations/:id/edit"
+        element={
+          <ProtectedRoute requiredModule="marketing">
+            <Layout>
+              <AddAutomation />
+            </Layout>
+          </ProtectedRoute>
+        }
+      />
+      <Route
         path="/marketing/emails/new"
+        element={
+          <ProtectedRoute requiredModule="marketing">
+            <Layout>
+              <CreateEmail />
+            </Layout>
+          </ProtectedRoute>
+        }
+      />
+      <Route
+        path="/marketing/emails/:id"
+        element={
+          <ProtectedRoute requiredModule="marketing">
+            <Layout>
+              <EmailDetails />
+            </Layout>
+          </ProtectedRoute>
+        }
+      />
+      <Route
+        path="/marketing/emails/:id/edit"
         element={
           <ProtectedRoute requiredModule="marketing">
             <Layout>

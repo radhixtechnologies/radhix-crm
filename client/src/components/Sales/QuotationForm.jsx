@@ -56,8 +56,8 @@ const QuotationForm = ({ quotation, onSubmit, onCancel }) => {
         const currentItems = [...formData.items];
         let modified = false;
         formData.deliverables.forEach(del => {
-            if (del.name && !currentItems.find(i => i.description === del.name)) {
-                currentItems.push({ description: del.name, quantity: 1, unitPrice: 0, discount: 0 });
+            if (del.name && !currentItems.find(i => (i.itemName || i.description) === del.name)) {
+                currentItems.push({ itemName: del.name, description: del.description || del.name, quantity: 1, unitPrice: 0, discount: 0 });
                 modified = true;
             }
         });
@@ -75,8 +75,9 @@ const QuotationForm = ({ quotation, onSubmit, onCancel }) => {
 
     const fetchContacts = async (clientId) => {
         try {
-            const res = await salesService.getContacts({ client: clientId });
-            setContacts(Array.isArray(res.data.data) ? res.data.data : []);
+            const res = await salesService.getContacts({ client: clientId, limit: 100 });
+            const list = res.data?.data?.contacts || res.data?.data || [];
+            setContacts(Array.isArray(list) ? list : []);
         } catch { setContacts([]); }
     };
 
@@ -127,7 +128,7 @@ const QuotationForm = ({ quotation, onSubmit, onCancel }) => {
     };
     const removeRequirement = (idx) => setFormData(prev => ({ ...prev, extraRequirements: prev.extraRequirements.filter((_, i) => i !== idx) }));
 
-    const addItem = () => setFormData(prev => ({ ...prev, items: [...prev.items, { description: '', quantity: 1, unitPrice: 0, discount: 0 }] }));
+    const addItem = () => setFormData(prev => ({ ...prev, items: [...prev.items, { itemName: '', description: '', quantity: 1, unitPrice: 0, discount: 0 }] }));
     const updateItem = (index, field, value) => {
         const newItems = [...formData.items];
         newItems[index][field] = value;
@@ -377,7 +378,11 @@ const QuotationForm = ({ quotation, onSubmit, onCancel }) => {
                                     <tbody>
                                         {formData.items.map((item, idx) => (
                                             <tr key={idx}>
-                                                <td data-label="Item"><input className="ms-input" value={item.itemName} onChange={(e) => updateItem(idx, 'itemName', e.target.value)} placeholder="Item Name" /></td>
+                                                <td data-label="Item"><input className="ms-input" value={item.itemName ?? item.description ?? ''} onChange={(e) => {
+                                                    const newItems = [...formData.items];
+                                                    newItems[idx] = { ...newItems[idx], itemName: e.target.value, description: newItems[idx].description || e.target.value };
+                                                    setFormData((prev) => ({ ...prev, items: newItems }));
+                                                }} placeholder="Item Name" /></td>
                                                 <td data-label="Qty"><input type="number" className="ms-input" value={item.quantity} onChange={(e) => updateItem(idx, 'quantity', e.target.value)} /></td>
                                                 <td data-label="Price"><input type="number" className="ms-input" value={item.unitPrice} onChange={(e) => updateItem(idx, 'unitPrice', e.target.value)} /></td>
                                                 <td data-label="Disc"><input type="number" className="ms-input" value={item.discount} onChange={(e) => updateItem(idx, 'discount', e.target.value)} /></td>
@@ -446,7 +451,7 @@ const QuotationForm = ({ quotation, onSubmit, onCancel }) => {
                             {currentStep < 3 ? (
                                 <button className="ms-btn-primary" onClick={() => setCurrentStep(curr => curr + 1)}>Next <FiChevronRight /></button>
                             ) : (
-                                <button className="ms-btn-primary" onClick={handleSubmit} disabled={loading}><FiCheck /> {loading ? 'Saving...' : 'Create Quotation'}</button>
+                                <button className="ms-btn-primary" onClick={handleSubmit} disabled={loading}><FiCheck /> {loading ? 'Saving...' : (quotation ? 'Update Quotation' : 'Create Quotation')}</button>
                             )}
                         </div>
                     </div>

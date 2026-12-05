@@ -1,6 +1,7 @@
 import { useState, useEffect, useRef } from 'react';
 
 import { FiPlus, FiSearch, FiDollarSign, FiCalendar, FiCheckCircle, FiClock, FiXCircle, FiFilter, FiChevronDown, FiChevronUp, FiX } from 'react-icons/fi';
+import { employeeService } from '../../services/employeeService';
 import Loader from '../../components/common/Loader';
 import Modal from '../../components/common/Modal';
 import { formatCurrency, formatDate } from '../../utils/format';
@@ -50,29 +51,10 @@ const Reimbursements = () => {
   const fetchReimbursements = async () => {
     try {
       setLoading(true);
-      // Mock data for now - replace with actual API call
-      const mockData = [
-        {
-          _id: '1',
-          category: 'Travel',
-          amount: 5000,
-          description: 'Client meeting travel expenses',
-          date: '2024-01-15',
-          status: 'approved',
-          submittedAt: '2024-01-16'
-        },
-        {
-          _id: '2',
-          category: 'Food',
-          amount: 1200,
-          description: 'Team lunch',
-          date: '2024-01-20',
-          status: 'pending',
-          submittedAt: '2024-01-21'
-        }
-      ];
-      setReimbursements(mockData);
-      setFilteredReimbursements(mockData);
+      const res = await employeeService.getReimbursements();
+      const list = Array.isArray(res.data?.data) ? res.data.data : [];
+      setReimbursements(list);
+      setFilteredReimbursements(list);
     } catch (error) {
       console.error('Error fetching reimbursements:', error);
     } finally {
@@ -83,7 +65,13 @@ const Reimbursements = () => {
   const handleSubmit = async (e) => {
     e.preventDefault();
     try {
-      // Add API call here
+      await employeeService.createReimbursement({
+        title: form.category || 'Reimbursement Claim',
+        category: form.category,
+        amount: Number(form.amount || 0),
+        date: form.date,
+        description: form.description,
+      });
       alert('Reimbursement submitted successfully!');
       setShowModal(false);
       setForm({

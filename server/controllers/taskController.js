@@ -230,27 +230,35 @@ exports.updateTask = asyncHandler(async (req, res) => {
     throw new AppError('Task not found', 404);
   }
 
-  const userRole = getRoleSlug(req.user);
+  const userCategory = getRoleCategory(req.user);
 
-  if (userRole === 'employee') {
+  if (userCategory === 'employee') {
     const employee = await ensureEmployeeForUser(req.user);
     if (!employee || task.assignedTo.toString() !== employee._id.toString()) {
       throw new AppError('Not authorized to update this task', 403);
     }
-    if (['submitted_for_approval', 'approved_by_admin', 'rejected_by_admin'].includes(task.status)) {
-      throw new AppError('Cannot update task that is already submitted or approved', 400);
+    if (['submitted_for_approval', 'rejected_by_admin'].includes(task.status)) {
+      throw new AppError('Cannot update task that is already submitted or rejected', 400);
     }
-  } else if (userRole === 'admin') {
-    if (task.createdBy.toString() !== req.user._id.toString()) {
+    if (task.status === 'approved_by_admin') {
+      const allowedPostApproval = ['in_progress', 'completed', 'notes', 'description', 'progress'];
+      const hasDisallowedKey = Object.keys(req.body || {}).some((k) => !allowedPostApproval.includes(k) && k !== 'status');
+      if (hasDisallowedKey) {
+        throw new AppError('Approved tasks can only be updated in progress or completed', 400);
+      }
+      if (req.body.status && !['in_progress', 'completed'].includes(req.body.status)) {
+        throw new AppError('Approved tasks can only move to in_progress or completed', 400);
+      }
+    }
+  } else if (userCategory === 'admin') {
+    if (task.createdBy.toString() !== req.user._id.toString() && getRoleSlug(req.user) !== 'admin') {
       throw new AppError('Not authorized to update this task', 403);
     }
-    if (['submitted_for_approval', 'approved_by_superadmin', 'rejected_by_superadmin'].includes(task.status)) {
-      throw new AppError('Cannot update task that is already submitted or approved', 400);
+    if (['submitted_for_approval', 'rejected_by_superadmin'].includes(task.status)) {
+      throw new AppError('Cannot update task that is already submitted or rejected', 400);
     }
-  } else if (userRole === 'super_admin') {
-    if (task.createdBy.toString() !== req.user._id.toString()) {
-      throw new AppError('Not authorized to update this task', 403);
-    }
+  } else if (userCategory === 'super_admin') {
+    // Super admin has full authority within tenant scope
   }
 
   const restrictedFields = ['createdBy', 'roleOfCreator', 'approvedBy', 'approvalDate', 'submittedAt'];

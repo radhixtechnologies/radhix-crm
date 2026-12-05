@@ -1,8 +1,8 @@
-import { FiX, FiPlus, FiClock, FiMapPin, FiEdit2 } from 'react-icons/fi';
+import { FiX, FiPlus, FiClock, FiEdit2, FiTrash2, FiCheck } from 'react-icons/fi';
 import dayjs from 'dayjs';
 import './EventDetailsDrawer.css';
 
-const EventDetailsDrawer = ({ isOpen, onClose, selectedDate, events, onCreateEvent, onEditEvent }) => {
+const EventDetailsDrawer = ({ isOpen, onClose, selectedDate, events, onCreateEvent, onEditEvent, onDeleteEvent, onCompleteEvent }) => {
     if (!isOpen) return null;
 
     const formatTime = (date) => {
@@ -15,6 +15,11 @@ const EventDetailsDrawer = ({ isOpen, onClose, selectedDate, events, onCreateEve
 
     const getEventTypeLabel = (type) => {
         const labels = {
+            call: 'Call',
+            email: 'Email',
+            note: 'Note',
+            whatsapp: 'WhatsApp',
+            demo: 'Demo',
             meeting: 'Meeting',
             personal: 'Personal',
             holiday: 'Holiday',
@@ -78,7 +83,20 @@ const EventDetailsDrawer = ({ isOpen, onClose, selectedDate, events, onCreateEve
                                                 </span>
                                             )}
                                         </div>
-                                        <div className="event-actions">
+                                        <div className="event-actions" style={{ display: 'flex', gap: '6px', alignItems: 'center' }}>
+                                            {typeof onCompleteEvent === 'function' && event.extendedProps?.status !== 'completed' && (
+                                                <button
+                                                    className="icon-btn-small"
+                                                    onClick={(e) => {
+                                                        e.stopPropagation();
+                                                        onCompleteEvent(event);
+                                                    }}
+                                                    title="Mark Completed"
+                                                    style={{ background: 'transparent', border: 'none', cursor: 'pointer', color: '#10b981' }}
+                                                >
+                                                    <FiCheck />
+                                                </button>
+                                            )}
                                             <button
                                                 className="icon-btn-small"
                                                 onClick={(e) => {
@@ -90,13 +108,26 @@ const EventDetailsDrawer = ({ isOpen, onClose, selectedDate, events, onCreateEve
                                             >
                                                 <FiEdit2 />
                                             </button>
+                                            {typeof onDeleteEvent === 'function' && (
+                                                <button
+                                                    className="icon-btn-small"
+                                                    onClick={(e) => {
+                                                        e.stopPropagation();
+                                                        onDeleteEvent(event);
+                                                    }}
+                                                    title="Delete Event"
+                                                    style={{ background: 'transparent', border: 'none', cursor: 'pointer', color: '#ef4444' }}
+                                                >
+                                                    <FiTrash2 />
+                                                </button>
+                                            )}
                                         </div>
                                     </div>
 
                                     <h3 className="event-title">{event.title}</h3>
 
-                                    {event.desc && (
-                                        <p className="event-description">{event.desc}</p>
+                                    {(event.desc || event.description) && (
+                                        <p className="event-description">{event.desc || event.description}</p>
                                     )}
 
                                     <div className="event-meta">

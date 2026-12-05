@@ -77,13 +77,13 @@
 }
 
 /* Hide filter button in header on desktop */
-.filter-btn-mobile {
+/* Scoped mobile-only employee directory helpers; never hide shared .search-bar-section globally */
+.employees-list-page .filter-btn-mobile {
     display: none;
 }
 
-/* Search bar section initially hidden on desktop */
 .search-bar-section {
-    display: none;
+    display: block;
 }
 
 /* --- Horizontal Toolbar --- */

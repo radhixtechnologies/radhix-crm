@@ -66,11 +66,11 @@ const {
   getLeaveBalanceSummary,
   getLeaveReports,
 } = require('../controllers/leaveBalanceController');
-router.get('/leaves/summary', checkModuleAccess('employee'), authorize('super_admin', 'admin'), getLeaveBalanceSummary);
+router.get('/leaves/summary', checkModuleAccess('employee'), authorize('super_admin', 'admin', 'hrm_admin', 'hrm_manager'), getLeaveBalanceSummary);
 router.post('/leaves', checkModuleAccess('employee'), createLeave);
 router.get('/leaves', checkModuleAccess('employee'), getLeaves);
 router.get('/leaves/:id', checkModuleAccess('employee'), getLeave); // Get single leave by leave ID
-router.put('/leaves/:id', checkModuleAccess('employee'), authorize('super_admin', 'admin'), updateLeave);
+router.put('/leaves/:id', checkModuleAccess('employee'), authorize('super_admin', 'admin', 'hrm_admin', 'hrm_manager'), updateLeave);
 // Route for getting leaves for a specific employee (must come after /leaves routes)
 router.get('/:id/leaves', checkModuleAccess('employee'), getLeaves);
 
@@ -85,8 +85,8 @@ const {
   allocateLeaveToDepartment,
   resetYearlyLeaves,
 } = require('../controllers/leaveAllocationController');
-router.post('/leave-allocation/reset', checkModuleAccess('employee'), authorize('super_admin', 'admin'), resetYearlyLeaves);
-router.post('/department/:dept/leave-allocation', checkModuleAccess('employee'), authorize('super_admin', 'admin'), allocateLeaveToDepartment);
+router.post('/leave-allocation/reset', checkModuleAccess('employee'), authorize('super_admin', 'admin', 'hrm_admin'), resetYearlyLeaves);
+router.post('/department/:dept/leave-allocation', checkModuleAccess('employee'), authorize('super_admin', 'admin', 'hrm_admin'), allocateLeaveToDepartment);
 
 // Tasks - Must come before /:id
 router.get('/tasks', checkModuleAccess('employee'), getTasks);
@@ -94,8 +94,8 @@ router.get('/tasks/:id', checkModuleAccess('employee'), getTask);
 router.post('/tasks', checkModuleAccess('employee'), createTask); // Allow employees to create tasks for themselves
 router.put('/tasks/:id', checkModuleAccess('employee'), updateTask);
 router.post('/tasks/:id/submit', checkModuleAccess('employee'), submitTask);
-router.post('/tasks/:id/approve', checkModuleAccess('employee'), authorize('admin', 'super_admin'), approveTask);
-router.post('/tasks/:id/reject', checkModuleAccess('employee'), authorize('admin', 'super_admin'), rejectTask);
+router.post('/tasks/:id/approve', checkModuleAccess('employee'), authorize('admin', 'super_admin', 'hrm_admin', 'hrm_manager'), approveTask);
+router.post('/tasks/:id/reject', checkModuleAccess('employee'), authorize('admin', 'super_admin', 'hrm_admin', 'hrm_manager'), rejectTask);
 
 // Performance routes have been moved to /api/performance (see routes/performance.js)
 
@@ -138,9 +138,9 @@ const {
 } = require('../controllers/exitProcessController');
 router.post('/:id/resignation', checkModuleAccess('employee'), submitResignation);
 router.get('/:id/exit-process', checkModuleAccess('employee'), getExitProcess);
-router.put('/:id/exit-checklist', checkModuleAccess('employee'), authorize('super_admin', 'admin'), updateExitChecklist);
-router.post('/:id/calculate-settlement', checkModuleAccess('employee'), authorize('super_admin', 'admin'), calculateSettlement);
-router.post('/:id/cancel-resignation', checkModuleAccess('employee'), authorize('super_admin', 'admin'), cancelResignation);
+router.put('/:id/exit-checklist', checkModuleAccess('employee'), authorize('super_admin', 'admin', 'hrm_admin'), updateExitChecklist);
+router.post('/:id/calculate-settlement', checkModuleAccess('employee'), authorize('super_admin', 'admin', 'hrm_admin', 'finance_admin'), calculateSettlement);
+router.post('/:id/cancel-resignation', checkModuleAccess('employee'), authorize('super_admin', 'admin', 'hrm_admin'), cancelResignation);
 
 // Activity Logs - Must come before /:id
 const {
@@ -187,29 +187,29 @@ router.put('/timesheets/:id', checkModuleAccess('employee'), updateTimesheet); /
 router.delete('/timesheets/:id', checkModuleAccess('employee'), deleteTimesheet); // Delete timesheet (own timesheet only)
 
 // Import/Export - Must come before /:id
-router.get('/export/csv', checkModuleAccess('employee'), authorize('super_admin', 'admin'), exportEmployeesCSV);
-router.get('/export/excel', checkModuleAccess('employee'), authorize('super_admin', 'admin'), exportEmployeesExcel);
-router.get('/export/pdf', checkModuleAccess('employee'), authorize('super_admin', 'admin'), exportEmployeesPDF);
-router.get('/import/template', checkModuleAccess('employee'), authorize('super_admin', 'admin'), downloadImportTemplate);
-router.get('/import/logs', checkModuleAccess('employee'), authorize('super_admin', 'admin'), getImportLogs);
-router.post('/import/preview', checkModuleAccess('employee'), authorize('super_admin', 'admin'), uploadImport, previewImport);
-router.post('/import', checkModuleAccess('employee'), authorize('super_admin', 'admin'), uploadImport, importEmployees);
+router.get('/export/csv', checkModuleAccess('employee'), authorize('super_admin', 'admin', 'hrm_admin'), exportEmployeesCSV);
+router.get('/export/excel', checkModuleAccess('employee'), authorize('super_admin', 'admin', 'hrm_admin'), exportEmployeesExcel);
+router.get('/export/pdf', checkModuleAccess('employee'), authorize('super_admin', 'admin', 'hrm_admin'), exportEmployeesPDF);
+router.get('/import/template', checkModuleAccess('employee'), authorize('super_admin', 'admin', 'hrm_admin'), downloadImportTemplate);
+router.get('/import/logs', checkModuleAccess('employee'), authorize('super_admin', 'admin', 'hrm_admin'), getImportLogs);
+router.post('/import/preview', checkModuleAccess('employee'), authorize('super_admin', 'admin', 'hrm_admin'), uploadImport, previewImport);
+router.post('/import', checkModuleAccess('employee'), authorize('super_admin', 'admin', 'hrm_admin'), uploadImport, importEmployees);
 
 // Statistics - Must come before /:id
-router.get('/statistics', checkModuleAccess('employee'), authorize('super_admin', 'admin'), getEmployeeStatistics);
+router.get('/statistics', checkModuleAccess('employee'), authorize('super_admin', 'admin', 'hrm_admin', 'hrm_manager'), getEmployeeStatistics);
 
 // Employee CRUD
 // Note: Super Admin has access to all modules automatically
 router.get('/', checkModuleAccess('employee'), getEmployees);
-router.post('/', checkModuleAccess('employee'), authorize('super_admin', 'admin'), createEmployee);
+router.post('/', checkModuleAccess('employee'), authorize('super_admin', 'admin', 'hrm_admin'), createEmployee);
 
 // Leave Allocation route with :id (must come before /:id route but after /department/:dept route)
-router.post('/:id/leave-allocation', checkModuleAccess('employee'), authorize('super_admin', 'admin'), allocateLeaveToEmployee);
+router.post('/:id/leave-allocation', checkModuleAccess('employee'), authorize('super_admin', 'admin', 'hrm_admin'), allocateLeaveToEmployee);
 
 // Leave Balance routes with :id (duplicate route removed - handled above)
-router.put('/leave-balance/:id', checkModuleAccess('employee'), authorize('super_admin', 'admin'), updateLeaveBalance);
-router.post('/leave-balance/:id/reset', checkModuleAccess('employee'), authorize('super_admin', 'admin'), resetLeaveBalance);
-router.post('/leave-balance/:id/deduct', checkModuleAccess('employee'), authorize('super_admin', 'admin'), deductLeave);
+router.put('/leave-balance/:id', checkModuleAccess('employee'), authorize('super_admin', 'admin', 'hrm_admin'), updateLeaveBalance);
+router.post('/leave-balance/:id/reset', checkModuleAccess('employee'), authorize('super_admin', 'admin', 'hrm_admin'), resetLeaveBalance);
+router.post('/leave-balance/:id/deduct', checkModuleAccess('employee'), authorize('super_admin', 'admin', 'hrm_admin'), deductLeave);
 
 // Attendance routes - These routes use :id parameter, so they must be placed before router.get('/:id', ...)
 router.post('/:id/attendance/checkin', checkIn);
@@ -231,7 +231,7 @@ router.delete('/:id/skills/:skillId', checkModuleAccess('employee'), deleteSkill
 // Parameterized routes come last
 router.get('/:id', checkModuleAccess('employee'), getEmployee);
 router.put('/:id', checkModuleAccess('employee'), updateEmployee);
-router.delete('/:id', checkModuleAccess('employee'), authorize('super_admin', 'admin'), deleteEmployee);
+router.delete('/:id', checkModuleAccess('employee'), authorize('super_admin', 'admin', 'hrm_admin'), deleteEmployee);
 
 module.exports = router;
 

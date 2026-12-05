@@ -1,13 +1,17 @@
 import { useState, useEffect, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { FiPlus, FiSearch, FiFilter, FiChevronDown, FiChevronUp, FiUsers, FiTarget, FiPhone, FiXCircle } from 'react-icons/fi';
+import { FiPlus, FiSearch, FiFilter, FiChevronDown, FiChevronUp, FiUsers, FiTarget, FiPhone, FiXCircle, FiCheckCircle, FiUser, FiClock } from 'react-icons/fi';
 import { salesService } from '../../services/salesService';
+import { useAuth } from '../../context/AuthContext';
 import '../../styles/employee/timesheets.css';
 
 const LeadTracking = () => {
     const navigate = useNavigate();
+    const { roleSlug, isAdmin, isSuperAdmin } = useAuth();
+    const canFilterOwners = isAdmin || isSuperAdmin || roleSlug === 'sales_manager' || roleSlug?.endsWith('_admin') || roleSlug?.endsWith('_manager');
     const [leads, setLeads] = useState([]);
-    const [leadSummary, setLeadSummary] = useState({ total: 0, new: 0, contacted: 0, qualified: 0, lost: 0 });
+    const [owners, setOwners] = useState([]);
+    const [leadSummary, setLeadSummary] = useState({ total: 0, new: 0, contacted: 0, qualified: 0, converted: 0, lost: 0 });
     const [loading, setLoading] = useState(true);
     const [searchTerm, setSearchTerm] = useState('');
     const [showFilters, setShowFilters] = useState(false);
@@ -16,23 +20,36 @@ const LeadTracking = () => {
 
     const [filterInputs, setFilterInputs] = useState({
         temperature: 'all',
-        status: 'all'
+        status: 'all',
+        owner: 'all',
+        source: 'all',
     });
 
     const [activeFilters, setActiveFilters] = useState({
         temperature: 'all',
-        status: 'all'
+        status: 'all',
+        owner: 'all',
+        source: 'all',
     });
 
     const stages = [
         { id: 'new', label: 'New', color: '#3b82f6' },
         { id: 'contacted', label: 'Contacted', color: '#8b5cf6' },
         { id: 'qualified', label: 'Qualified', color: '#10b981' },
+        { id: 'converted', label: 'Converted', color: '#16a34a' },
         { id: 'lost', label: 'Lost', color: '#ef4444' }
     ];
 
     useEffect(() => {
         fetchLeads();
+        if (canFilterOwners) {
+            salesService.getLeadOwners()
+                .then((res) => {
+                    if (res.data?.success) setOwners(res.data.data || []);
+                })
+                .catch(() => setOwners([]));
+        }
+        // eslint-disable-next-line react-hooks/exhaustive-deps
     }, []);
 
     const fetchLeads = async () => {
@@ -71,7 +88,7 @@ const LeadTracking = () => {
     };
 
     const handleClearFilters = () => {
-        const resetState = { temperature: 'all', status: 'all' };
+        const resetState = { temperature: 'all', status: 'all', owner: 'all', source: 'all' };
         setFilterInputs(resetState);
         setActiveFilters(resetState);
         setSearchTerm('');
@@ -81,19 +98,30 @@ const LeadTracking = () => {
         let count = 0;
         if (filterInputs.temperature !== 'all') count++;
         if (filterInputs.status !== 'all') count++;
+        if (filterInputs.owner !== 'all') count++;
+        if (filterInputs.source !== 'all') count++;
         return count;
     };
 
     const getLeadsByStage = (stageId) => {
+        const q = searchTerm.trim().toLowerCase();
         return leads.filter(lead => {
             const matchesStage = lead.status === stageId;
-            const matchesSearch = searchTerm === '' ||
-                lead.name.toLowerCase().includes(searchTerm.toLowerCase()) ||
-                (lead.company && lead.company.toLowerCase().includes(searchTerm.toLowerCase()));
+            const ownerName = lead.assignedTo?.user?.name || lead.assignedTo?.employeeId || '';
+            const matchesSearch = q === '' ||
+                (lead.name || '').toLowerCase().includes(q) ||
+                (lead.phone || '').toLowerCase().includes(q) ||
+                (lead.email || '').toLowerCase().includes(q) ||
+                (lead.company || '').toLowerCase().includes(q) ||
+                ownerName.toLowerCase().includes(q);
             const matchesTemperature = activeFilters.temperature === 'all' || lead.leadTemperature === activeFilters.temperature;
             const matchesStatus = activeFilters.status === 'all' || lead.status === activeFilters.status;
+            const leadOwnerId = String(lead.assignedTo?._id || lead.assignedTo || '');
+            const matchesOwner = activeFilters.owner === 'all' ||
+                (activeFilters.owner === 'unassigned' ? !leadOwnerId : leadOwnerId === activeFilters.owner);
+            const matchesSource = activeFilters.source === 'all' || lead.source === activeFilters.source;
 
-            return matchesStage && matchesSearch && matchesTemperature && matchesStatus;
+            return matchesStage && matchesSearch && matchesTemperature && matchesStatus && matchesOwner && matchesSource;
         });
     };
 
@@ -288,6 +316,39 @@ const LeadTracking = () => {
                     </div>
                 </div>
 
+                {/* Qualified & Converted */}
+                <div style={{
+                    background: 'white',
+                    border: '1px solid #e5e7eb',
+                    borderRadius: '12px',
+                    padding: '20px 24px',
+                    display: 'flex',
+                    alignItems: 'center',
+                    gap: '16px'
+                }}>
+                    <div style={{
+                        width: '48px',
+                        height: '48px',
+                        borderRadius: '12px',
+                        background: 'linear-gradient(135deg, #10b981 0%, #059669 100%)',
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                        color: 'white',
+                        fontSize: '20px'
+                    }}>
+                        <FiCheckCircle />
+                    </div>
+                    <div>
+                        <div style={{ fontSize: '24px', fontWeight: '700', color: '#111827' }}>
+                            {(leadSummary.qualified ?? leads.filter(l => l.status === 'qualified').length) + (leadSummary.converted ?? leads.filter(l => l.status === 'converted').length)}
+                        </div>
+                        <div style={{ fontSize: '13px', color: '#6b7280', fontWeight: '500' }}>
+                            Qualified / Won
+                        </div>
+                    </div>
+                </div>
+
                 {/* Lost */}
                 <div style={{
                     background: 'white',
@@ -322,16 +383,82 @@ const LeadTracking = () => {
                 </div>
             </div>
 
-            {/* Search Bar Section */}
-            <div className="search-bar-section" style={{ marginBottom: '16px' }}>
-                <div className="toolbar-search" style={{ margin: 0, width: '100%', maxWidth: '280px' }}>
+            {/* Always-Visible Search & Quick Owner Filter Bar */}
+            <div style={{
+                marginBottom: '16px',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                gap: '12px',
+                flexWrap: 'wrap',
+            }}>
+                <div className="toolbar-search" style={{ margin: 0, flex: '1 1 260px', maxWidth: '340px' }}>
                     <FiSearch className="search-icon" />
                     <input
                         type="text"
-                        placeholder="Search leads..."
+                        placeholder="Search name, phone, email, owner..."
                         value={searchTerm}
                         onChange={(e) => setSearchTerm(e.target.value)}
                     />
+                </div>
+                <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+                    {canFilterOwners && (
+                        <select
+                            aria-label="Filter tracking by sales owner"
+                            value={activeFilters.owner}
+                            onChange={(e) => {
+                                const val = e.target.value;
+                                setFilterInputs((p) => ({ ...p, owner: val }));
+                                setActiveFilters((p) => ({ ...p, owner: val }));
+                            }}
+                            style={{
+                                height: '38px',
+                                background: 'white',
+                                border: '1px solid #d1d5db',
+                                borderRadius: '8px',
+                                padding: '0 12px',
+                                fontSize: '13px',
+                                color: '#374151',
+                                fontWeight: 500,
+                            }}
+                        >
+                            <option value="all">All Salespeople</option>
+                            <option value="unassigned">Unassigned</option>
+                            {owners.map((emp) => (
+                                <option key={emp._id} value={emp._id}>
+                                    {emp.user?.name || emp.employeeId}
+                                </option>
+                            ))}
+                        </select>
+                    )}
+                    <select
+                        aria-label="Filter tracking by source"
+                        value={activeFilters.source}
+                        onChange={(e) => {
+                            const val = e.target.value;
+                            setFilterInputs((p) => ({ ...p, source: val }));
+                            setActiveFilters((p) => ({ ...p, source: val }));
+                        }}
+                        style={{
+                            height: '38px',
+                            background: 'white',
+                            border: '1px solid #d1d5db',
+                            borderRadius: '8px',
+                            padding: '0 12px',
+                            fontSize: '13px',
+                            color: '#374151',
+                            fontWeight: 500,
+                        }}
+                    >
+                        <option value="all">All Sources</option>
+                        <option value="meta">Meta Ads</option>
+                        <option value="justdial">Justdial</option>
+                        <option value="indiamart">IndiaMART</option>
+                        <option value="website">Website</option>
+                        <option value="referral">Referral</option>
+                        <option value="phone">Phone Call</option>
+                        <option value="other">Other</option>
+                    </select>
                 </div>
             </div>
 
@@ -414,6 +541,7 @@ const LeadTracking = () => {
                                         <option value="new">New</option>
                                         <option value="contacted">Contacted</option>
                                         <option value="qualified">Qualified</option>
+                                        <option value="converted">Converted</option>
                                         <option value="lost">Lost</option>
                                     </select>
                                     <FiChevronDown style={{ position: 'absolute', right: '10px', top: '50%', transform: 'translateY(-50%)', color: '#9ca3af', pointerEvents: 'none' }} />
@@ -482,74 +610,30 @@ const LeadTracking = () => {
                     Loading leads...
                 </div>
             ) : (
-                <div style={{ overflowX: 'auto', padding: '0 0 24px 0' }}>
-                    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, minmax(280px, 1fr))', gap: '20px', minWidth: 'fit-content' }}>
+                <div className="lead-tracking-board-scroll">
+                    <div className="lead-tracking-grid">
                         {stages.map(stage => {
                             const stageLeads = getLeadsByStage(stage.id);
                             return (
                                 <div
                                     key={stage.id}
-                                    style={{
-                                        background: 'white',
-                                        borderRadius: '12px',
-                                        border: '1px solid #e5e7eb',
-                                        display: 'flex',
-                                        flexDirection: 'column',
-                                        minHeight: '600px'
-                                    }}
+                                    className="lead-tracking-col"
                                     onDragOver={handleDragOver}
                                     onDrop={(e) => handleDrop(e, stage.id)}
                                 >
-                                    <div style={{
-                                        padding: '16px',
-                                        borderBottom: '1px solid #e5e7eb',
-                                        borderTop: `3px solid ${stage.color}`,
-                                        borderTopLeftRadius: '12px',
-                                        borderTopRightRadius: '12px'
-                                    }}>
-                                        <div style={{
-                                            display: 'flex',
-                                            alignItems: 'center',
-                                            justifyContent: 'space-between',
-                                            fontSize: '15px',
-                                            fontWeight: 600,
-                                            color: '#111827'
-                                        }}>
+                                    <div
+                                        className="lead-tracking-col-head"
+                                        style={{ borderTop: `3px solid ${stage.color}` }}
+                                    >
+                                        <div className="lead-tracking-col-title">
                                             <span>{stage.label}</span>
-                                            <span style={{
-                                                display: 'inline-flex',
-                                                alignItems: 'center',
-                                                justifyContent: 'center',
-                                                minWidth: '24px',
-                                                height: '24px',
-                                                padding: '0 8px',
-                                                background: '#f3f4f6',
-                                                color: '#6b7280',
-                                                fontSize: '12px',
-                                                fontWeight: 600,
-                                                borderRadius: '12px'
-                                            }}>{stageLeads.length}</span>
+                                            <span className="lead-tracking-count">{stageLeads.length}</span>
                                         </div>
                                     </div>
 
-                                    <div style={{
-                                        flex: 1,
-                                        overflowY: 'auto',
-                                        padding: '12px',
-                                        display: 'flex',
-                                        flexDirection: 'column',
-                                        gap: '12px'
-                                    }}>
+                                    <div className="lead-tracking-col-body">
                                         {stageLeads.length === 0 ? (
-                                            <div style={{
-                                                display: 'flex',
-                                                alignItems: 'center',
-                                                justifyContent: 'center',
-                                                padding: '40px 20px',
-                                                textAlign: 'center',
-                                                color: '#9ca3af',
-                                                fontSize: '13px'
-                                            }}>
+                                            <div className="lead-tracking-empty">
                                                 No {stage.label.toLowerCase()} leads
                                             </div>
                                         ) : (
@@ -559,58 +643,50 @@ const LeadTracking = () => {
                                                     draggable
                                                     onDragStart={(e) => handleDragStart(e, lead._id)}
                                                     onClick={() => navigate(`/sales/leads/${lead._id}`)}
-                                                    style={{
-                                                        background: 'white',
-                                                        border: '1px solid #e5e7eb',
-                                                        borderRadius: '10px',
-                                                        padding: '14px',
-                                                        cursor: 'grab',
-                                                        transition: 'all 0.2s'
-                                                    }}
-                                                    onMouseEnter={(e) => {
-                                                        e.currentTarget.style.boxShadow = '0 4px 12px rgba(0, 0, 0, 0.1)';
-                                                        e.currentTarget.style.transform = 'translateY(-2px)';
-                                                        e.currentTarget.style.borderColor = '#667eea';
-                                                    }}
-                                                    onMouseLeave={(e) => {
-                                                        e.currentTarget.style.boxShadow = 'none';
-                                                        e.currentTarget.style.transform = 'translateY(0)';
-                                                        e.currentTarget.style.borderColor = '#e5e7eb';
-                                                    }}
+                                                    className="lead-tracking-card"
                                                 >
                                                     <div style={{ display: 'flex', alignItems: 'flex-start', gap: '8px', marginBottom: '8px' }}>
                                                         <span style={{ fontSize: '16px', flexShrink: 0 }}>
                                                             {getTempEmoji(lead.leadTemperature)}
                                                         </span>
-                                                        <h4 style={{ fontSize: '14px', fontWeight: 600, color: '#111827', margin: 0, lineHeight: 1.4, flex: 1 }}>
+                                                        <h4 className="lead-tracking-card-title">
                                                             {lead.name}
                                                         </h4>
                                                     </div>
 
                                                     {lead.company && (
-                                                        <p style={{ fontSize: '13px', color: '#6b7280', margin: '0 0 10px 0', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                                                        <p className="lead-tracking-card-company">
                                                             {lead.company}
                                                         </p>
                                                     )}
 
-                                                    <div style={{
-                                                        display: 'flex',
-                                                        alignItems: 'center',
-                                                        justifyContent: 'space-between',
-                                                        gap: '8px',
-                                                        paddingTop: '10px',
-                                                        borderTop: '1px solid #f3f4f6',
-                                                        fontSize: '12px',
-                                                        color: '#6b7280'
-                                                    }}>
-                                                        <span style={{ fontWeight: 600, color: '#667eea' }}>
+                                                    {(lead.phone || lead.followUpDate) && (
+                                                        <div className="lead-tracking-card-meta">
+                                                            {lead.phone && (
+                                                                <a
+                                                                    href={`tel:${String(lead.phone).replace(/[^\d+]/g, '')}`}
+                                                                    className="lead-tracking-phone-link"
+                                                                    onClick={(e) => e.stopPropagation()}
+                                                                    title={`Call ${lead.phone}`}
+                                                                >
+                                                                    <FiPhone size={11} /> {lead.phone}
+                                                                </a>
+                                                            )}
+                                                            {lead.followUpDate && (
+                                                                <span className="lead-tracking-followup-chip">
+                                                                    <FiClock size={11} /> {new Date(lead.followUpDate).toISOString().slice(0, 10)}
+                                                                </span>
+                                                            )}
+                                                        </div>
+                                                    )}
+
+                                                    <div className="lead-tracking-card-footer">
+                                                        <span className="lead-tracking-value">
                                                             {getCurrencySymbol(lead.currency)}{lead.value?.toLocaleString() || 0}
                                                         </span>
-                                                        {lead.assignedTo && (
-                                                            <span style={{ display: 'flex', alignItems: 'center', gap: '4px' }}>
-                                                                {lead.assignedTo.name}
-                                                            </span>
-                                                        )}
+                                                        <span className="lead-tracking-owner">
+                                                            <FiUser size={11} /> {lead.assignedTo?.user?.name || lead.assignedTo?.employeeId || 'Unassigned'}
+                                                        </span>
                                                     </div>
                                                 </div>
                                             ))

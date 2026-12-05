@@ -47,6 +47,7 @@ exports.getAllContacts = async (req, res) => {
             status,
             lifecycleStage,
             assignedTo,
+            owner,
             client,
             sortBy = 'createdAt',
             sortOrder = 'desc',
@@ -55,13 +56,14 @@ exports.getAllContacts = async (req, res) => {
         // Build query
         let query = {};
 
-        // Search by name, email, or company
-        if (search) {
+        // Search by name, email, phone, or company
+        if (search && String(search).trim()) {
             const safeRx = escapeRegex(String(search).trim());
             query.$or = [
                 { firstName: { $regex: safeRx, $options: 'i' } },
                 { lastName: { $regex: safeRx, $options: 'i' } },
                 { email: { $regex: safeRx, $options: 'i' } },
+                { phone: { $regex: safeRx, $options: 'i' } },
                 { company: { $regex: safeRx, $options: 'i' } },
             ];
         }
@@ -76,9 +78,18 @@ exports.getAllContacts = async (req, res) => {
             query.lifecycleStage = lifecycleStage;
         }
 
-        // Filter by assigned employee (managers/admins only)
-        if (assignedTo && isTeamManagerOrAdmin(req.user)) {
-            query.assignedTo = assignedTo;
+        // Filter by owner/assigned employee
+        const ownerParam = assignedTo || owner;
+        if (ownerParam === 'me') {
+            const { ownUserId, assigneeIds } = await resolveOwnAssigneeIds(req.user);
+            const meCond = ownUserId
+                ? { $or: [{ assignedTo: { $in: assigneeIds } }, { createdBy: ownUserId }] }
+                : { assignedTo: { $in: assigneeIds } };
+            query = intersectQuery(query, meCond);
+        } else if (ownerParam === 'unassigned') {
+            query.assignedTo = null;
+        } else if (ownerParam && mongoose.isValidObjectId(ownerParam) && isTeamManagerOrAdmin(req.user)) {
+            query.assignedTo = ownerParam;
         }
 
         // Filter by client

@@ -264,11 +264,11 @@ exports.convertQuotationToInvoice = async (req, res) => {
     if (!clientId) {
       const { ownEmpId } = await resolveOwnAssigneeIds(req.user);
       const createdClient = await Client.create({
-        company: tenantCompanyId,
+        tenantCompany: tenantCompanyId || null,
+        company: quotation.customClientDetails?.company || '',
         name: clientName,
         email: clientEmail,
         phone: clientPhone,
-        companyName: quotation.customClientDetails?.company || '',
         status: 'active',
         ...(ownEmpId ? { assignedTo: ownEmpId } : {}),
         createdBy: req.user._id,
@@ -290,8 +290,8 @@ exports.convertQuotationToInvoice = async (req, res) => {
       const disc = Number(item.discount) || 0;
       const net = qty * rate * (1 - disc / 100);
       return {
-        name: item.name || item.description || 'Service Item',
-        description: item.description || item.name || '',
+        name: item.itemName || item.name || item.description || 'Service Item',
+        description: item.description || item.itemName || item.name || '',
         quantity: qty,
         unit: item.unit || 'NOS',
         rate,

@@ -39,14 +39,6 @@ const AddCampaign = () => {
         }
     });
 
-    useEffect(() => {
-        fetchEmployees();
-        fetchSegments();
-        if (id) {
-            fetchCampaign();
-        }
-    }, [id, fetchCampaign]);
-
     const fetchEmployees = async () => {
         try {
             const res = await employeeService.getEmployees();
@@ -68,7 +60,6 @@ const AddCampaign = () => {
             console.error('Error fetching campaign segments:', error);
         }
     };
-
 
     const fetchCampaign = useCallback(async () => {
         try {
@@ -104,6 +95,14 @@ const AddCampaign = () => {
             setFetching(false);
         }
     }, [id, navigate]);
+
+    useEffect(() => {
+        fetchEmployees();
+        fetchSegments();
+        if (id) {
+            fetchCampaign();
+        }
+    }, [id, fetchCampaign]);
 
     const handleSubmit = async (e) => {
         e.preventDefault();

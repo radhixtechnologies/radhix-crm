@@ -3,6 +3,7 @@ import { financeService } from '../../services/financeService';
 import { productService } from '../../services/productService';
 import { FiPlus, FiTrash2, FiCopy, FiUpload, FiX, FiEye, FiSend, FiSave } from 'react-icons/fi';
 import Loader from '../common/Loader';
+import Modal from '../common/Modal';
 import '../../styles/finance/invoice-form.css';
 
 const InvoiceForm = ({ invoice, onSubmit, onCancel }) => {
@@ -45,6 +46,7 @@ const InvoiceForm = ({ invoice, onSubmit, onCancel }) => {
   const [clientSearch, setClientSearch] = useState('');
   const [showClientDropdown, setShowClientDropdown] = useState(false);
   const clientDropdownRef = useRef(null);
+  const [showPreviewModal, setShowPreviewModal] = useState(false);
   const [calculations, setCalculations] = useState({
     subtotal: invoice?.subtotal || 0,
     discount: invoice?.discount || 0,
@@ -243,15 +245,16 @@ const InvoiceForm = ({ invoice, onSubmit, onCancel }) => {
   const handleProductSelect = (index, productId) => {
     const product = products.find(p => p._id === productId);
     if (product) {
+      const unitRate = Number(product.unitPrice ?? product.price ?? 0);
       const newItems = [...formData.items];
       newItems[index] = {
         ...newItems[index],
         name: product.name,
         description: product.description || '',
-        rate: product.price || 0,
+        rate: unitRate,
         taxRate: product.taxRate || 0,
         quantity: 1,
-        amount: (product.price || 0) * 1
+        amount: unitRate * 1
       };
       setFormData({ ...formData, items: newItems });
     }
@@ -329,8 +332,7 @@ const InvoiceForm = ({ invoice, onSubmit, onCancel }) => {
   };
 
   const handlePreview = () => {
-    // TODO: Implement preview functionality
-    alert('Preview functionality will open in a new window');
+    setShowPreviewModal(true);
   };
 
   
@@ -759,7 +761,7 @@ const InvoiceForm = ({ invoice, onSubmit, onCancel }) => {
               <FiSave /> <span className="btn-text">Save Draft</span>
             </button>
             <button type="button" className="btn-modern btn-modern-secondary" onClick={handlePreview}>
-              <FiEye /> <span className="btn-text">Preview PDF</span>
+              <FiEye /> <span className="btn-text">Preview Invoice</span>
             </button>
             <button type="submit" className="btn-modern btn-modern-primary" disabled={loading}>
               <FiSend /> <span className="btn-text">{invoice?._id ? 'Update' : 'Create'} & Send</span>
@@ -767,6 +769,63 @@ const InvoiceForm = ({ invoice, onSubmit, onCancel }) => {
           </div>
         </footer>
       </form>
+
+      <Modal isOpen={showPreviewModal} onClose={() => setShowPreviewModal(false)} title="Invoice Preview">
+        <div style={{ padding: '4px', fontSize: '13px', color: '#1f2937' }}>
+          <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '16px', borderBottom: '1px solid #e5e7eb', paddingBottom: '12px' }}>
+            <div>
+              <div style={{ fontWeight: 700, fontSize: '16px' }}>{formData.invoiceNumber || 'Draft Invoice'}</div>
+              <div style={{ color: '#6b7280' }}>
+                Client: {clients.find(c => c._id === formData.client)?.name || 'Selected Client'}
+              </div>
+            </div>
+            <div style={{ textAlign: 'right', color: '#6b7280' }}>
+              <div>Issue Date: {formData.issueDate || '—'}</div>
+              <div>Due Date: {formData.dueDate || '—'}</div>
+            </div>
+          </div>
+
+          <table style={{ width: '100%', borderCollapse: 'collapse', marginBottom: '16px' }}>
+            <thead>
+              <tr style={{ background: '#f9fafb', borderBottom: '1px solid #e5e7eb', textAlign: 'left' }}>
+                <th style={{ padding: '8px' }}>Item</th>
+                <th style={{ padding: '8px', textAlign: 'right' }}>Qty</th>
+                <th style={{ padding: '8px', textAlign: 'right' }}>Rate</th>
+                <th style={{ padding: '8px', textAlign: 'right' }}>Amount</th>
+              </tr>
+            </thead>
+            <tbody>
+              {formData.items.map((item, idx) => (
+                <tr key={idx} style={{ borderBottom: '1px solid #f3f4f6' }}>
+                  <td style={{ padding: '8px' }}>{item.name || `Item ${idx + 1}`}</td>
+                  <td style={{ padding: '8px', textAlign: 'right' }}>{item.quantity}</td>
+                  <td style={{ padding: '8px', textAlign: 'right' }}>{Number(item.rate || 0).toFixed(2)}</td>
+                  <td style={{ padding: '8px', textAlign: 'right', fontWeight: 600 }}>{Number(item.amount || 0).toFixed(2)}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+
+          <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-end', gap: '4px', borderTop: '1px solid #e5e7eb', paddingTop: '12px' }}>
+            <div>Subtotal: <strong>{calculations.subtotal.toFixed(2)}</strong></div>
+            <div>Discount: <strong>-{calculations.discount.toFixed(2)}</strong></div>
+            <div>Tax: <strong>{calculations.tax.toFixed(2)}</strong></div>
+            <div style={{ fontSize: '15px', marginTop: '4px' }}>Total: <strong>{calculations.total.toFixed(2)}</strong></div>
+            <div style={{ color: calculations.balanceDue > 0 ? '#dc2626' : '#059669' }}>
+              Balance Due: <strong>{calculations.balanceDue.toFixed(2)}</strong>
+            </div>
+          </div>
+
+          <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '10px', marginTop: '16px' }}>
+            <button type="button" className="btn btn-secondary" onClick={() => setShowPreviewModal(false)}>
+              Close
+            </button>
+            <button type="button" className="btn btn-primary" onClick={() => window.print()}>
+              Print / Save PDF
+            </button>
+          </div>
+        </div>
+      </Modal>
     </div >
   );
 };
