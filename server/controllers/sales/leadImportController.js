@@ -10,6 +10,7 @@ const FollowUp = require('../../models/FollowUp');
 const {
     applyTenantScope,
     getTenantCompanyId,
+    resolveCreatorCompanyId,
     isTeamManagerOrAdmin,
     intersectQuery,
     resolveOwnAssigneeIds,
@@ -657,7 +658,7 @@ const buildPreviewPayload = (rows) => {
 };
 
 const importParsedLeadRows = async ({ rows, user, followUpDate = null }) => {
-    const leadCompanyId = await getTenantCompanyId(user);
+    const leadCompanyId = await resolveCreatorCompanyId(user);
 
     // Quota verification
     if (leadCompanyId) {

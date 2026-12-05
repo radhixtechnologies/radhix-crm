@@ -119,4 +119,6 @@ export const salesService = {
 
   // Dashboard services
   getDashboardStats: (params) => api.get('/sales/dashboard/stats', { params }),
+  getDailySalesActivity: (params) => api.get('/sales/daily-activity', { params }),
+  exportDailySalesActivityCsv: (params) => api.get('/sales/daily-activity/export/csv', { params, responseType: 'blob' }),
 };

@@ -1,6 +1,6 @@
 const mongoose = require('mongoose');
 const Announcement = require('../models/Announcement');
-const { applyTenantScope, getTenantCompanyId } = require('../utils/tenantHelper');
+const { applyTenantScope, getTenantCompanyId, resolveCreatorCompanyId } = require('../utils/tenantHelper');
 
 const roleSlug = (user) => typeof user?.role === 'object' ? user.role?.slug : user?.role;
 const isAdmin = (user) => {
@@ -89,7 +89,7 @@ exports.createAnnouncement = async (req, res) => {
       throw fail('Announcement content is required', 400);
     }
 
-    const companyId = await getTenantCompanyId(req.user);
+    const companyId = await resolveCreatorCompanyId(req.user);
     const announcement = await Announcement.create({
       company: companyId || null,
       title: title.trim(),

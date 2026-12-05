@@ -2,7 +2,7 @@ const User = require('../models/User');
 const logActivity = require('../utils/activityLogger');
 const { asyncHandler } = require('../utils/asyncHandler');
 const AppError = require('../utils/AppError');
-const { getTenantCompanyId } = require('../utils/tenantHelper');
+const { getTenantCompanyId, resolveCreatorCompanyId } = require('../utils/tenantHelper');
 const ADMIN_MODULE_KEYS = ['employee', 'finance', 'sales', 'hrm', 'marketing', 'inventory', 'support', 'reports_analytics'];
 
 const normalizeModuleAccess = (modulesAccess = {}) => Object.fromEntries(
@@ -106,11 +106,13 @@ exports.createAdmin = asyncHandler(async (req, res) => {
     throw new AppError('User already exists', 400);
   }
 
+  const creatorCompanyId = await resolveCreatorCompanyId(req.user).catch(() => null);
   const admin = await User.create({
     name,
     email,
     password,
     role: 'admin',
+    company: creatorCompanyId || null,
     modulesAccess: normalizeModuleAccess(modulesAccess),
   });
 

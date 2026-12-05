@@ -5,8 +5,10 @@ const express = require('express');
 const mongoose = require('mongoose');
 
 const { protect, checkModuleAccess, requireIndustrySuite } = require('../middlewares/auth');
-const { applyTenantScope, invalidateTenantCache, getTenantCompanyId, resolveCompanyPlan } = require('../utils/tenantHelper');
-const { recordLeadRemarkAndFollowUp } = require('../utils/followUpSync');
+const { applyTenantScope, invalidateTenantCache, getTenantCompanyId, resolveCreatorCompanyId, resolveCompanyPlan } = require('../utils/tenantHelper');
+const brandingController = require('../controllers/brandingController');
+const { recordLeadRemarkAndFollowUp, getIstTimestampRange } = require('../utils/followUpSync');
+const dailyActivityController = require('../controllers/sales/dailyActivityController');
 const migrateTenantOwnershipBackfill = require('../utils/tenantBackfillMigration');
 const Company = require('../models/Company');
 const followupController = require('../controllers/sales/followupController');
@@ -1691,6 +1693,214 @@ describe('CRM & All 11 Industry Suites Integrity Tests (Offline)', () => {
       assert.equal(String(createdLeads[0].tenantCompany), String(companyA));
       assert.equal(createdFollowUps.length, 1);
       assert.equal(String(createdFollowUps[0].company), String(companyA));
+    } finally {
+      restore();
+    }
+  });
+
+  test('24. resolveCreatorCompanyId assigns Super Admin company on creation while brandingController blocks non-admin org creation', async () => {
+    const superAdminId = new mongoose.Types.ObjectId();
+    const superOrgId = new mongoose.Types.ObjectId();
+    const salesUserId = new mongoose.Types.ObjectId();
+
+    const restore = stubMethods([
+      [Company, 'findOne', (q = {}) => makeChain(String(q.owner || '') === String(superAdminId) ? { _id: superOrgId, owner: superAdminId } : null)],
+      [Employee, 'findOne', () => makeChain(null)],
+      [User, 'findByIdAndUpdate', async () => ({})],
+      [User, 'findById', () => makeChain({ _id: salesUserId, name: 'Prashant Kumar', role: 'sales_employee', company: null })],
+      [Company, 'create', async () => {
+        throw new Error('Company.create must not be called for non-admin branding updates');
+      }],
+    ]);
+
+    try {
+      invalidateTenantCache();
+
+      // 1. super_admin keeps getTenantCompanyId === null for cross-tenant reads, but resolveCreatorCompanyId resolves Super Admin org
+      assert.equal(await getTenantCompanyId({ _id: superAdminId, role: 'super_admin' }), null);
+      assert.equal(await resolveCreatorCompanyId({ _id: superAdminId, role: 'super_admin' }), String(superOrgId));
+      assert.equal(
+        await resolveCreatorCompanyId({ _id: superAdminId, role: { slug: 'super_admin' }, company: { _id: superOrgId } }),
+        String(superOrgId)
+      );
+
+      // 2. Non-admin employee calling updateBranding gets 403 instead of creating an accidental org
+      const brandRes = createMockRes();
+      await brandingController.updateBranding({
+        user: { _id: salesUserId, role: 'sales_employee' },
+        body: { tagline: 'Test' },
+      }, brandRes);
+      assert.equal(brandRes.statusCode, 403);
+      assert.equal(brandRes.body.success, false);
+    } finally {
+      restore();
+    }
+  });
+
+  test('25. Daily sales activity tracker & date/activity filters compute team scorecards and enforce rep isolation', async () => {
+    const repAUserId = new mongoose.Types.ObjectId();
+    const repAEmpId = new mongoose.Types.ObjectId();
+    const repBUserId = new mongoose.Types.ObjectId();
+    const repBEmpId = new mongoose.Types.ObjectId();
+    const lead1Id = new mongoose.Types.ObjectId();
+    const lead2Id = new mongoose.Types.ObjectId();
+
+    const win = getIstTimestampRange('2026-12-05', '2026-12-05');
+    assert.equal(win.winStart.toISOString(), '2026-12-04T18:30:00.000Z');
+    assert.equal(win.winEnd.toISOString(), '2026-12-05T18:30:00.000Z');
+    assert.equal(win.schedStart.toISOString(), '2026-12-05T00:00:00.000Z');
+
+    const activeTime = new Date('2026-12-05T08:15:00.000Z'); // 1:45 PM IST on 2026-12-05
+    const repAEmp = { _id: repAEmpId, user: { _id: repAUserId, name: 'Prashant Kumar' }, employeeId: 'RD26/SL/002', department: 'Sales', designation: 'Sales Head', company: companyA };
+    const repBEmp = { _id: repBEmpId, user: { _id: repBUserId, name: 'Kajal Gola' }, employeeId: 'RH26/ND/MKT/0025', department: 'Sales', designation: 'BDE', company: companyA };
+
+    let capturedLeadQuery = null;
+    const restore = stubMethods([
+      [Employee, 'find', () => makeChain([repAEmp, repBEmp])],
+      [Employee, 'findOne', () => makeChain(repAEmp)],
+      [User, 'find', () => makeChain([{ _id: repAUserId }, { _id: repBUserId }])],
+      [Lead, 'find', (q) => {
+        capturedLeadQuery = q;
+        return makeChain([
+          {
+            _id: lead1Id,
+            name: 'Rohan Mehta',
+            phone: '9876543210',
+            company: 'Mehta Infra',
+            status: 'qualified',
+            leadTemperature: 'hot',
+            assignedTo: repAEmp,
+            createdBy: repAUserId,
+            createdAt: new Date('2026-12-01T09:00:00.000Z'),
+            lastActivityDate: activeTime,
+            notes: [
+              {
+                _id: new mongoose.Types.ObjectId(),
+                content: '=SUM(1+1) Shared pricing deck on call',
+                remarkType: 'call',
+                outcome: 'interested',
+                addedBy: { _id: repAUserId, name: 'Prashant Kumar' },
+                addedByEmployeeName: 'Prashant Kumar',
+                addedAt: activeTime,
+              },
+            ],
+            communicationHistory: [],
+          },
+          {
+            _id: lead2Id,
+            name: 'Ananya Verma',
+            phone: '9988776655',
+            company: 'Verma Exports',
+            status: 'contacted',
+            leadTemperature: 'warm',
+            assignedTo: repBEmp,
+            createdBy: repBUserId,
+            createdAt: new Date('2026-12-01T09:00:00.000Z'),
+            lastActivityDate: activeTime,
+            notes: [
+              {
+                _id: new mongoose.Types.ObjectId(),
+                content: 'Sent brochure on WhatsApp',
+                remarkType: 'whatsapp',
+                outcome: 'callback',
+                addedBy: { _id: repBUserId, name: 'Kajal Gola' },
+                addedByEmployeeName: 'Kajal Gola',
+                addedAt: activeTime,
+              },
+            ],
+            communicationHistory: [],
+          },
+        ]);
+      }],
+      [FollowUp, 'find', () => makeChain([
+        {
+          _id: new mongoose.Types.ObjectId(),
+          type: 'lead',
+          relatedId: lead1Id,
+          title: 'Follow-up: Rohan Mehta',
+          status: 'completed',
+          outcome: 'Scheduled demo',
+          completedAt: activeTime,
+          scheduledDate: win.schedStart,
+          assignedTo: repAEmp,
+          createdBy: { _id: repAUserId, name: 'Prashant Kumar' },
+          createdAt: new Date('2026-12-04T09:00:00.000Z'),
+          updatedAt: activeTime,
+        },
+      ])],
+    ]);
+
+    try {
+      invalidateTenantCache(companyA);
+
+      // 1. Admin / Manager view returns full team summary & both reps' timeline
+      const mgrRes = createMockRes();
+      await dailyActivityController.getDailySalesActivity({
+        user: adminUser,
+        query: { date: '2026-12-05' },
+      }, mgrRes);
+      assert.equal(mgrRes.statusCode, 200, JSON.stringify(mgrRes.body));
+      assert.equal(mgrRes.body.data.summary.isPersonalView, false);
+      assert.equal(mgrRes.body.data.summary.leadsTouched, 2);
+      assert.equal(mgrRes.body.data.summary.remarksLogged, 2);
+      assert.equal(mgrRes.body.data.summary.followUpsCompleted, 1);
+      assert.equal(mgrRes.body.data.employeesSummary.length, 2);
+      assert.equal(mgrRes.body.data.timeline.length, 3);
+
+      // 2. Non-manager sales_employee cannot inspect another rep even by passing employeeId
+      const repRes = createMockRes();
+      await dailyActivityController.getDailySalesActivity({
+        user: { _id: repAUserId, name: 'Prashant Kumar', role: 'sales_employee', company: companyA },
+        query: { date: '2026-12-05', employeeId: String(repBEmpId) },
+      }, repRes);
+      assert.equal(repRes.statusCode, 200);
+      assert.equal(repRes.body.data.summary.isPersonalView, true);
+      assert.ok(repRes.body.data.timeline.every((item) => item.actorUserId === String(repAUserId)));
+
+      // 3. CSV export formula-escapes leading '=' in remark content
+      const csvRes = {
+        ...createMockRes(),
+        headers: {},
+        setHeader(k, v) { this.headers[k] = v; },
+        send(payload) { this.body = payload; return this; },
+      };
+      await dailyActivityController.exportDailySalesActivityCsv({
+        user: adminUser,
+        query: { date: '2026-12-05' },
+      }, csvRes);
+      assert.equal(csvRes.statusCode, 200);
+      assert.ok(csvRes.body.includes('"\'=SUM(1+1) Shared pricing deck on call"'));
+
+      // 4. Lead query supports activity date filter & changeStatus logs status_change note
+      Lead.find = (q) => {
+        capturedLeadQuery = q;
+        return makeChain([]);
+      };
+      Lead.countDocuments = async () => 0;
+      Lead.aggregate = async () => [];
+      const listRes = createMockRes();
+      await leadController.getLeads({
+        user: adminUser,
+        query: { dateField: 'activity', dateFrom: '2026-12-05', dateTo: '2026-12-05' },
+      }, listRes);
+      assert.equal(listRes.statusCode, 200);
+      assert.ok(JSON.stringify(capturedLeadQuery).includes('notes.addedAt'));
+
+      let statusUpdatePayload = null;
+      Lead.findOneAndUpdate = (_q, update) => {
+        statusUpdatePayload = update;
+        return Promise.resolve({ _id: lead1Id, status: 'qualified' });
+      };
+      const statusRes = createMockRes();
+      await leadController.changeStatus({
+        user: { _id: repAUserId, name: 'Prashant Kumar', role: 'sales_employee', company: companyA },
+        params: { id: String(lead1Id) },
+        body: { status: 'qualified' },
+      }, statusRes);
+      assert.equal(statusRes.statusCode, 200);
+      assert.equal(statusUpdatePayload.$set.status, 'qualified');
+      assert.ok(statusUpdatePayload.$set.lastActivityDate instanceof Date);
+      assert.equal(statusUpdatePayload.$push.notes.remarkType, 'status_change');
     } finally {
       restore();
     }
