@@ -369,6 +369,29 @@
   background: var(--background);
 }
 
+@media (max-width: 640px) {
+  .modal-content {
+    width: calc(100% - 20px);
+    max-height: 92vh;
+    padding: 16px;
+    border-radius: 14px;
+  }
+
+  .modal-header {
+    margin-bottom: 14px;
+  }
+
+  .modal-title {
+    font-size: 17px;
+  }
+
+  .modal-footer {
+    flex-wrap: wrap;
+    padding-top: 14px;
+    margin-top: 14px;
+  }
+}
+
 @media (max-width: 480px) {
   .settings-admin-form .admin-module-access-list {
     grid-template-columns: 1fr;

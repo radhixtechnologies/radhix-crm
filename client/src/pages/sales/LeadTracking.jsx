@@ -610,74 +610,30 @@ const LeadTracking = () => {
                     Loading leads...
                 </div>
             ) : (
-                <div style={{ overflowX: 'auto', padding: '0 0 24px 0' }}>
-                    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(5, minmax(225px, 1fr))', gap: '16px', width: '100%' }}>
+                <div className="lead-tracking-board-scroll">
+                    <div className="lead-tracking-grid">
                         {stages.map(stage => {
                             const stageLeads = getLeadsByStage(stage.id);
                             return (
                                 <div
                                     key={stage.id}
-                                    style={{
-                                        background: 'white',
-                                        borderRadius: '12px',
-                                        border: '1px solid #e5e7eb',
-                                        display: 'flex',
-                                        flexDirection: 'column',
-                                        minHeight: '600px'
-                                    }}
+                                    className="lead-tracking-col"
                                     onDragOver={handleDragOver}
                                     onDrop={(e) => handleDrop(e, stage.id)}
                                 >
-                                    <div style={{
-                                        padding: '16px',
-                                        borderBottom: '1px solid #e5e7eb',
-                                        borderTop: `3px solid ${stage.color}`,
-                                        borderTopLeftRadius: '12px',
-                                        borderTopRightRadius: '12px'
-                                    }}>
-                                        <div style={{
-                                            display: 'flex',
-                                            alignItems: 'center',
-                                            justifyContent: 'space-between',
-                                            fontSize: '15px',
-                                            fontWeight: 600,
-                                            color: '#111827'
-                                        }}>
+                                    <div
+                                        className="lead-tracking-col-head"
+                                        style={{ borderTop: `3px solid ${stage.color}` }}
+                                    >
+                                        <div className="lead-tracking-col-title">
                                             <span>{stage.label}</span>
-                                            <span style={{
-                                                display: 'inline-flex',
-                                                alignItems: 'center',
-                                                justifyContent: 'center',
-                                                minWidth: '24px',
-                                                height: '24px',
-                                                padding: '0 8px',
-                                                background: '#f3f4f6',
-                                                color: '#6b7280',
-                                                fontSize: '12px',
-                                                fontWeight: 600,
-                                                borderRadius: '12px'
-                                            }}>{stageLeads.length}</span>
+                                            <span className="lead-tracking-count">{stageLeads.length}</span>
                                         </div>
                                     </div>
 
-                                    <div style={{
-                                        flex: 1,
-                                        overflowY: 'auto',
-                                        padding: '12px',
-                                        display: 'flex',
-                                        flexDirection: 'column',
-                                        gap: '12px'
-                                    }}>
+                                    <div className="lead-tracking-col-body">
                                         {stageLeads.length === 0 ? (
-                                            <div style={{
-                                                display: 'flex',
-                                                alignItems: 'center',
-                                                justifyContent: 'center',
-                                                padding: '40px 20px',
-                                                textAlign: 'center',
-                                                color: '#9ca3af',
-                                                fontSize: '13px'
-                                            }}>
+                                            <div className="lead-tracking-empty">
                                                 No {stage.label.toLowerCase()} leads
                                             </div>
                                         ) : (
@@ -687,69 +643,48 @@ const LeadTracking = () => {
                                                     draggable
                                                     onDragStart={(e) => handleDragStart(e, lead._id)}
                                                     onClick={() => navigate(`/sales/leads/${lead._id}`)}
-                                                    style={{
-                                                        background: 'white',
-                                                        border: '1px solid #e5e7eb',
-                                                        borderRadius: '10px',
-                                                        padding: '14px',
-                                                        cursor: 'grab',
-                                                        transition: 'all 0.2s'
-                                                    }}
-                                                    onMouseEnter={(e) => {
-                                                        e.currentTarget.style.boxShadow = '0 4px 12px rgba(0, 0, 0, 0.1)';
-                                                        e.currentTarget.style.transform = 'translateY(-2px)';
-                                                        e.currentTarget.style.borderColor = '#667eea';
-                                                    }}
-                                                    onMouseLeave={(e) => {
-                                                        e.currentTarget.style.boxShadow = 'none';
-                                                        e.currentTarget.style.transform = 'translateY(0)';
-                                                        e.currentTarget.style.borderColor = '#e5e7eb';
-                                                    }}
+                                                    className="lead-tracking-card"
                                                 >
                                                     <div style={{ display: 'flex', alignItems: 'flex-start', gap: '8px', marginBottom: '8px' }}>
                                                         <span style={{ fontSize: '16px', flexShrink: 0 }}>
                                                             {getTempEmoji(lead.leadTemperature)}
                                                         </span>
-                                                        <h4 style={{ fontSize: '14px', fontWeight: 600, color: '#111827', margin: 0, lineHeight: 1.4, flex: 1 }}>
+                                                        <h4 className="lead-tracking-card-title">
                                                             {lead.name}
                                                         </h4>
                                                     </div>
 
                                                     {lead.company && (
-                                                        <p style={{ fontSize: '12.5px', color: '#6b7280', margin: '0 0 6px 0', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                                                        <p className="lead-tracking-card-company">
                                                             {lead.company}
                                                         </p>
                                                     )}
 
                                                     {(lead.phone || lead.followUpDate) && (
-                                                        <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px', marginBottom: '8px', fontSize: '12px', color: '#475569' }}>
+                                                        <div className="lead-tracking-card-meta">
                                                             {lead.phone && (
-                                                                <span style={{ display: 'inline-flex', alignItems: 'center', gap: '4px' }}>
+                                                                <a
+                                                                    href={`tel:${String(lead.phone).replace(/[^\d+]/g, '')}`}
+                                                                    className="lead-tracking-phone-link"
+                                                                    onClick={(e) => e.stopPropagation()}
+                                                                    title={`Call ${lead.phone}`}
+                                                                >
                                                                     <FiPhone size={11} /> {lead.phone}
-                                                                </span>
+                                                                </a>
                                                             )}
                                                             {lead.followUpDate && (
-                                                                <span style={{ display: 'inline-flex', alignItems: 'center', gap: '4px', color: '#2563eb', fontWeight: 600 }}>
+                                                                <span className="lead-tracking-followup-chip">
                                                                     <FiClock size={11} /> {new Date(lead.followUpDate).toISOString().slice(0, 10)}
                                                                 </span>
                                                             )}
                                                         </div>
                                                     )}
 
-                                                    <div style={{
-                                                        display: 'flex',
-                                                        alignItems: 'center',
-                                                        justifyContent: 'space-between',
-                                                        gap: '8px',
-                                                        paddingTop: '10px',
-                                                        borderTop: '1px solid #f3f4f6',
-                                                        fontSize: '12px',
-                                                        color: '#6b7280'
-                                                    }}>
-                                                        <span style={{ fontWeight: 600, color: '#667eea' }}>
+                                                    <div className="lead-tracking-card-footer">
+                                                        <span className="lead-tracking-value">
                                                             {getCurrencySymbol(lead.currency)}{lead.value?.toLocaleString() || 0}
                                                         </span>
-                                                        <span style={{ display: 'inline-flex', alignItems: 'center', gap: '4px', maxWidth: '120px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                                                        <span className="lead-tracking-owner">
                                                             <FiUser size={11} /> {lead.assignedTo?.user?.name || lead.assignedTo?.employeeId || 'Unassigned'}
                                                         </span>
                                                     </div>

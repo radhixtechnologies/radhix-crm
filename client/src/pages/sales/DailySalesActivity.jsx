@@ -528,7 +528,7 @@ const DailySalesActivity = () => {
             </div>
           </div>
         ) : (
-          <div style={{ overflowX: 'auto' }}>
+          <div className="daily-timeline-scroll">
             <table className="daily-timeline-table">
               <thead>
                 <tr>
@@ -561,11 +561,16 @@ const DailySalesActivity = () => {
                       >
                         {item.leadName || 'Lead'}
                       </button>
-                      <div style={{ fontSize: '12px', color: '#64748b', marginTop: '2px' }}>
+                      <div className="daily-lead-meta">
                         {item.leadPhone && (
-                          <span style={{ display: 'inline-flex', alignItems: 'center', gap: '4px', marginRight: '8px' }}>
+                          <a
+                            href={`tel:${String(item.leadPhone).replace(/[^\d+]/g, '')}`}
+                            className="daily-phone-link"
+                            onClick={(e) => e.stopPropagation()}
+                            title={`Call ${item.leadPhone}`}
+                          >
                             <FiPhone size={11} /> {item.leadPhone}
-                          </span>
+                          </a>
                         )}
                         {item.leadCompany && <span>{item.leadCompany}</span>}
                       </div>
@@ -576,15 +581,15 @@ const DailySalesActivity = () => {
                         {item.channelLabel}
                       </span>
                       {item.outcome && (
-                        <div style={{ fontSize: '11.5px', color: '#475569', marginTop: '4px', fontWeight: 600 }}>
+                        <div className="daily-outcome-text">
                           Outcome: {item.outcome}
                         </div>
                       )}
                     </td>
 
-                    <td style={{ maxWidth: '250px' }}>
-                      <div style={{ color: '#1e293b', lineHeight: 1.45 }}>
-                        {item.content || <span style={{ color: '#94a3b8' }}>No notes written</span>}
+                    <td className="daily-remark-cell">
+                      <div className="daily-remark-text">
+                        {item.content || <span className="daily-remark-empty">No notes written</span>}
                       </div>
                     </td>
 

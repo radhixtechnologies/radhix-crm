@@ -354,3 +354,58 @@
   line-height: 1.3;
   margin-top: 0;
 }
+
+[data-theme='dark'] .pipeline-container {
+  background: transparent;
+}
+
+[data-theme='dark'] .pipeline-column {
+  background: var(--surface, #1e293b);
+  border-radius: 10px;
+}
+
+[data-theme='dark'] .pipeline-column.drag-over {
+  background: rgba(59, 130, 246, 0.12);
+}
+
+[data-theme='dark'] .column-header {
+  background: var(--surface, #1e293b);
+  border-bottom-color: var(--border, #334155);
+}
+
+[data-theme='dark'] .column-title {
+  color: var(--text-primary, #f1f5f9);
+}
+
+[data-theme='dark'] .deal-count-badge {
+  background: rgba(148, 163, 184, 0.16);
+  color: var(--text-secondary, #cbd5e1);
+}
+
+[data-theme='dark'] .column-total,
+[data-theme='dark'] .empty-title,
+[data-theme='dark'] .empty-subtitle {
+  color: var(--text-secondary, #94a3b8);
+}
+
+@media (max-width: 767px) {
+  .sales-pipeline-page {
+    padding: 14px;
+  }
+
+  .pipeline-container {
+    padding: 16px 0;
+    scroll-snap-type: x mandatory;
+    -webkit-overflow-scrolling: touch;
+  }
+
+  .pipeline-column {
+    min-width: min(84vw, 300px);
+    max-width: min(84vw, 300px);
+    scroll-snap-align: start;
+  }
+
+  .deals-container {
+    max-height: 68vh;
+  }
+}
