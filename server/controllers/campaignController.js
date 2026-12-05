@@ -4,6 +4,14 @@ const Lead = require('../models/Lead');
 const Employee = require('../models/Employee');
 const Segment = require('../models/Segment');
 const { resolveSegment } = require('./segmentController');
+const {
+    applyTenantScope,
+    getTenantCompanyId,
+    resolveRoleSlug,
+    resolveOwnAssigneeIds,
+} = require('../utils/tenantHelper');
+
+const escapeRegex = (val) => String(val || '').replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
 // @desc    Get all campaigns
 // @route   GET /api/campaigns
@@ -20,34 +28,37 @@ exports.getAllCampaigns = async (req, res) => {
             sortOrder = 'desc',
         } = req.query;
 
-        const query = {};
+        const baseQuery = {};
 
         // Search
-        if (search) {
-            query.name = { $regex: search, $options: 'i' };
+        if (search && String(search).trim()) {
+            baseQuery.name = { $regex: escapeRegex(String(search).trim()), $options: 'i' };
         }
 
         // Filter by status
         if (status) {
-            query.status = status;
+            baseQuery.status = status;
         }
 
         // Filter by type
         if (type) {
-            query.type = type;
+            baseQuery.type = type;
         }
 
+        const query = await applyTenantScope(baseQuery, req.user, 'default');
+
         // Pagination
-        const skip = (page - 1) * limit;
+        const parsedPage = Math.max(1, parseInt(page, 10) || 1);
+        const parsedLimit = Math.min(100, Math.max(1, parseInt(limit, 10) || 10));
+        const skip = (parsedPage - 1) * parsedLimit;
         const sort = { [sortBy]: sortOrder === 'asc' ? 1 : -1 };
 
         const campaigns = await Campaign.find(query)
-            .populate('owner', 'user employeeId')
-            .populate('owner.user', 'name email')
+            .populate({ path: 'owner', select: 'user employeeId', populate: { path: 'user', select: 'name email' } })
             .populate('segment', 'name type cachedCounts')
             .sort(sort)
             .skip(skip)
-            .limit(parseInt(limit));
+            .limit(parsedLimit);
 
         const totalItems = await Campaign.countDocuments(query);
 
@@ -56,10 +67,10 @@ exports.getAllCampaigns = async (req, res) => {
             data: {
                 campaigns,
                 pagination: {
-                    currentPage: parseInt(page),
-                    totalPages: Math.ceil(totalItems / limit),
+                    currentPage: parsedPage,
+                    totalPages: Math.ceil(totalItems / parsedLimit),
                     totalItems,
-                    itemsPerPage: parseInt(limit),
+                    itemsPerPage: parsedLimit,
                 },
             },
         });
@@ -81,8 +92,9 @@ exports.getAllCampaigns = async (req, res) => {
 // @access  Private
 exports.getCampaignById = async (req, res) => {
     try {
-        const campaign = await Campaign.findById(req.params.id)
-            .populate('owner', 'user employeeId')
+        const query = await applyTenantScope({ _id: req.params.id }, req.user, 'default');
+        const campaign = await Campaign.findOne(query)
+            .populate({ path: 'owner', select: 'user employeeId', populate: { path: 'user', select: 'name email' } })
             .populate('teamMembers', 'user designation')
             .populate('segment', 'name type rules cachedCounts')
             .populate({
@@ -123,8 +135,11 @@ exports.getCampaignById = async (req, res) => {
 // @access  Private
 exports.createCampaign = async (req, res) => {
     try {
+        const { assigneeIds } = await resolveOwnAssigneeIds(req.user);
         const campaignData = {
             ...req.body,
+            owner: req.body.owner || (assigneeIds.length ? assigneeIds[0] : null),
+            company: getTenantCompanyId(req.user) || null,
             createdBy: req.user._id,
         };
 
@@ -148,7 +163,7 @@ exports.createCampaign = async (req, res) => {
         );
 
         // Resolve segment to populate campaign leads
-        const resolved = await resolveSegment(campaign.segment);
+        const resolved = await resolveSegment(campaign.segment, req.user);
         campaign.leads = [...resolved.leads.map(l => l._id), ...resolved.contacts.map(c => c._id)];
         campaign.metrics.totalLeads = resolved.totalMembers;
         await campaign.save();
@@ -176,9 +191,12 @@ exports.createCampaign = async (req, res) => {
 // @access  Private
 exports.updateCampaign = async (req, res) => {
     try {
-        const campaign = await Campaign.findByIdAndUpdate(
-            req.params.id,
-            req.body,
+        const query = await applyTenantScope({ _id: req.params.id }, req.user, 'default');
+        const updates = { ...req.body };
+        delete updates.company;
+        const campaign = await Campaign.findOneAndUpdate(
+            query,
+            updates,
             { new: true, runValidators: true }
         );
 
@@ -216,9 +234,10 @@ exports.updateCampaign = async (req, res) => {
 exports.updateCampaignStatus = async (req, res) => {
     try {
         const { status } = req.body;
+        const query = await applyTenantScope({ _id: req.params.id }, req.user, 'default');
 
-        const campaign = await Campaign.findByIdAndUpdate(
-            req.params.id,
+        const campaign = await Campaign.findOneAndUpdate(
+            query,
             { status },
             { new: true }
         );
@@ -255,8 +274,8 @@ exports.updateCampaignStatus = async (req, res) => {
 // @access  Private (Admin only)
 exports.deleteCampaign = async (req, res) => {
     try {
-        // Only admins can delete campaigns
-        if (req.user.role !== 'admin' && req.user.role !== 'super_admin') {
+        const roleSlug = resolveRoleSlug(req.user);
+        if (roleSlug !== 'admin' && roleSlug !== 'super_admin' && roleSlug !== 'marketing_manager') {
             return res.status(403).json({
                 success: false,
                 error: {
@@ -266,7 +285,8 @@ exports.deleteCampaign = async (req, res) => {
             });
         }
 
-        const campaign = await Campaign.findById(req.params.id);
+        const query = await applyTenantScope({ _id: req.params.id }, req.user, 'default');
+        const campaign = await Campaign.findOne(query);
 
         if (!campaign) {
             return res.status(404).json({

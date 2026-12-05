@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
-import axios from 'axios';
+import api from '../../../services/api';
 import '../../../styles/hrm/policies.css';
 
 const EmployeePolicyView = () => {
@@ -19,8 +19,8 @@ const EmployeePolicyView = () => {
 
     const fetchPolicies = async () => {
         try {
-            const response = await axios.get('/api/hrm/policies/my');
-            setPolicies(response.data.data);
+            const response = await api.get('/hrm/policies/my');
+            setPolicies(response.data.data || []);
         } catch (error) {
             console.error('Error fetching policies:', error);
         }
@@ -28,8 +28,8 @@ const EmployeePolicyView = () => {
 
     const fetchPendingPolicies = async () => {
         try {
-            const response = await axios.get('/api/hrm/policies/my/pending');
-            setPendingPolicies(response.data.data);
+            const response = await api.get('/hrm/policies/my/pending');
+            setPendingPolicies(response.data.data || []);
         } catch (error) {
             console.error('Error fetching pending policies:', error);
         } finally {
@@ -44,7 +44,7 @@ const EmployeePolicyView = () => {
 
     const submitAcknowledgment = async (comments) => {
         try {
-            await axios.post(`/api/hrm/policies/${selectedPolicy._id}/acknowledge`, {
+            await api.post(`/hrm/policies/${selectedPolicy._id}/acknowledge`, {
                 comments,
             });
             alert('Policy acknowledged successfully');

@@ -89,28 +89,28 @@ const QuotationTable = ({
                                     </div>
                                 </td>
                                 <td>
-                                    <span style={{ fontWeight: '500' }}>{quote.client?.name || 'N/A'}</span>
+                                    <span style={{ fontWeight: '500' }}>{quote.client?.name || quote.customClientDetails?.name || 'N/A'}</span>
                                 </td>
-                                <td>{quote.title || 'N/A'}</td>
+                                <td>{quote.quotationName || quote.title || 'N/A'}</td>
                                 <td>
-                                    {quote.issueDate ? (
+                                    {(quote.quotationDate || quote.issueDate) ? (
                                         <div style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '13px' }}>
                                             <FiCalendar size={14} />
-                                            {formatDate(quote.issueDate)}
+                                            {formatDate(quote.quotationDate || quote.issueDate)}
                                         </div>
                                     ) : 'N/A'}
                                 </td>
                                 <td>
-                                    {quote.validUntil ? (
+                                    {(quote.priceValidUntil || quote.validUntil) ? (
                                         <div style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '13px' }}>
                                             <FiCalendar size={14} />
-                                            {formatDate(quote.validUntil)}
+                                            {formatDate(quote.priceValidUntil || quote.validUntil)}
                                         </div>
                                     ) : 'N/A'}
                                 </td>
                                 <td>
                                     <span style={{ fontWeight: '600', color: 'var(--text-main)' }}>
-                                        {formatCurrency(quote.total || quote.grandTotal || 0)}
+                                        {formatCurrency(quote.grandTotal ?? quote.total ?? 0)}
                                     </span>
                                 </td>
                                 <td>

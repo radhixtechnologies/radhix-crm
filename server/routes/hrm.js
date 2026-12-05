@@ -302,44 +302,44 @@ router.route('/exit')
   .get(getExitRequests)
   .post(submitExitRequest);
 
-router.get('/exit/pending-approvals', authorize('super_admin', 'admin'), getPendingApprovals);
+router.get('/exit/pending-approvals', authorize('super_admin', 'admin', 'hrm_admin', 'hrm_manager'), getPendingApprovals);
 router.get('/exit/my-tasks', getMyExitTasks);
-router.get('/exit/interviews', authorize('super_admin', 'admin'), getAllExitInterviews);
+router.get('/exit/interviews', authorize('super_admin', 'admin', 'hrm_admin', 'hrm_manager'), getAllExitInterviews);
 router.put('/exit/tasks/:taskId', updateExitTask);
 router.post('/exit/tasks/:taskId/complete', completeExitTask);
 
 router.route('/exit/:id')
   .get(getExitRequest);
 
-router.put('/exit/:id/approve', authorize('super_admin', 'admin'), approveExitRequest);
+router.put('/exit/:id/approve', authorize('super_admin', 'admin', 'hrm_admin', 'hrm_manager'), approveExitRequest);
 router.post('/exit/:id/early-release', requestEarlyRelease);
 
 // New Admin Exit Routes
-router.post('/exit/:id/documents', authorize('super_admin', 'admin'), generateExitDocuments);
-router.post('/exit/:id/system-exit', authorize('super_admin', 'admin'), processSystemExit);
+router.post('/exit/:id/documents', authorize('super_admin', 'admin', 'hrm_admin'), generateExitDocuments);
+router.post('/exit/:id/system-exit', authorize('super_admin', 'admin', 'hrm_admin'), processSystemExit);
 
 // Exit Tasks
 router.get('/exit/:id/tasks', getExitTasks);
-router.post('/exit/:id/tasks', authorize('super_admin', 'admin'), createExitTask);
+router.post('/exit/:id/tasks', authorize('super_admin', 'admin', 'hrm_admin'), createExitTask);
 
 // Asset Recovery
 router.get('/exit/:id/assets', getAssetRecovery);
-router.put('/exit/:id/assets', authorize('super_admin', 'admin'), updateAssetRecovery);
-router.post('/exit/:id/assets/clearance', authorize('super_admin', 'admin'), giveAssetClearance);
+router.put('/exit/:id/assets', authorize('super_admin', 'admin', 'hrm_admin'), updateAssetRecovery);
+router.post('/exit/:id/assets/clearance', authorize('super_admin', 'admin', 'hrm_admin'), giveAssetClearance);
 
 // Exit Interview (Enhanced)
-router.post('/exit/:id/interview', authorize('super_admin', 'admin'), submitExitInterview);
+router.post('/exit/:id/interview', authorize('super_admin', 'admin', 'hrm_admin'), submitExitInterview);
 router.get('/exit/:id/interview', getExitInterview);
 
 // Legacy routes (keep for compatibility)
-router.post('/exit/:id/interview-legacy', authorize('super_admin', 'admin'), conductExitInterview);
+router.post('/exit/:id/interview-legacy', authorize('super_admin', 'admin', 'hrm_admin'), conductExitInterview);
 router.put('/exit/:id/checklist', updateExitChecklist);
 
 // FnF Settlement
-router.post('/exit/:id/settlement', authorize('super_admin', 'admin'), calculateFinalSettlement);
+router.post('/exit/:id/settlement', authorize('super_admin', 'admin', 'hrm_admin', 'finance_admin'), calculateFinalSettlement);
 router.get('/exit/:id/settlement', getFinalSettlement);
-router.put('/settlement/:id/approve', authorize('super_admin', 'admin'), approveSettlement);
-router.put('/settlement/:id/process', authorize('super_admin', 'admin'), processSettlement);
+router.put('/settlement/:id/approve', authorize('super_admin', 'admin', 'hrm_admin', 'finance_admin'), approveSettlement);
+router.put('/settlement/:id/process', authorize('super_admin', 'admin', 'hrm_admin', 'finance_admin'), processSettlement);
 
 // Static /skills/* routes must precede /skills/:id
 router.get('/skills/proficiency-levels', getProficiencyLevels);
@@ -453,12 +453,12 @@ router.put('/interviews/:id/reschedule', authorize('super_admin', 'admin'), resc
 // ========== ONBOARDING ROUTES ==========
 router.route('/onboard/:employeeId')
   .get(getOnboardingTasks)
-  .post(authorize('super_admin', 'admin'), createOnboardingTasks);
+  .post(authorize('super_admin', 'admin', 'hrm_admin'), createOnboardingTasks);
 
-router.post('/onboard/:employeeId/tasks', authorize('super_admin', 'admin'), createOnboardingTasks);
+router.post('/onboard/:employeeId/tasks', authorize('super_admin', 'admin', 'hrm_admin'), createOnboardingTasks);
 
 router.get('/onboard/:employeeId/checklist', getNewHireChecklist);
-router.post('/onboard/:employeeId/complete', authorize('super_admin', 'admin'), completeOnboarding);
+router.post('/onboard/:employeeId/complete', authorize('super_admin', 'admin', 'hrm_admin'), completeOnboarding);
 
 router.put('/onboard/tasks/:id', updateOnboardingTask);
 
@@ -577,13 +577,13 @@ router.put('/lifecycle/:id/approve', authorize('super_admin', 'admin'), approveL
 // Note: Policy viewing routes are in employee self-service section above
 
 // Admin-only policy management
-router.post('/policies', authorize('super_admin', 'admin'), createPolicy);
-router.post('/policies/:id/publish', authorize('super_admin', 'admin'), publishPolicy);
-router.post('/policies/:id/new-version', authorize('super_admin', 'admin'), createNewVersion);
-router.post('/policies/:id/send-reminders', authorize('super_admin', 'admin'), sendReminders);
-router.get('/policies/:id/compliance-report', authorize('super_admin', 'admin'), getComplianceReport);
-router.put('/policies/:id', authorize('super_admin', 'admin'), updatePolicy);
-router.delete('/policies/:id', authorize('super_admin', 'admin'), deletePolicy);
+router.post('/policies', authorize('super_admin', 'admin', 'hrm_admin'), createPolicy);
+router.post('/policies/:id/publish', authorize('super_admin', 'admin', 'hrm_admin'), publishPolicy);
+router.post('/policies/:id/new-version', authorize('super_admin', 'admin', 'hrm_admin'), createNewVersion);
+router.post('/policies/:id/send-reminders', authorize('super_admin', 'admin', 'hrm_admin'), sendReminders);
+router.get('/policies/:id/compliance-report', authorize('super_admin', 'admin', 'hrm_admin'), getComplianceReport);
+router.put('/policies/:id', authorize('super_admin', 'admin', 'hrm_admin'), updatePolicy);
+router.delete('/policies/:id', authorize('super_admin', 'admin', 'hrm_admin'), deletePolicy);
 
 
 // ========== REPORTS ROUTES ==========

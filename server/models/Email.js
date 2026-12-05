@@ -150,11 +150,16 @@ const emailSchema = new mongoose.Schema({
     // Tags
     tags: [String],
 
-    // Owner
+    // Owner & Tenant
     owner: {
         type: mongoose.Schema.Types.ObjectId,
         ref: 'Employee',
-        required: true,
+        default: null,
+    },
+    company: {
+        type: mongoose.Schema.Types.ObjectId,
+        ref: 'Company',
+        default: null,
     },
 
     // Timestamps

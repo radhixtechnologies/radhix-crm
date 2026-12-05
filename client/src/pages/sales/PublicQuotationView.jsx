@@ -242,8 +242,8 @@ const PublicQuotationView = () => {
                   return (
                     <tr key={idx}>
                       <td>
-                        <div style={{ fontWeight: 600 }}>{item.name || item.description || `Item ${idx + 1}`}</div>
-                        {item.description && item.name && (
+                        <div style={{ fontWeight: 600 }}>{item.itemName || item.name || item.description || `Item ${idx + 1}`}</div>
+                        {item.description && (item.itemName || item.name) && item.description !== (item.itemName || item.name) && (
                           <div style={{ fontSize: '12px', color: '#64748b' }}>{item.description}</div>
                         )}
                       </td>

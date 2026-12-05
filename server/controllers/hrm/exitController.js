@@ -26,7 +26,21 @@ const isExitAdmin = (user) => ['super_admin', 'admin', 'hrm_admin'].includes(get
 // @access  Private
 exports.submitExitRequest = async (req, res) => {
   try {
-    const { resignationDate, lastWorkingDate, reason, reasonDetails, type, employeeId } = req.body;
+    const {
+      resignationDate,
+      lastWorkingDate,
+      proposedLastWorkingDay,
+      reason,
+      exitReason,
+      reasonDetails,
+      exitReasonDetails,
+      type,
+      employeeId,
+    } = req.body;
+
+    const resolvedLastWorkingDate = lastWorkingDate || proposedLastWorkingDay;
+    const resolvedReason = reason || exitReason || 'other';
+    const resolvedReasonDetails = reasonDetails || exitReasonDetails || '';
 
     let employee;
     const isAdminInitiated = isExitAdmin(req.user) && employeeId;
@@ -70,9 +84,9 @@ exports.submitExitRequest = async (req, res) => {
     const exitRequest = await ExitRequest.create({
       employee: employee._id,
       resignationDate: resignationDate || new Date(),
-      lastWorkingDate,
-      reason,
-      reasonDetails,
+      lastWorkingDate: resolvedLastWorkingDate,
+      reason: resolvedReason,
+      reasonDetails: resolvedReasonDetails,
       type: exitType,
       status: initialStatus,
       submittedBy: req.user._id,
@@ -194,7 +208,9 @@ exports.getExitRequest = async (req, res) => {
 // @access  Private (Manager/Admin)
 exports.approveExitRequest = async (req, res) => {
   try {
-    const { status, comments, approverType } = req.body; // approverType: 'directManager' or 'hrManager'
+    const status = req.body?.status || 'approved';
+    const comments = req.body?.comments || '';
+    const approverType = req.body?.approverType || 'hrManager';
 
     const exitRequest = await ExitRequest.findById(req.params.id);
     if (!exitRequest) {
@@ -204,20 +220,32 @@ exports.approveExitRequest = async (req, res) => {
       });
     }
 
+    if (!exitRequest.approvalFlow) {
+      exitRequest.approvalFlow = { directManager: {}, hrManager: {} };
+    }
+
     if (approverType === 'directManager') {
-      exitRequest.approvalFlow.directManager.status = status;
-      exitRequest.approvalFlow.directManager.approvedBy = req.user._id;
-      exitRequest.approvalFlow.directManager.approvedAt = Date.now();
-      exitRequest.approvalFlow.directManager.comments = comments;
+      exitRequest.approvalFlow.directManager = {
+        ...exitRequest.approvalFlow.directManager,
+        status,
+        approvedBy: req.user._id,
+        approvedAt: Date.now(),
+        comments,
+      };
 
       if (status === 'rejected') {
         exitRequest.status = 'rejected';
+      } else if (exitRequest.status === 'submitted') {
+        exitRequest.status = 'under_review';
       }
-    } else if (approverType === 'hrManager') {
-      exitRequest.approvalFlow.hrManager.status = status;
-      exitRequest.approvalFlow.hrManager.approvedBy = req.user._id;
-      exitRequest.approvalFlow.hrManager.approvedAt = Date.now();
-      exitRequest.approvalFlow.hrManager.comments = comments;
+    } else {
+      exitRequest.approvalFlow.hrManager = {
+        ...exitRequest.approvalFlow.hrManager,
+        status,
+        approvedBy: req.user._id,
+        approvedAt: Date.now(),
+        comments,
+      };
 
       if (status === 'approved') {
         exitRequest.status = 'approved';

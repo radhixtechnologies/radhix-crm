@@ -12,7 +12,8 @@ const policySchema = new mongoose.Schema({
   isMandatory: { type: Boolean, default: false },
   requiresAcknowledgment: { type: Boolean, default: true },
   applicableTo: { type: mongoose.Schema.Types.Mixed, default: {} },
-  acknowledgments: [{ employee: { type: mongoose.Schema.Types.ObjectId, ref: 'Employee' }, acknowledgedAt: Date }],
+  acknowledgments: [{ employee: { type: mongoose.Schema.Types.ObjectId, ref: 'Employee' }, user: { type: mongoose.Schema.Types.ObjectId, ref: 'User' }, comments: String, acknowledgedAt: Date }],
+  company: { type: mongoose.Schema.Types.ObjectId, ref: 'Company', default: null },
   createdBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User', required: true },
 }, { timestamps: true });
 

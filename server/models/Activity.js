@@ -105,7 +105,7 @@ const activitySchema = new mongoose.Schema({
     assignedTo: {
         type: mongoose.Schema.Types.ObjectId,
         ref: 'Employee',
-        required: true,
+        default: null,
     },
     participants: [
         {
@@ -114,16 +114,16 @@ const activitySchema = new mongoose.Schema({
         },
     ],
 
-    // Related Entities (Polymorphic)
+    // Related Entities (Polymorphic - optional for standalone calendar events)
     relatedTo: {
         entityType: {
             type: String,
-            enum: ['Lead', 'Contact', 'Deal', 'Ticket', 'Client'],
-            required: true,
+            enum: ['Lead', 'Contact', 'Deal', 'Ticket', 'Client', ''],
+            default: null,
         },
         entityId: {
             type: mongoose.Schema.Types.ObjectId,
-            required: true,
+            default: null,
             refPath: 'relatedTo.entityType',
         },
     },

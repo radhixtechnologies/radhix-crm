@@ -4,6 +4,7 @@ import { FiEdit, FiPhone, FiMail, FiFileText, FiCheckSquare, FiMessageSquare, Fi
 import { contactService } from '../../services/contactService';
 import Loader from '../../components/common/Loader';
 import ActivityTimeline from '../../components/activities/ActivityTimeline';
+import ActivityForm from '../../components/activities/ActivityForm';
 import '../../styles/contacts/contact-details.css';
 
 const ContactDetails = () => {
@@ -11,6 +12,14 @@ const ContactDetails = () => {
     const navigate = useNavigate();
     const [contact, setContact] = useState(null);
     const [loading, setLoading] = useState(true);
+    const [activityModalOpen, setActivityModalOpen] = useState(false);
+    const [activityDefaultType, setActivityDefaultType] = useState('call');
+    const [activityRefreshKey, setActivityRefreshKey] = useState(0);
+
+    const openActivityModal = (type) => {
+        setActivityDefaultType(type);
+        setActivityModalOpen(true);
+    };
 
     useEffect(() => {
         fetchContact();
@@ -77,23 +86,48 @@ const ContactDetails = () => {
 
                     {/* Action Buttons */}
                     <div className="action-buttons">
-                        <button className="action-btn" title="Call">
+                        <button
+                            type="button"
+                            className="action-btn"
+                            title="Log Call"
+                            onClick={() => openActivityModal('call')}
+                        >
                             <FiPhone size={14} />
                             <span>Call</span>
                         </button>
-                        <button className="action-btn" title="Email">
+                        <button
+                            type="button"
+                            className="action-btn"
+                            title="Log Email"
+                            onClick={() => openActivityModal('email')}
+                        >
                             <FiMail size={14} />
                             <span>Email</span>
                         </button>
-                        <button className="action-btn" title="Log Activity">
+                        <button
+                            type="button"
+                            className="action-btn"
+                            title="Log Activity"
+                            onClick={() => openActivityModal('meeting')}
+                        >
                             <FiFileText size={14} />
                             <span>Log</span>
                         </button>
-                        <button className="action-btn" title="Create Task">
+                        <button
+                            type="button"
+                            className="action-btn"
+                            title="Create Task"
+                            onClick={() => openActivityModal('task')}
+                        >
                             <FiCheckSquare size={14} />
                             <span>Task</span>
                         </button>
-                        <button className="action-btn" title="Add Note">
+                        <button
+                            type="button"
+                            className="action-btn"
+                            title="Add Note"
+                            onClick={() => openActivityModal('note')}
+                        >
                             <FiMessageSquare size={14} />
                             <span>Note</span>
                         </button>
@@ -171,10 +205,21 @@ const ContactDetails = () => {
                 <main className="contact-activity-panel">
                     <h3 className="panel-title">Activity Timeline</h3>
                     <div className="activity-feed">
-                        <ActivityTimeline entityType="Contact" entityId={id} />
+                        <ActivityTimeline key={activityRefreshKey} entityType="Contact" entityId={id} />
                     </div>
                 </main>
             </div>
+
+            <ActivityForm
+                isOpen={activityModalOpen}
+                onClose={() => setActivityModalOpen(false)}
+                onActivityCreated={() => {
+                    setActivityModalOpen(false);
+                    setActivityRefreshKey((prev) => prev + 1);
+                }}
+                relatedTo={{ entityType: 'Contact', entityId: id }}
+                defaultType={activityDefaultType}
+            />
         </div>
     );
 };

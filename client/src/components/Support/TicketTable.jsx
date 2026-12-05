@@ -7,6 +7,7 @@ import '../../styles/employee/employees.css';
 const TicketTable = ({
     tickets,
     onDelete,
+    canDelete = false,
     selectedIds = [],
     allVisibleSelected = false,
     someVisibleSelected = false,
@@ -130,7 +131,7 @@ const TicketTable = ({
                                         >
                                             <FiEye /> View
                                         </button>
-                                        {typeof onDelete === 'function' && (
+                                        {typeof onDelete === 'function' && canDelete && (
                                             <button
                                                 className="btn btn-sm"
                                                 style={{ background: '#fee2e2', color: '#ef4444', border: '1px solid #fecaca' }}

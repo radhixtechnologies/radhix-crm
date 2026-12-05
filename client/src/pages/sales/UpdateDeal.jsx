@@ -29,12 +29,29 @@ const UpdateDeal = () => {
         try {
             setLoading(true);
             const response = await salesService.getDeal(id);
-            setDeal(response.data.data);
+            const dealData = response.data.data;
+            setDeal(dealData);
 
-            // Set default close date (30 days from now)
-            const defaultDate = new Date();
-            defaultDate.setDate(defaultDate.getDate() + 30);
-            setExpectedCloseDate(defaultDate.toISOString().split('T')[0]);
+            if (Array.isArray(dealData?.products) && dealData.products.length > 0) {
+                setProducts(dealData.products);
+            } else if (dealData) {
+                setProducts([{
+                    name: dealData.title || dealData.name || 'Deal Item',
+                    description: dealData.description || '',
+                    quantity: 1,
+                    unitPrice: Number(dealData.value) || 0,
+                    discount: 0,
+                    total: Number(dealData.value) || 0,
+                }]);
+            }
+
+            if (dealData?.expectedCloseDate) {
+                setExpectedCloseDate(new Date(dealData.expectedCloseDate).toISOString().split('T')[0]);
+            } else {
+                const defaultDate = new Date();
+                defaultDate.setDate(defaultDate.getDate() + 30);
+                setExpectedCloseDate(defaultDate.toISOString().split('T')[0]);
+            }
         } catch (error) {
             console.error('Error fetching deal:', error);
         } finally {
@@ -99,21 +116,33 @@ const UpdateDeal = () => {
 
             const { total } = calculateTotals();
 
-            // Filter out empty products
-            const validProducts = products.filter(p => p.name && p.unitPrice > 0);
+            // Filter out empty products and compute line totals
+            const validProducts = products
+                .filter(p => p.name && Number(p.unitPrice) > 0)
+                .map(p => {
+                    const qty = Number(p.quantity || 1);
+                    const price = Number(p.unitPrice || 0);
+                    const disc = Number(p.discount || 0);
+                    return {
+                        name: p.name,
+                        description: p.description || '',
+                        quantity: qty,
+                        unitPrice: price,
+                        discount: disc,
+                        total: Math.max(0, qty * price * (1 - disc / 100)),
+                    };
+                });
 
             const updateData = {
-                products: validProducts,
                 value: total,
+                products: validProducts,
                 expectedCloseDate: expectedCloseDate ? new Date(expectedCloseDate) : null,
-                notes: additionalNotes ? [...(deal.notes || []), {
-                    content: additionalNotes,
-                    addedBy: null, // Will be set by backend
-                    addedAt: new Date()
-                }] : deal.notes
             };
 
             await salesService.updateDeal(id, updateData);
+            if (additionalNotes.trim()) {
+                await salesService.addDealNote(id, additionalNotes.trim());
+            }
 
             // Redirect to deal details
             navigate(`/sales/deals/${id}`);

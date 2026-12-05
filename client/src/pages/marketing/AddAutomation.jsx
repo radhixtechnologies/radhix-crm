@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, useParams } from 'react-router-dom';
 import { FiArrowLeft, FiSave, FiZap } from 'react-icons/fi';
 import { marketingService } from '../../services/marketingService';
 import Loader from '../../components/common/Loader';
@@ -17,13 +17,38 @@ const defaultForm = {
 
 const AddAutomation = () => {
   const navigate = useNavigate();
+  const { id } = useParams();
   const [loading, setLoading] = useState(false);
   const [segments, setSegments] = useState([]);
   const [form, setForm] = useState(defaultForm);
 
   useEffect(() => {
     fetchSegments();
-  }, []);
+    if (id) {
+      fetchAutomation();
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [id]);
+
+  const fetchAutomation = async () => {
+    try {
+      const res = await marketingService.getAutomation(id);
+      if (res.data?.success && res.data.data) {
+        const auto = res.data.data;
+        setForm({
+          name: auto.name || '',
+          description: auto.description || '',
+          status: auto.status || 'draft',
+          triggerType: auto.trigger?.type || 'lead_created',
+          actionType: auto.actions?.[0]?.type || 'email',
+          segment: auto.filters?.segments?.[0]?._id || auto.filters?.segments?.[0] || '',
+          actionTarget: auto.actions?.[0]?.target || '',
+        });
+      }
+    } catch (error) {
+      console.error('Error loading automation:', error);
+    }
+  };
 
   const fetchSegments = async () => {
     try {
@@ -77,16 +102,18 @@ const AddAutomation = () => {
         },
       };
 
-      const response = await marketingService.createAutomation(payload);
+      const response = id
+        ? await marketingService.updateAutomation(id, payload)
+        : await marketingService.createAutomation(payload);
       if (response.data?.success) {
-        alert('Automation created successfully.');
+        alert(id ? 'Automation updated successfully.' : 'Automation created successfully.');
         navigate('/marketing/automations');
       } else {
-        alert(response.data?.message || 'Failed to create automation.');
+        alert(response.data?.message || `Failed to ${id ? 'update' : 'create'} automation.`);
       }
     } catch (error) {
       console.error('Error creating automation:', error);
-      alert(error.response?.data?.error?.message || error.response?.data?.message || 'Failed to create automation.');
+      alert(error.response?.data?.error?.message || error.response?.data?.message || `Failed to ${id ? 'update' : 'create'} automation.`);
     } finally {
       setLoading(false);
     }
@@ -99,7 +126,7 @@ const AddAutomation = () => {
           <button className="back-btn" onClick={() => navigate('/marketing/automations')}>
             <FiArrowLeft /> Back
           </button>
-          <h1 className="page-title">Create Automation</h1>
+          <h1 className="page-title">{id ? 'Edit Automation' : 'Create Automation'}</h1>
         </div>
         <div className="action-buttons">
           <button className="btn-primary" onClick={handleSubmit} disabled={loading}>

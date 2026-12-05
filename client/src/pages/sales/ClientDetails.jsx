@@ -106,7 +106,12 @@ const ClientDetails = () => {
                     <div className="card details-card">
                         <div className="card-header-sm card-header-with-tabs">
                             <h3>Contact Persons</h3>
-                            <button className="btn btn-primary btn-sm" title="Add Contact">
+                            <button
+                                type="button"
+                                className="btn btn-primary btn-sm"
+                                title="Add Contact"
+                                onClick={() => navigate(`/contacts/new?name=${encodeURIComponent(client.name || '')}&company=${encodeURIComponent(client.company || '')}`)}
+                            >
                                 <FiPlus size={14} /> Add Contact
                             </button>
                         </div>
@@ -173,7 +178,7 @@ const ClientDetails = () => {
                                             <div key={idx} style={{ background: 'var(--surface)', padding: '12px', borderRadius: '8px', border: '1px solid var(--border)' }}>
                                                 <div style={{ fontSize: '13px', color: 'var(--text-primary)', whiteSpace: 'pre-wrap' }}>{note.content}</div>
                                                 <div style={{ fontSize: '11px', color: 'var(--text-tertiary)', marginTop: '6px' }}>
-                                                    {formatDate(note.createdAt)} by {note.createdBy?.name || 'User'}
+                                                    {formatDate(note.addedAt || note.createdAt)} by {note.addedBy?.name || note.createdBy?.name || 'User'}
                                                 </div>
                                             </div>
                                         ))
@@ -193,9 +198,9 @@ const ClientDetails = () => {
                             <h3>Linked Deals</h3>
                         </div>
                         <div className="card-body">
-                            {client.deals && client.deals.length > 0 ? (
+                            {((client.linkedDeals && client.linkedDeals.length > 0) || (client.deals && client.deals.length > 0)) ? (
                                 <div className="info-list-compact">
-                                    {client.deals.map((deal) => (
+                                    {(client.linkedDeals || client.deals || []).map((deal) => (
                                         <div key={deal._id} className="info-item-compact clickable" onClick={() => navigate(`/sales/deals/${deal._id}`)}>
                                             <div className="info-item-left" style={{ flex: 1 }}>
                                                 <span className="contact-value" style={{ fontWeight: 600 }}>{deal.name || deal.title}</span>
@@ -302,8 +307,8 @@ const ClientDetails = () => {
                                 <div className="info-item-compact">
                                     <span className="info-label">Assigned To</span>
                                     <div className="info-value-with-avatar">
-                                        <div className="mini-avatar">{getInitials(client.assignedTo?.name || 'Unassigned')}</div>
-                                        <span>{client.assignedTo?.name || 'Unassigned'}</span>
+                                        <div className="mini-avatar">{getInitials(client.assignedTo?.user?.name || client.assignedTo?.name || 'Unassigned')}</div>
+                                        <span>{client.assignedTo?.user?.name || client.assignedTo?.name || 'Unassigned'}</span>
                                     </div>
                                 </div>
 

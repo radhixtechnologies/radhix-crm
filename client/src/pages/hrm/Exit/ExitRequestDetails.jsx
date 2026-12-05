@@ -65,7 +65,7 @@ const ExitRequestDetails = () => {
     const handleApprove = async () => {
         if (!window.confirm('Are you sure you want to approve this exit request?')) return;
         try {
-            await hrmService.approveExitRequest(id, {});
+            await hrmService.approveExitRequest(id, { status: 'approved', approverType: 'hrManager' });
             fetchExitRequest();
             alert('Exit request approved');
         } catch (error) {

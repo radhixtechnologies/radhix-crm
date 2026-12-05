@@ -1,6 +1,7 @@
 import { useState, useEffect } from 'react';
 import { FaWhatsapp, FaCheckCircle, FaTimesCircle, FaPaperPlane, FaExternalLinkAlt } from 'react-icons/fa';
 import { whatsappService } from '../../services/whatsappService';
+import { salesService } from '../../services/salesService';
 import { WHATSAPP_TEMPLATES, fillTemplate, openWhatsApp } from '../../utils/whatsapp';
 import Modal from '../common/Modal';
 
@@ -17,12 +18,17 @@ const WhatsAppBroadcastModal = ({
   const [category, setCategory] = useState('Marketing');
   const [sending, setSending] = useState(false);
   const [sendResult, setSendResult] = useState(null);
+  const [availableLeads, setAvailableLeads] = useState([]);
+  const [manualSelectedIds, setManualSelectedIds] = useState([]);
+  const [leadSearch, setLeadSearch] = useState('');
 
   useEffect(() => {
     if (isOpen) {
       setCampaignName(`WhatsApp Broadcast - ${new Date().toLocaleDateString('en-IN')}`);
       setSendResult(null);
-      
+      setManualSelectedIds([]);
+      setLeadSearch('');
+
       // Load any server-side custom templates
       whatsappService.getTemplates()
         .then(res => {
@@ -31,8 +37,38 @@ const WhatsAppBroadcastModal = ({
           }
         })
         .catch(() => {});
+
+      if (selectedItems.length === 0) {
+        salesService.getLeads({ limit: 100 })
+          .then(res => {
+            const list = res.data?.data?.leads || res.data?.data || [];
+            const withPhone = (Array.isArray(list) ? list : []).filter(l => Boolean(l.phone && String(l.phone).trim()));
+            setAvailableLeads(withPhone);
+          })
+          .catch(() => setAvailableLeads([]));
+      }
     }
-  }, [isOpen]);
+  }, [isOpen, selectedItems.length]);
+
+  const effectiveItems = selectedItems.length > 0
+    ? selectedItems
+    : availableLeads.filter(l => manualSelectedIds.includes(l._id));
+
+  const toggleManualLead = (leadId) => {
+    setManualSelectedIds(prev => (
+      prev.includes(leadId) ? prev.filter(x => x !== leadId) : [...prev, leadId]
+    ));
+  };
+
+  const filteredAvailableLeads = availableLeads.filter(l => {
+    if (!leadSearch.trim()) return true;
+    const q = leadSearch.toLowerCase();
+    return (
+      l.name?.toLowerCase().includes(q) ||
+      l.phone?.toLowerCase().includes(q) ||
+      l.company?.toLowerCase().includes(q)
+    );
+  });
 
   const handleTemplateChange = (tmplId) => {
     setSelectedTemplateId(tmplId);
@@ -48,7 +84,7 @@ const WhatsAppBroadcastModal = ({
   };
 
   // Sample preview for first selected item
-  const sampleItem = selectedItems[0] || { name: 'Rahul Sharma', phone: '+91 98765 43210', company: 'Radhix Technologies' };
+  const sampleItem = effectiveItems[0] || { name: 'Rahul Sharma', phone: '+91 98765 43210', company: 'Radhix Technologies' };
   const previewText = fillTemplate(messageBody, {
     name: sampleItem.name || 'Rahul',
     company: sampleItem.company || 'Radhix Technologies',
@@ -64,7 +100,7 @@ const WhatsAppBroadcastModal = ({
 
     try {
       setSending(true);
-      const leadIds = selectedItems.map(i => i._id);
+      const leadIds = effectiveItems.map(i => i._id);
       const res = await whatsappService.sendBroadcast({
         name: campaignName,
         messageBody,
@@ -124,11 +160,63 @@ const WhatsAppBroadcastModal = ({
           }}>
             <FaWhatsapp />
           </div>
-          <span>WhatsApp Broadcast ({selectedItems.length} Recipients)</span>
+          <span>WhatsApp Broadcast ({effectiveItems.length} Recipients)</span>
         </div>
       }
     >
       <div style={{ display: 'flex', flexDirection: 'column', gap: '18px', maxHeight: '78vh', overflowY: 'auto', paddingRight: '4px' }}>
+
+        {selectedItems.length === 0 && (
+          <div style={{ border: '1px solid #e5e7eb', borderRadius: '8px', padding: '12px', background: '#f9fafb' }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '8px', gap: '8px' }}>
+              <label style={{ fontSize: '12px', fontWeight: 700, color: '#374151', margin: 0 }}>
+                Select Recipients ({manualSelectedIds.length} of {availableLeads.length} leads with phone)
+              </label>
+              <div style={{ display: 'flex', gap: '8px' }}>
+                <button
+                  type="button"
+                  onClick={() => setManualSelectedIds(filteredAvailableLeads.map(l => l._id))}
+                  style={{ fontSize: '11px', color: '#2563eb', background: 'none', border: 'none', cursor: 'pointer', fontWeight: 600 }}
+                >
+                  Select All
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setManualSelectedIds([])}
+                  style={{ fontSize: '11px', color: '#6b7280', background: 'none', border: 'none', cursor: 'pointer' }}
+                >
+                  Clear
+                </button>
+              </div>
+            </div>
+            <input
+              type="text"
+              placeholder="Search leads by name, phone or company..."
+              value={leadSearch}
+              onChange={(e) => setLeadSearch(e.target.value)}
+              style={{ width: '100%', height: '32px', borderRadius: '6px', border: '1px solid #d1d5db', padding: '0 10px', fontSize: '12px', marginBottom: '8px', background: '#fff' }}
+            />
+            <div style={{ maxHeight: '130px', overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: '4px' }}>
+              {filteredAvailableLeads.length === 0 ? (
+                <div style={{ fontSize: '12px', color: '#6b7280', textAlign: 'center', padding: '10px' }}>
+                  No leads with phone numbers found.
+                </div>
+              ) : (
+                filteredAvailableLeads.map(lead => (
+                  <label key={lead._id} style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '12px', padding: '4px 6px', borderRadius: '4px', cursor: 'pointer', background: manualSelectedIds.includes(lead._id) ? '#ecfdf5' : 'transparent' }}>
+                    <input
+                      type="checkbox"
+                      checked={manualSelectedIds.includes(lead._id)}
+                      onChange={() => toggleManualLead(lead._id)}
+                    />
+                    <span style={{ fontWeight: 600, color: '#111827' }}>{lead.name}</span>
+                    <span style={{ color: '#6b7280' }}>({lead.phone})</span>
+                  </label>
+                ))
+              )}
+            </div>
+          </div>
+        )}
         
         {/* Campaign Info */}
         <div style={{
@@ -285,18 +373,18 @@ const WhatsAppBroadcastModal = ({
 
         {/* Action Buttons */}
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: '8px', borderTop: '1px solid #e5e7eb', paddingTop: '16px' }}>
-          {selectedItems.length === 1 ? (
+          {effectiveItems.length === 1 ? (
             <button
               type="button"
               className="btn btn-secondary"
-              onClick={() => handleOpenIndividualWeb(selectedItems[0])}
+              onClick={() => handleOpenIndividualWeb(effectiveItems[0])}
               style={{ display: 'flex', alignItems: 'center', gap: '8px' }}
             >
               <FaExternalLinkAlt /> Open in WhatsApp Web
             </button>
           ) : (
             <span style={{ fontSize: '12px', color: '#6b7280' }}>
-              Recipients queued: <strong>{selectedItems.length} leads</strong>
+              Recipients queued: <strong>{effectiveItems.length} leads</strong>
             </span>
           )}
 
@@ -313,7 +401,7 @@ const WhatsAppBroadcastModal = ({
               type="button"
               className="btn btn-primary"
               onClick={handleSendBroadcast}
-              disabled={sending || selectedItems.length === 0}
+              disabled={sending || effectiveItems.length === 0}
               style={{
                 background: '#25D366',
                 borderColor: '#25D366',
@@ -330,7 +418,7 @@ const WhatsAppBroadcastModal = ({
                 'Broadcasting...'
               ) : (
                 <>
-                  <FaPaperPlane /> Broadcast to {selectedItems.length}
+                  <FaPaperPlane /> Broadcast to {effectiveItems.length}
                 </>
               )}
             </button>

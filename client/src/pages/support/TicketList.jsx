@@ -28,7 +28,7 @@ import '../../styles/employee/timesheets.css';
 
 const TicketList = () => {
     const navigate = useNavigate();
-    const { user, isSuperAdmin } = useAuth();
+    const { user, isAdmin, isSuperAdmin } = useAuth();
     const planSlug = user?.company?.subscription?.planSlug || 'pro';
     const [tickets, setTickets] = useState([]);
     const [metrics, setMetrics] = useState(null);
@@ -250,8 +250,8 @@ const TicketList = () => {
                 </div>
             </div>
 
-            {/* Search Bar Section (Mobile) */}
-            <div className="search-bar-section" style={{ marginBottom: '16px', display: 'none' }}>
+            {/* Search Bar Section */}
+            <div className="search-bar-section" style={{ marginBottom: '16px' }}>
                 <div className="toolbar-search" style={{ margin: 0, width: '100%', maxWidth: '280px' }}>
                     <FiSearch className="search-icon" />
                     <input
@@ -809,14 +809,16 @@ const TicketList = () => {
                     >
                         Close ({selectedIds.length})
                     </button>
-                    <button
-                        className="btn btn-sm"
-                        onClick={handleBulkDelete}
-                        disabled={bulkProcessing}
-                        style={{ background: '#ef4444', color: 'white', border: 'none', fontWeight: 600, fontSize: '13px' }}
-                    >
-                        Delete ({selectedIds.length})
-                    </button>
+                    {(isAdmin || isSuperAdmin) && (
+                        <button
+                            className="btn btn-sm"
+                            onClick={handleBulkDelete}
+                            disabled={bulkProcessing}
+                            style={{ background: '#ef4444', color: 'white', border: 'none', fontWeight: 600, fontSize: '13px' }}
+                        >
+                            Delete ({selectedIds.length})
+                        </button>
+                    )}
                 </BulkActionBar>
 
                 {loading && <div style={{ padding: '20px', textAlign: 'center' }}><Loader /></div>}
@@ -824,6 +826,7 @@ const TicketList = () => {
                 <TicketTable
                     tickets={tickets}
                     onDelete={handleDeleteTicket}
+                    canDelete={isAdmin || isSuperAdmin}
                     selectedIds={selectedIds}
                     allVisibleSelected={allVisibleSelected}
                     someVisibleSelected={someVisibleSelected}

@@ -143,16 +143,24 @@ const ContactList = () => {
     };
 
     const clearFilters = () => {
-        setFilters({ status: '', lifecycleStage: '', search: '', owner: '' });
+        const empty = { status: '', lifecycleStage: '', search: '', owner: '' };
+        setFilterInputs(empty);
+        setFilters(empty);
         setActiveTab('all');
+        setPagination((prev) => ({ ...prev, page: 1 }));
     };
 
     
 
     const handleApplyFilters = () => {
-        setFilters({ ...filters, ...filterInputs });
+        setFilters((prev) => ({
+            ...prev,
+            status: filterInputs.status,
+            lifecycleStage: filterInputs.lifecycleStage,
+            owner: filterInputs.owner,
+        }));
         setShowFilters(false);
-        setPagination({ ...pagination, page: 1 });
+        setPagination((prev) => ({ ...prev, page: 1 }));
     };
 
     
@@ -367,8 +375,12 @@ const ContactList = () => {
                     <input
                         type="text"
                         placeholder="Search contacts..."
-                        value={filterInputs.search}
-                        onChange={(e) => setFilters({ ...filters, search: e.target.value })}
+                        value={filters.search}
+                        onChange={(e) => {
+                            const val = e.target.value;
+                            setFilters((prev) => ({ ...prev, search: val }));
+                            setPagination((prev) => ({ ...prev, page: 1 }));
+                        }}
                     />
                 </div>
             </div>

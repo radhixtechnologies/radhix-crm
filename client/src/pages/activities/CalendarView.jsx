@@ -120,7 +120,8 @@ const CalendarView = () => {
             setLoading(true);
             const params = {
                 search: debouncedSearch,
-                type: activeFilters.type
+                type: activeFilters.type,
+                limit: 200
             };
             const res = await activityService.getActivities(params);
             if (res.data && res.data.success) {
@@ -142,9 +143,12 @@ const CalendarView = () => {
 
                     return {
                         id: activity._id,
+                        _id: activity._id,
+                        rawActivity: activity,
                         title: displayTitle,
                         originalTitle: activity.subject,
                         description: activity.description,
+                        location: activity.meetingDetails?.location || activity.meetingDetails?.meetingLink || '',
                         type: activity.type,
                         start: start,
                         end: end,
@@ -221,9 +225,41 @@ const CalendarView = () => {
     };
 
     const handleClearFilters = () => {
-        setFilterInputs({ type: '', owner: '', status: '', dateRange: '' });
+        setFilterInputs({ type: '', owner: '', status: '', dateRange: '', date: new Date() });
         setSearchQuery('');
         setActiveFilters({ type: '', owner: '', status: '', dateRange: '', search: '' });
+        setDate(new Date());
+    };
+
+    const handleDeleteEvent = async (event) => {
+        const targetId = event?._id || event?.id;
+        if (!targetId) return;
+        if (!window.confirm('Are you sure you want to delete this calendar event?')) return;
+        try {
+            await activityService.deleteActivity(targetId);
+            setSelectedEvents((prev) => prev.filter((item) => (item._id || item.id) !== targetId));
+            fetchEvents();
+        } catch (error) {
+            alert(error.response?.data?.message || 'Failed to delete event');
+        }
+    };
+
+    const handleCompleteEvent = async (event) => {
+        const targetId = event?._id || event?.id;
+        if (!targetId) return;
+        try {
+            await activityService.updateActivity(targetId, { status: 'completed' });
+            setSelectedEvents((prev) =>
+                prev.map((item) =>
+                    (item._id || item.id) === targetId
+                        ? { ...item, extendedProps: { ...item.extendedProps, status: 'completed' } }
+                        : item
+                )
+            );
+            fetchEvents();
+        } catch (error) {
+            alert(error.response?.data?.message || 'Failed to mark event as completed');
+        }
     };
 
     const getActiveCount = () => {
@@ -283,7 +319,8 @@ const CalendarView = () => {
     
 
     const handleEditEvent = (event) => {
-        setEventToEdit(event);
+        const raw = event?.rawActivity || (event ? { ...event, _id: event._id || event.id } : null);
+        setEventToEdit(raw);
         setIsDetailsDrawerOpen(false); // Close details
         setIsDrawerOpen(true); // Open form
     };
@@ -605,24 +642,81 @@ const CalendarView = () => {
                         {view === 'list' ? (
                             <EventTable events={events} onEventClick={handleSelectEvent} />
                         ) : (
-                            <div style={{ height: '100%', padding: '20px' }}>
-                                <Calendar
-                                    localizer={localizer}
-                                    events={events}
-                                    startAccessor="start"
-                                    endAccessor="end"
-                                    style={{ height: '100%' }}
-                                    eventPropGetter={eventStyleGetter}
-                                    onSelectEvent={handleSelectEvent}
-                                    onSelectSlot={handleSelectSlot}
-                                    selectable
-                                    views={['month', 'day']}
-                                    view={view}
-                                    onView={handleViewChange}
-                                    date={date}
-                                    onNavigate={handleNavigate}
-                                    popup={true}
-                                    toolbar={false}
+                            <div style={{ height: '100%', padding: '20px', display: 'flex', flexDirection: 'column', gap: '12px' }}>
+                                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '10px' }}>
+                                    <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+                                        <button
+                                            type="button"
+                                            className="btn btn-secondary"
+                                            style={{ padding: '6px 10px', height: '34px' }}
+                                            onClick={() => handleNavigate(dayjs(date).subtract(1, view === 'week' ? 'week' : view === 'day' ? 'day' : 'month').toDate())}
+                                            title="Previous"
+                                        >
+                                            <FiChevronLeft />
+                                        </button>
+                                        <button
+                                            type="button"
+                                            className="btn btn-secondary"
+                                            style={{ padding: '6px 12px', height: '34px', fontSize: '13px' }}
+                                            onClick={() => handleNavigate(new Date())}
+                                        >
+                                            Today
+                                        </button>
+                                        <button
+                                            type="button"
+                                            className="btn btn-secondary"
+                                            style={{ padding: '6px 10px', height: '34px' }}
+                                            onClick={() => handleNavigate(dayjs(date).add(1, view === 'week' ? 'week' : view === 'day' ? 'day' : 'month').toDate())}
+                                            title="Next"
+                                        >
+                                            <FiChevronRight />
+                                        </button>
+                                        <span style={{ fontWeight: 600, fontSize: '15px', color: '#111827', marginLeft: '8px' }}>
+                                            {view === 'day' ? dayjs(date).format('dddd, MMM D, YYYY') : dayjs(date).format('MMMM YYYY')}
+                                        </span>
+                                    </div>
+                                    <div style={{ display: 'flex', gap: '6px' }}>
+                                        {['month', 'week', 'day'].map((v) => (
+                                            <button
+                                                key={v}
+                                                type="button"
+                                                onClick={() => handleViewChange(v)}
+                                                style={{
+                                                    padding: '6px 12px',
+                                                    height: '32px',
+                                                    borderRadius: '6px',
+                                                    border: view === v ? '1px solid #3b82f6' : '1px solid #d1d5db',
+                                                    background: view === v ? '#eff6ff' : 'white',
+                                                    color: view === v ? '#2563eb' : '#374151',
+                                                    fontSize: '12px',
+                                                    fontWeight: 600,
+                                                    cursor: 'pointer',
+                                                    textTransform: 'capitalize'
+                                                }}
+                                            >
+                                                {v}
+                                            </button>
+                                        ))}
+                                    </div>
+                                </div>
+                                <div style={{ flex: 1, minHeight: 0 }}>
+                                    <Calendar
+                                        localizer={localizer}
+                                        events={events}
+                                        startAccessor="start"
+                                        endAccessor="end"
+                                        style={{ height: '100%' }}
+                                        eventPropGetter={eventStyleGetter}
+                                        onSelectEvent={handleSelectEvent}
+                                        onSelectSlot={handleSelectSlot}
+                                        selectable
+                                        views={['month', 'week', 'day']}
+                                        view={view}
+                                        onView={handleViewChange}
+                                        date={date}
+                                        onNavigate={handleNavigate}
+                                        popup={true}
+                                        toolbar={false}
                                     // Enterprise Configurations
                                     allDaySlot={false}
                                     min={dayjs().startOf('day').toDate()} // Start at 00:00 to render all events correctly
@@ -647,6 +741,7 @@ const CalendarView = () => {
                                             `${dayjs(start).format('MMM D')} - ${dayjs(end).format('MMM D, YYYY')}`,
                                     }}
                                 />
+                                </div>
                             </div>
                         )}
                     </div>
@@ -659,6 +754,7 @@ const CalendarView = () => {
                 onClose={handleCloseDrawer}
                 onActivityCreated={handleEventCreated}
                 activityToEdit={eventToEdit}
+                defaultDate={selectedDate}
             />
 
             <EventDetailsDrawer
@@ -672,6 +768,8 @@ const CalendarView = () => {
                     setIsDrawerOpen(true);
                 }}
                 onEditEvent={handleEditEvent}
+                onDeleteEvent={handleDeleteEvent}
+                onCompleteEvent={handleCompleteEvent}
             />
         </div>
     );

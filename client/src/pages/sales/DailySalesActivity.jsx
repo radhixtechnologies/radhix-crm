@@ -582,7 +582,7 @@ const DailySalesActivity = () => {
                       )}
                     </td>
 
-                    <td style={{ maxWidth: '340px' }}>
+                    <td style={{ maxWidth: '250px' }}>
                       <div style={{ color: '#1e293b', lineHeight: 1.45 }}>
                         {item.content || <span style={{ color: '#94a3b8' }}>No notes written</span>}
                       </div>

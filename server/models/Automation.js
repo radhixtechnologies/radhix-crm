@@ -10,6 +10,7 @@ const automationSchema = new mongoose.Schema({
   executionHistory: { type: [mongoose.Schema.Types.Mixed], default: [] },
   metrics: { type: mongoose.Schema.Types.Mixed, default: {} },
   owner: { type: mongoose.Schema.Types.ObjectId, ref: 'Employee' },
+  company: { type: mongoose.Schema.Types.ObjectId, ref: 'Company', default: null },
   createdBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User' },
 }, { timestamps: true });
 

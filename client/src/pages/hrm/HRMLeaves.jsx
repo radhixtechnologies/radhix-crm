@@ -128,9 +128,16 @@ const HRMLeaves = () => {
 
     const handleApproveReject = async (status) => {
         try {
+            let reason = approvalComments.trim();
+            if (status === 'rejected' && !reason) {
+                const entered = window.prompt('Please enter a reason for rejecting this leave request:');
+                if (!entered || !entered.trim()) return;
+                reason = entered.trim();
+            }
             await employeeService.updateLeave(selectedLeave._id, {
                 status,
-                comments: approvalComments || ''
+                comments: reason,
+                ...(status === 'rejected' ? { rejectionReason: reason } : {}),
             });
             setShowApprovalModal(false);
             setSelectedLeave(null);
@@ -144,13 +151,23 @@ const HRMLeaves = () => {
 
     const handleBulkLeaveAction = async (status) => {
         if (selectedIds.length === 0) return;
-        const verb = status === 'approved' ? 'Approve' : 'Reject';
-        if (!window.confirm(`${verb} ${selectedIds.length} selected leave request(s)?`)) return;
+        let bulkReason = '';
+        if (status === 'rejected') {
+            const entered = window.prompt(`Enter rejection reason for ${selectedIds.length} selected leave request(s):`);
+            if (!entered || !entered.trim()) return;
+            bulkReason = entered.trim();
+        } else {
+            if (!window.confirm(`Approve ${selectedIds.length} selected leave request(s)?`)) return;
+        }
         try {
             setBulkProcessing(true);
             const { succeededIds, failedIds, firstErrorMessage } = await runBulkSettled(
                 selectedIds,
-                (id) => employeeService.updateLeave(id, { status, comments: '' })
+                (id) => employeeService.updateLeave(id, {
+                    status,
+                    comments: bulkReason,
+                    ...(status === 'rejected' ? { rejectionReason: bulkReason } : {}),
+                })
             );
             setSelectedIds(failedIds);
             if (succeededIds.length > 0) fetchLeaves(false);
@@ -162,6 +179,29 @@ const HRMLeaves = () => {
         }
     };
 
+    const handleExportLeaves = () => {
+        const header = ['Employee ID', 'Employee Name', 'Department', 'Type', 'Start Date', 'End Date', 'Days', 'Status', 'Reason'];
+        const rows = leaves.map((l) => [
+            l.employee?.employeeId || '',
+            l.employee?.user?.name || '',
+            l.employee?.department || '',
+            l.type || '',
+            l.startDate ? new Date(l.startDate).toISOString().slice(0, 10) : '',
+            l.endDate ? new Date(l.endDate).toISOString().slice(0, 10) : '',
+            l.days || 0,
+            l.status || '',
+            String(l.reason || '').replace(/"/g, '""'),
+        ]);
+        const csv = [header, ...rows].map((r) => r.map((v) => `"${v}"`).join(',')).join('\n');
+        const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+        const url = window.URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = `hrm-leaves-${new Date().toISOString().slice(0, 10)}.csv`;
+        a.click();
+        window.URL.revokeObjectURL(url);
+    };
+
     return (
         <div className="leaves-list-page">
             <div className="leaves-page-header">
@@ -170,7 +210,7 @@ const HRMLeaves = () => {
                     <p className="page-subtitle">Manage employee leave requests and approvals</p>
                 </div>
                 <div className="header-actions">
-                    <button className="btn btn-outline" onClick={() => { /* Export logic */ }}>
+                    <button className="btn btn-outline" onClick={handleExportLeaves}>
                         <FiDownload /> Export
                     </button>
                     {/* Filters Toggle */}

@@ -60,14 +60,31 @@ const MarketingReports = () => {
     }, [dateRange]);
 
     const handleExport = async (reportType, format) => {
+        if (format === 'pdf') {
+            window.print();
+            return;
+        }
         try {
-            await marketingService.exportMarketingReport({
+            const res = await marketingService.exportMarketingReport({
                 reportType,
                 format,
                 filters: dateRange,
             });
+            const payload = res.data?.data;
+            if (payload?.content) {
+                const blob = new Blob([payload.content], { type: payload.mimeType || 'text/csv;charset=utf-8' });
+                const url = window.URL.createObjectURL(blob);
+                const a = document.createElement('a');
+                a.href = url;
+                a.download = payload.filename || `marketing-${reportType}-report.csv`;
+                document.body.appendChild(a);
+                a.click();
+                a.remove();
+                window.URL.revokeObjectURL(url);
+            }
         } catch (error) {
             console.error('Error exporting report:', error);
+            alert('Failed to export report');
         }
     };
 

@@ -52,8 +52,11 @@ const Counter = require('../models/Counter');
 const DailyUpdate = require('../models/DailyUpdate');
 const SubscriptionPlan = require('../models/SubscriptionPlan');
 const Announcement = require('../models/Announcement');
+const Segment = require('../models/Segment');
+const Policy = require('../models/Policy');
 
 const dealController = require('../controllers/dealController');
+const salesDealController = require('../controllers/sales/dealController');
 const pipelineStageController = require('../controllers/pipelineStageController');
 const reportController = require('../controllers/finance/reportController');
 const dashboardController = require('../controllers/dashboardController');
@@ -79,6 +82,10 @@ const attendanceService = require('../services/attendanceService');
 const leadController = require('../controllers/sales/leadController');
 const dailyUpdateController = require('../controllers/dailyUpdateController');
 const taskController = require('../controllers/taskController');
+const segmentController = require('../controllers/segmentController');
+const policyController = require('../controllers/hrm/policyController');
+const onboardingController = require('../controllers/hrm/onboardingController');
+const activityController = require('../controllers/activityController');
 
 const createMockRes = () => ({
   statusCode: 200,
@@ -1903,6 +1910,168 @@ describe('CRM & All 11 Industry Suites Integrity Tests (Offline)', () => {
       assert.equal(statusUpdatePayload.$push.notes.remarkType, 'status_change');
     } finally {
       restore();
+    }
+  });
+
+  test('26. Sales deal filters/stages, segment tenant rules, policy document center, onboarding checklist & employee task updates work properly', async () => {
+    const companyA = new mongoose.Types.ObjectId();
+    const userId = new mongoose.Types.ObjectId();
+    const empId = new mongoose.Types.ObjectId();
+    const adminUser = { _id: userId, role: 'admin', company: companyA, name: 'Admin User' };
+
+    const makeChain = (val) => {
+      const chain = {
+        populate: () => chain,
+        select: () => chain,
+        sort: () => chain,
+        skip: () => chain,
+        limit: () => chain,
+        lean: async () => val,
+        then: (resolve, reject) => Promise.resolve(val).then(resolve, reject),
+      };
+      return chain;
+    };
+
+    const patches = [];
+    const patch = (obj, key, fn) => {
+      const orig = obj[key];
+      obj[key] = fn;
+      patches.push(() => { obj[key] = orig; });
+    };
+
+    try {
+      invalidateTenantCache(companyA);
+      let capturedDealQuery = null;
+      let capturedStageUpdate = null;
+
+      patch(Company, 'findById', () => makeChain({
+        _id: companyA,
+        name: 'Radhix Org',
+        isActive: true,
+        subscription: { status: 'active', planSlug: 'enterprise' },
+      }));
+      patch(User, 'find', () => makeChain([{ _id: userId }]));
+      patch(Employee, 'find', () => makeChain([{ _id: empId, user: userId, company: companyA, department: 'Sales', employeeId: 'EMP-1' }]));
+      patch(Employee, 'findOne', () => makeChain({ _id: empId, user: userId, company: companyA, department: 'Sales', employeeId: 'EMP-1' }));
+      patch(Client, 'find', () => makeChain([]));
+      patch(Deal, 'find', (q) => {
+        capturedDealQuery = q;
+        return makeChain([]);
+      });
+      patch(Deal, 'countDocuments', async () => 0);
+      patch(Deal, 'findOneAndUpdate', (_q, update) => {
+        capturedStageUpdate = update;
+        return makeChain({ _id: new mongoose.Types.ObjectId(), stage: update.stage, status: update.status });
+      });
+
+      // 1. dealController handles owner=unassigned without CastError & changeStage syncs won status
+      const dealsRes = createMockRes();
+      await salesDealController.getDeals({
+        user: adminUser,
+        query: { owner: 'unassigned' },
+      }, dealsRes);
+      assert.equal(dealsRes.statusCode, 200);
+      assert.ok(JSON.stringify(capturedDealQuery).includes('"assignedTo":null'));
+
+      const stageRes = createMockRes();
+      await salesDealController.changeStage({
+        user: adminUser,
+        params: { id: String(new mongoose.Types.ObjectId()) },
+        body: { stage: 'closed-won' },
+      }, stageRes);
+      assert.equal(stageRes.statusCode, 200);
+      assert.equal(capturedStageUpdate.status, 'won');
+
+      // 2. segmentController resolves dynamic array rules within tenant scope
+      const segId = new mongoose.Types.ObjectId();
+      let capturedLeadRuleQuery = null;
+      patch(Segment, 'findOne', () => makeChain({
+        _id: segId,
+        type: 'dynamic',
+        company: companyA,
+        rules: [{ field: 'industry', operator: 'equals', value: 'IT' }],
+      }));
+      patch(Contact, 'find', () => makeChain([]));
+      patch(Lead, 'find', (q) => {
+        capturedLeadRuleQuery = q;
+        return makeChain([{ _id: new mongoose.Types.ObjectId(), industry: 'IT' }]);
+      });
+
+      const segRes = createMockRes();
+      await segmentController.resolveSegmentMembers({
+        user: adminUser,
+        params: { id: String(segId) },
+      }, segRes);
+      assert.equal(segRes.statusCode, 200);
+      assert.equal(segRes.body.data.totalMembers, 1);
+      assert.ok(JSON.stringify(capturedLeadRuleQuery).includes('"industry":"IT"'));
+
+      // 3. policyController getDocumentCenter groups policies by category
+      patch(Policy, 'find', () => makeChain([
+        { _id: new mongoose.Types.ObjectId(), title: 'Leave Policy', category: 'HR', status: 'published' },
+        { _id: new mongoose.Types.ObjectId(), title: 'IT Security', category: 'IT', status: 'published' },
+      ]));
+      const docCenterRes = createMockRes();
+      await policyController.getDocumentCenter({ user: adminUser, query: {} }, docCenterRes);
+      assert.equal(docCenterRes.statusCode, 200);
+      assert.ok(Array.isArray(docCenterRes.body.data.HR));
+      assert.equal(docCenterRes.body.data.HR.length, 1);
+      assert.equal(docCenterRes.body.data.IT[0].title, 'IT Security');
+
+      // 4. onboardingController getNewHireChecklist returns { employee, tasks, progress }
+      patch(OnboardingTask, 'find', () => makeChain([
+        { _id: new mongoose.Types.ObjectId(), title: 'Setup Laptop', status: 'completed' },
+        { _id: new mongoose.Types.ObjectId(), title: 'Sign NDA', status: 'pending' },
+      ]));
+      const checklistRes = createMockRes();
+      await onboardingController.getNewHireChecklist({
+        user: adminUser,
+        params: { employeeId: String(empId) },
+      }, checklistRes);
+      assert.equal(checklistRes.statusCode, 200);
+      assert.equal(checklistRes.body.data.employee._id.toString(), String(empId));
+      assert.equal(checklistRes.body.data.progress.total, 2);
+      assert.equal(checklistRes.body.data.progress.completed, 1);
+      assert.equal(checklistRes.body.data.progress.percentage, 50);
+
+      // 5. taskController updateTask supports *_employee roles safely
+      const taskId = new mongoose.Types.ObjectId();
+      const salesEmpUser = { _id: userId, role: 'sales_employee', company: companyA, name: 'Rep' };
+      let savedStatus = '';
+      patch(Task, 'findOne', () => Promise.resolve({
+        _id: taskId,
+        assignedTo: empId,
+        createdBy: new mongoose.Types.ObjectId(),
+        status: 'approved_by_admin',
+        save: async function saveMock() { savedStatus = this.status; return this; },
+        populate: async function popMock() { return this; },
+      }));
+      const taskRes = createMockRes();
+      await taskController.updateTask({
+        user: salesEmpUser,
+        params: { id: String(taskId) },
+        body: { status: 'completed' },
+      }, taskRes);
+      assert.equal(taskRes.statusCode, 200);
+      assert.equal(savedStatus, 'completed');
+
+      // 6. activityController createActivity accepts standalone calendar events without relatedTo
+      let createdActivityPayload = null;
+      patch(Activity, 'create', async (doc) => {
+        createdActivityPayload = doc;
+        return { _id: new mongoose.Types.ObjectId(), ...doc };
+      });
+      patch(Activity, 'findById', () => makeChain({ _id: new mongoose.Types.ObjectId(), subject: 'Team Sync', type: 'meeting' }));
+      const calRes = createMockRes();
+      await activityController.createActivity({
+        user: adminUser,
+        body: { type: 'meeting', subject: 'Team Sync', scheduledAt: new Date().toISOString() },
+      }, calRes);
+      assert.equal(calRes.statusCode, 201);
+      assert.equal(createdActivityPayload.relatedTo, undefined);
+      assert.equal(String(createdActivityPayload.assignedTo), String(empId));
+    } finally {
+      while (patches.length) patches.pop()();
     }
   });
 });

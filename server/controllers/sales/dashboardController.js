@@ -38,14 +38,13 @@ exports.getDashboardStats = async (req, res) => {
     try {
         const { startDate, endDate, period = '30' } = req.query;
 
-        // Calculate date range
-        const now = new Date();
-        const daysAgo = parseInt(period) || 30;
-        const dateFilter = startDate && endDate ? {
-            $gte: new Date(startDate),
-            $lte: new Date(endDate)
-        } : {
-            $gte: new Date(now.setDate(now.getDate() - daysAgo))
+        // Calculate date range (avoid mutating date instance)
+        const daysAgo = parseInt(period, 10) || 30;
+        const periodStart = startDate ? new Date(startDate) : new Date(Date.now() - daysAgo * 24 * 60 * 60 * 1000);
+        const periodEnd = endDate ? new Date(endDate) : new Date();
+        const dateFilter = {
+            $gte: periodStart,
+            $lte: periodEnd
         };
 
         const currentYear = new Date().getFullYear();
@@ -230,12 +229,12 @@ exports.getDashboardStats = async (req, res) => {
                 .lean(),
             Activity.find(withScope(activityScope, {
                 status: 'scheduled',
-                dueDate: { $gte: new Date() },
+                scheduledAt: { $gte: new Date() },
             }))
-                .sort({ dueDate: 1 })
+                .sort({ scheduledAt: 1 })
                 .limit(10)
-                .populate('assignedTo', 'name')
-                .select('type subject dueDate status assignedTo relatedTo')
+                .populate({ path: 'assignedTo', select: 'user employeeId', populate: { path: 'user', select: 'name' } })
+                .select('type subject scheduledAt status assignedTo relatedTo')
                 .lean(),
             Lead.countDocuments(withScope(leadScope, {
                 createdAt: { $gte: firstDayCurrentMonth },
@@ -505,6 +504,35 @@ exports.getDashboardStats = async (req, res) => {
             staleLeads48h,
         };
 
+        const stageMap = new Map((pipelineByStage || []).map((s) => [s._id, s]));
+        const stageDefs = [
+            { key: 'new-deal', name: '1. New Deals', colorGradient: 'linear-gradient(90deg, #6366f1 0%, #818cf8 100%)', widthPercent: 100 },
+            { key: 'proposal', name: '2. Proposal Presented', colorGradient: 'linear-gradient(90deg, #4f46e5 0%, #6366f1 100%)', widthPercent: 82 },
+            { key: 'quotation', name: '3. Quotation Sent', colorGradient: 'linear-gradient(90deg, #7c3aed 0%, #a855f7 100%)', widthPercent: 64 },
+            { key: 'negotiation', name: '4. In Negotiation', colorGradient: 'linear-gradient(90deg, #0d9488 0%, #14b8a6 100%)', widthPercent: 48 },
+            { key: 'closed-won', name: '5. Closed Won Revenue', colorGradient: 'linear-gradient(90deg, #059669 0%, #10b981 100%)', widthPercent: 32 },
+        ];
+        const totalPipelineCount = Math.max(totalDeals || 0, 1);
+        const funnelStages = stageDefs.map((def, idx) => {
+            const entry = stageMap.get(def.key) || { count: 0, totalValue: 0 };
+            const prevEntry = idx > 0 ? (stageMap.get(stageDefs[idx - 1].key) || { count: 0 }) : null;
+            const shareRate = totalDeals > 0 ? Math.round(((entry.count || 0) / totalPipelineCount) * 100) : 0;
+            const dropRate = prevEntry && (prevEntry.count || 0) > (entry.count || 0)
+                ? Math.round((((prevEntry.count || 0) - (entry.count || 0)) / Math.max(prevEntry.count || 0, 1)) * 100)
+                : 0;
+            return {
+                id: def.key,
+                name: def.name,
+                count: entry.count || 0,
+                value: entry.totalValue || 0,
+                conversionRate: def.key === 'closed-won' ? winRate : shareRate,
+                dropRate,
+                avgDays: def.key === 'closed-won' && avgDaysToClose > 0 ? `${avgDaysToClose} Days` : '—',
+                colorGradient: def.colorGradient,
+                widthPercent: def.widthPercent,
+            };
+        });
+
         // ===== RESPONSE =====
         res.status(200).json({
             success: true,
@@ -513,6 +541,7 @@ exports.getDashboardStats = async (req, res) => {
                     totalLeads,
                     totalClients,
                     totalDeals,
+                    convertedLeads,
                     wonDeals: wonDealsCount,
                     lostDeals: lostDealsCount,
                     totalRevenue,
@@ -522,6 +551,7 @@ exports.getDashboardStats = async (req, res) => {
                     followUpsPending: followUpMetrics.totalOpen || followUpsPending,
                     currentMonthLeads,
                     leadsChange,
+                    currentMonthRevenue: currentMonthRevenue ?? currentRevenue ?? 0,
                     currentRevenue,
                     revenueChange,
                     avgDaysToClose,
@@ -533,6 +563,7 @@ exports.getDashboardStats = async (req, res) => {
                     quotationWinRate: totalQuotations > 0 ? Math.round((acceptedQuotations / totalQuotations) * 100) : 0
                 },
                 pipeline: pipelineByStage,
+                funnelStages,
                 monthlyRevenue,
                 leadsBySource,
                 recentActivity: {

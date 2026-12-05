@@ -70,11 +70,16 @@ const campaignSchema = new mongoose.Schema({
         customCriteria: String,
     },
 
-    // Campaign Owner
+    // Campaign Owner & Tenant
     owner: {
         type: mongoose.Schema.Types.ObjectId,
         ref: 'Employee',
-        required: true,
+        default: null,
+    },
+    company: {
+        type: mongoose.Schema.Types.ObjectId,
+        ref: 'Company',
+        default: null,
     },
 
     // Team Members

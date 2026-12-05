@@ -5,9 +5,9 @@ import { salesService } from '../../services/salesService';
 import { contactService } from '../../services/contactService';
 import './ActivityForm.css';
 
-const ActivityForm = ({ isOpen, onClose, onActivityCreated, relatedTo, activityToEdit }) => {
+const ActivityForm = ({ isOpen, onClose, onActivityCreated, relatedTo, activityToEdit, defaultType = 'call', defaultDate = null }) => {
     const [formData, setFormData] = useState({
-        type: 'call',
+        type: defaultType || 'call',
         subject: '',
         description: '',
         scheduledAt: '',
@@ -26,17 +26,23 @@ const ActivityForm = ({ isOpen, onClose, onActivityCreated, relatedTo, activityT
     const [errors, setErrors] = useState({});
     const [leads, setLeads] = useState([]);
     const [contacts, setContacts] = useState([]);
+    const [deals, setDeals] = useState([]);
 
-    // Fetch leads and contacts for linking
+    // Fetch leads, contacts and deals for linking
     useEffect(() => {
         const fetchEntities = async () => {
             try {
-                const [leadsRes, contactsRes] = await Promise.all([
+                const [leadsRes, contactsRes, dealsRes] = await Promise.all([
                     salesService.getLeads({ limit: 100 }),
-                    contactService.getContacts({ limit: 100 })
+                    contactService.getContacts({ limit: 100 }),
+                    salesService.getDeals({ limit: 100 }).catch(() => ({ data: { data: [] } })),
                 ]);
-                setLeads(leadsRes.data.data || []);
-                setContacts(contactsRes.data.data || []);
+                const rawLeads = leadsRes.data?.data?.leads || leadsRes.data?.data || [];
+                const rawContacts = contactsRes.data?.data?.contacts || contactsRes.data?.data || [];
+                const rawDeals = dealsRes.data?.data?.deals || dealsRes.data?.data || [];
+                setLeads(Array.isArray(rawLeads) ? rawLeads : []);
+                setContacts(Array.isArray(rawContacts) ? rawContacts : []);
+                setDeals(Array.isArray(rawDeals) ? rawDeals : []);
             } catch (error) {
                 console.error('Error fetching entities:', error);
             }
@@ -46,15 +52,18 @@ const ActivityForm = ({ isOpen, onClose, onActivityCreated, relatedTo, activityT
         }
     }, [isOpen, relatedTo]);
 
-    // Populate form when editing
+    // Populate form when editing or opening with defaults
     useEffect(() => {
         if (activityToEdit) {
             const scheduledDate = activityToEdit.scheduledAt ? new Date(activityToEdit.scheduledAt) : null;
+            const localDateTime = scheduledDate && !Number.isNaN(scheduledDate.getTime())
+                ? new Date(scheduledDate.getTime() - scheduledDate.getTimezoneOffset() * 60000).toISOString().slice(0, 16)
+                : '';
             setFormData({
                 type: activityToEdit.type || 'call',
                 subject: activityToEdit.subject || '',
                 description: activityToEdit.description || '',
-                scheduledAt: scheduledDate ? scheduledDate.toISOString().slice(0, 16) : '',
+                scheduledAt: localDateTime,
                 duration: activityToEdit.duration || 60,
                 priority: activityToEdit.priority || 'medium',
                 status: activityToEdit.status || 'scheduled',
@@ -65,10 +74,32 @@ const ActivityForm = ({ isOpen, onClose, onActivityCreated, relatedTo, activityT
                     reminderSent: false
                 }
             });
-        } else if (relatedTo) {
-            setFormData(prev => ({ ...prev, relatedTo }));
+        } else {
+            let initialScheduledAt = '';
+            if (defaultDate) {
+                const d = new Date(defaultDate);
+                if (!Number.isNaN(d.getTime())) {
+                    d.setHours(10, 0, 0, 0);
+                    initialScheduledAt = new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 16);
+                }
+            }
+            setFormData({
+                type: defaultType || 'call',
+                subject: '',
+                description: '',
+                scheduledAt: initialScheduledAt,
+                duration: 60,
+                priority: 'medium',
+                status: 'scheduled',
+                relatedTo: relatedTo || { entityType: '', entityId: '' },
+                reminder: {
+                    enabled: true,
+                    reminderTime: null,
+                    reminderSent: false
+                }
+            });
         }
-    }, [activityToEdit, relatedTo]);
+    }, [activityToEdit, relatedTo, defaultType, defaultDate, isOpen]);
 
     const handleChange = (e) => {
         const { name, value, type, checked } = e.target;
@@ -333,6 +364,11 @@ const ActivityForm = ({ isOpen, onClose, onActivityCreated, relatedTo, activityT
                                             {formData.relatedTo.entityType === 'Contact' && contacts.map(contact => (
                                                 <option key={contact._id} value={contact._id}>
                                                     {contact.firstName} {contact.lastName}
+                                                </option>
+                                            ))}
+                                            {formData.relatedTo.entityType === 'Deal' && deals.map(deal => (
+                                                <option key={deal._id} value={deal._id}>
+                                                    {deal.title || deal.name} {deal.company ? `- ${deal.company}` : ''}
                                                 </option>
                                             ))}
                                         </select>

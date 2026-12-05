@@ -99,6 +99,7 @@ const SalesDashboard = () => {
   const {
     kpis,
     pipeline,
+    funnelStages = [],
     monthlyRevenue,
     leadsBySource,
     recentActivity,
@@ -210,9 +211,9 @@ const SalesDashboard = () => {
           {activeTab === 'leads' && (
             <>
               <KPIBadge icon={<FiUsers />} label="New Leads" value={formatNumber(recentActivity?.leads?.length || 0)} color="blue" />
-              <KPIBadge icon={<FiCheckCircle />} label="Converted" value={formatNumber(kpis.convertedLeads)} color="green" />
-              <KPIBadge icon={<FiActivity />} label="Conv. Rate" value={`${kpis.conversionRate}%`} color="purple" />
-              <KPIBadge icon={<FiClock />} label="Pending" value={formatNumber(kpis.totalLeads - kpis.convertedLeads)} color="orange" />
+              <KPIBadge icon={<FiCheckCircle />} label="Converted" value={formatNumber(kpis.convertedLeads || 0)} color="green" />
+              <KPIBadge icon={<FiActivity />} label="Conv. Rate" value={`${kpis.conversionRate || 0}%`} color="purple" />
+              <KPIBadge icon={<FiClock />} label="Pending" value={formatNumber(Math.max(0, (kpis.totalLeads || 0) - (kpis.convertedLeads || 0)))} color="orange" />
             </>
           )}
           {activeTab === 'pipeline' && (
@@ -411,8 +412,13 @@ const SalesDashboard = () => {
 
           {activeTab === 'pipeline' && (
             <div style={{ display: 'flex', flexDirection: 'column', gap: '24px' }}>
-              {/* Option 2: 3D Visual Funnel & Conversion Velocity */}
-              <VisualSalesFunnel />
+              {/* Visual Funnel & Conversion Velocity */}
+              <VisualSalesFunnel
+                stages={funnelStages}
+                avgCycleDays={kpis.avgDaysToClose || 0}
+                overallWinRateProp={kpis.winRate || 0}
+                bookedRevenueProp={kpis.totalRevenue || 0}
+              />
 
               <div className="ep-grid-2">
                 <div className="ep-card">
@@ -515,39 +521,45 @@ const SalesDashboard = () => {
                 </div>
                 <div className="ep-card-body" style={{ padding: 0 }}>
                   <div className="upcoming-list">
-                    {recentActivity?.upcoming?.map(activity => (
-                      <div key={activity._id} style={{
-                        padding: '16px 24px',
-                        borderBottom: '1px solid #f3f4f6',
-                        display: 'flex',
-                        alignItems: 'center',
-                        justifyContent: 'space-between'
-                      }}>
-                        <div style={{ display: 'flex', gap: '16px', alignItems: 'center' }}>
-                          <div style={{
-                            width: '40px',
-                            height: '40px',
-                            borderRadius: '8px',
-                            background: '#eff6ff',
-                            display: 'flex',
-                            alignItems: 'center',
-                            justifyContent: 'center',
-                            color: COLORS.primary
-                          }}>
-                            <FiActivity />
-                          </div>
-                          <div>
-                            <div style={{ fontWeight: 600 }}>{activity.subject}</div>
-                            <div style={{ fontSize: '12px', color: '#6b7280' }}>
-                              {activity.assignedTo?.name} • {formatDate(activity.dueDate)}
+                    {(recentActivity?.activities || recentActivity?.upcoming || []).length === 0 ? (
+                      <div style={{ padding: '24px', textAlign: 'center', color: '#6b7280', fontSize: '13px' }}>
+                        No upcoming scheduled activities
+                      </div>
+                    ) : (
+                      (recentActivity?.activities || recentActivity?.upcoming || []).map(activity => (
+                        <div key={activity._id} style={{
+                          padding: '16px 24px',
+                          borderBottom: '1px solid #f3f4f6',
+                          display: 'flex',
+                          alignItems: 'center',
+                          justifyContent: 'space-between'
+                        }}>
+                          <div style={{ display: 'flex', gap: '16px', alignItems: 'center' }}>
+                            <div style={{
+                              width: '40px',
+                              height: '40px',
+                              borderRadius: '8px',
+                              background: '#eff6ff',
+                              display: 'flex',
+                              alignItems: 'center',
+                              justifyContent: 'center',
+                              color: COLORS.primary
+                            }}>
+                              <FiActivity />
+                            </div>
+                            <div>
+                              <div style={{ fontWeight: 600 }}>{activity.subject}</div>
+                              <div style={{ fontSize: '12px', color: '#6b7280' }}>
+                                {activity.assignedTo?.user?.name || activity.assignedTo?.name || 'Team'} • {formatDate(activity.scheduledAt || activity.dueDate)}
+                              </div>
                             </div>
                           </div>
+                          <span className={`ep-status-badge status-${activity.type === 'call' ? 'active' : 'inactive'}`}>
+                            {activity.type}
+                          </span>
                         </div>
-                        <span className={`ep-status-badge status-${activity.type === 'call' ? 'active' : 'inactive'}`}>
-                          {activity.type}
-                        </span>
-                      </div>
-                    ))}
+                      ))
+                    )}
                   </div>
                 </div>
               </div>

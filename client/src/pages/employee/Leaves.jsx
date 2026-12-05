@@ -186,9 +186,16 @@ const Leaves = () => {
 
     const handleApproveReject = async (status) => {
         try {
+            let reason = approvalComments.trim();
+            if (status === 'rejected' && !reason) {
+                const entered = window.prompt('Please enter a reason for rejecting this leave request:');
+                if (!entered || !entered.trim()) return;
+                reason = entered.trim();
+            }
             await employeeService.updateLeave(selectedLeave._id, {
                 status,
-                comments: approvalComments || ''
+                comments: reason,
+                ...(status === 'rejected' ? { rejectionReason: reason } : {}),
             });
             setShowApprovalModal(false);
             setSelectedLeave(null);
@@ -225,8 +232,30 @@ const Leaves = () => {
                 </div>
                 <div className="header-actions">
                     {(isAdmin || isSuperAdmin) && (
-                        <button className="btn btn-outline" onClick={() => { }}>
-                            <FiDownload /> Import
+                        <button
+                            className="btn btn-outline"
+                            onClick={() => {
+                                const header = ['Employee', 'Type', 'Start Date', 'End Date', 'Days', 'Status', 'Reason'];
+                                const rows = leaves.map((l) => [
+                                    l.employee?.user?.name || l.employee?.employeeId || '',
+                                    l.type || '',
+                                    l.startDate ? new Date(l.startDate).toISOString().slice(0, 10) : '',
+                                    l.endDate ? new Date(l.endDate).toISOString().slice(0, 10) : '',
+                                    l.days || 0,
+                                    l.status || '',
+                                    String(l.reason || '').replace(/"/g, '""'),
+                                ]);
+                                const csv = [header, ...rows].map((r) => r.map((v) => `"${v}"`).join(',')).join('\n');
+                                const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+                                const url = window.URL.createObjectURL(blob);
+                                const link = document.createElement('a');
+                                link.href = url;
+                                link.download = `leaves-export-${new Date().toISOString().slice(0, 10)}.csv`;
+                                link.click();
+                                window.URL.revokeObjectURL(url);
+                            }}
+                        >
+                            <FiDownload /> Export
                         </button>
                     )}
                     {!isAdmin && !isSuperAdmin && (

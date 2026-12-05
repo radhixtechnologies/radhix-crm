@@ -18,6 +18,13 @@ const EmailList = () => {
     const buttonRef = useRef(null);
 
     useEffect(() => {
+        const timer = setTimeout(() => {
+            setFilters(prev => (prev.search === filterInputs.search ? prev : { ...prev, search: filterInputs.search }));
+        }, 350);
+        return () => clearTimeout(timer);
+    }, [filterInputs.search]);
+
+    useEffect(() => {
         fetchEmails();
     }, [filters]);
 

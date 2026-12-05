@@ -121,10 +121,57 @@ const DealDetails = () => {
 
                 <div className="header-actions-row">
                     <div className="quick-actions">
-                        <button className="btn-icon-action" title="Call"><FiPhone size={16} /></button>
-                        <button className="btn-icon-action" title="Email"><FiMail size={16} /></button>
-                        <button className="btn-icon-action" title="WhatsApp"><FiMessageCircle size={16} /></button>
-                        <button className="btn-icon-action" title="More"><FiMoreHorizontal size={16} /></button>
+                        <button
+                            type="button"
+                            className="btn-icon-action"
+                            title={deal.phone ? `Call ${deal.phone}` : 'Call (no phone)'}
+                            onClick={() => {
+                                if (deal.phone) {
+                                    window.location.href = `tel:${deal.phone}`;
+                                } else {
+                                    alert('Phone number is not available for this deal.');
+                                }
+                            }}
+                        >
+                            <FiPhone size={16} />
+                        </button>
+                        <button
+                            type="button"
+                            className="btn-icon-action"
+                            title={deal.email ? `Email ${deal.email}` : 'Email (no email)'}
+                            onClick={() => {
+                                if (deal.email) {
+                                    window.location.href = `mailto:${deal.email}?subject=${encodeURIComponent(`Regarding ${deal.title || deal.name || 'your deal'}`)}`;
+                                } else {
+                                    alert('Email address is not available for this deal.');
+                                }
+                            }}
+                        >
+                            <FiMail size={16} />
+                        </button>
+                        <button
+                            type="button"
+                            className="btn-icon-action"
+                            title={deal.phone ? `WhatsApp ${deal.phone}` : 'WhatsApp (no phone)'}
+                            onClick={() => {
+                                const cleaned = String(deal.phone || '').replace(/[^0-9]/g, '');
+                                if (cleaned) {
+                                    window.open(`https://wa.me/${cleaned}`, '_blank', 'noopener,noreferrer');
+                                } else {
+                                    alert('Phone number is not available for WhatsApp.');
+                                }
+                            }}
+                        >
+                            <FiMessageCircle size={16} />
+                        </button>
+                        <button
+                            type="button"
+                            className="btn-icon-action"
+                            title="Update Deal"
+                            onClick={() => navigate(`/sales/deals/${id}/update`)}
+                        >
+                            <FiMoreHorizontal size={16} />
+                        </button>
                     </div>
 
                     <div className="primary-actions">
@@ -296,12 +343,12 @@ const DealDetails = () => {
                                             {deal.products.map((product, index) => (
                                                 <tr key={index} style={{ borderBottom: '1px solid #f3f4f6' }}>
                                                     <td style={{ padding: '10px' }}>
-                                                        <div style={{ fontWeight: 600 }}>{product.name}</div>
+                                                        <div style={{ fontWeight: 600 }}>{product.name || product.productName || 'Item'}</div>
                                                         {product.description && <div style={{ fontSize: '11px', color: '#6b7280' }}>{product.description}</div>}
                                                     </td>
-                                                    <td style={{ padding: '10px' }}>{product.quantity}</td>
-                                                    <td style={{ padding: '10px' }}>{getCurrencySymbol(deal.currency)}{product.unitPrice}</td>
-                                                    <td style={{ padding: '10px', fontWeight: 600 }}>{getCurrencySymbol(deal.currency)}{product.total}</td>
+                                                    <td style={{ padding: '10px' }}>{product.quantity ?? 1}</td>
+                                                    <td style={{ padding: '10px' }}>{getCurrencySymbol(deal.currency)}{product.unitPrice ?? product.price ?? 0}</td>
+                                                    <td style={{ padding: '10px', fontWeight: 600 }}>{getCurrencySymbol(deal.currency)}{product.total ?? ((product.quantity ?? 1) * (product.unitPrice ?? product.price ?? 0))}</td>
                                                 </tr>
                                             ))}
                                         </tbody>
@@ -380,8 +427,8 @@ const DealDetails = () => {
                                 <div className="info-item-compact">
                                     <span className="info-label">Assigned</span>
                                     <div className="info-value-with-avatar">
-                                        <div className="mini-avatar">{getInitials(deal.assignedTo?.name || 'Unassigned')}</div>
-                                        <span>{deal.assignedTo?.name || 'Unassigned'}</span>
+                                        <div className="mini-avatar">{getInitials(deal.assignedTo?.user?.name || deal.assignedTo?.name || 'Unassigned')}</div>
+                                        <span>{deal.assignedTo?.user?.name || deal.assignedTo?.name || 'Unassigned'}</span>
                                     </div>
                                 </div>
                                 <div className="info-item-compact">

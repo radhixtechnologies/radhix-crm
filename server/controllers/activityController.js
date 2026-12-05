@@ -1,6 +1,7 @@
 const mongoose = require('mongoose');
 const Activity = require('../models/Activity');
 const User = require('../models/User');
+const { ensureEmployeeForUser } = require('../utils/employeeHelper');
 const {
     applyTenantScope,
     getTenantCompanyId,
@@ -8,6 +9,8 @@ const {
     intersectQuery,
     resolveOwnAssigneeIds,
 } = require('../utils/tenantHelper');
+
+const escapeRegex = (val) => String(val || '').replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
 const buildActivityAccessQuery = async (baseQuery, user) => {
     let query = { ...(baseQuery || {}) };
@@ -33,6 +36,7 @@ exports.getActivities = async (req, res) => {
             type,
             status,
             assignedTo,
+            search,
             relatedToEntity,
             relatedToId,
             sortBy = 'scheduledAt',
@@ -44,6 +48,13 @@ exports.getActivities = async (req, res) => {
         const isManager = isTeamManagerOrAdmin(req.user);
         if (type) query.type = type;
         if (status) query.status = status;
+        if (search && String(search).trim()) {
+            const safeRx = escapeRegex(String(search).trim());
+            query.$or = [
+                { subject: { $regex: safeRx, $options: 'i' } },
+                { description: { $regex: safeRx, $options: 'i' } },
+            ];
+        }
         if (assignedTo && mongoose.isValidObjectId(assignedTo) && isManager) query.assignedTo = assignedTo;
 
         // Filter by Related Entity (e.g. Lead, Contact)
@@ -81,7 +92,7 @@ exports.getActivities = async (req, res) => {
         }
 
         const parsedPage = Math.max(1, parseInt(page, 10) || 1);
-        const parsedLimit = Math.min(100, Math.max(1, parseInt(limit, 10) || 20));
+        const parsedLimit = Math.min(200, Math.max(1, parseInt(limit, 10) || 20));
         const skip = (parsedPage - 1) * parsedLimit;
 
         const activities = await Activity.find(query)
@@ -117,27 +128,23 @@ exports.getActivities = async (req, res) => {
 // @access  Private
 exports.createActivity = async (req, res) => {
     try {
-        const Employee = require('../models/Employee');
-        const employee = await Employee.findOne({ user: req.user._id, deletedAt: null });
-
-        if (!employee) {
-            return res.status(400).json({
-                success: false,
-                error: { code: 'NO_EMPLOYEE_PROFILE', message: 'No employee profile found for current user' },
-            });
-        }
+        const employee = await ensureEmployeeForUser(req.user);
 
         const companyId = await getTenantCompanyId(req.user);
         const payload = { ...(req.body || {}) };
         delete payload._id;
         delete payload.company;
+        if (!payload.relatedTo?.entityType || !payload.relatedTo?.entityId) {
+            delete payload.relatedTo;
+        }
 
         const isManager = isTeamManagerOrAdmin(req.user);
+        const defaultAssignee = employee ? employee._id : null;
         const activityData = {
             ...payload,
             company: companyId || null,
             createdBy: req.user._id,
-            assignedTo: isManager ? (payload.assignedTo || employee._id) : employee._id,
+            assignedTo: isManager ? (payload.assignedTo || defaultAssignee) : defaultAssignee,
         };
 
         const activity = await Activity.create(activityData);

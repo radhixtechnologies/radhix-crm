@@ -40,13 +40,27 @@ const buildQuery = async (req) => {
       query.$or = ownerOr;
     }
   } else if (owner && owner !== 'all') {
-    query.assignedTo = owner;
+    if (owner === 'me') {
+      const ownerOr = [{ assignedTo: req.user._id }, { createdBy: req.user._id }];
+      if (query.$or) {
+        query.$and = [...(query.$and || []), { $or: ownerOr }, { $or: query.$or }];
+        delete query.$or;
+      } else {
+        query.$or = ownerOr;
+      }
+    } else if (owner === 'unassigned') {
+      query.assignedTo = null;
+    } else if (mongoose.isValidObjectId(owner)) {
+      query.assignedTo = owner;
+    } else {
+      query._id = null;
+    }
   }
   query = await applyTenantScope(query, req.user, 'deal');
   return {
     query,
     page: Math.max(1, Number(page) || 1),
-    limit: Math.min(100, Math.max(1, Number(limit) || 50)),
+    limit: Math.min(500, Math.max(1, Number(limit) || 50)),
   };
 };
 
@@ -132,10 +146,12 @@ exports.changeStage = async (req, res) => {
   try {
     if (!mongoose.isValidObjectId(req.params.id)) return res.status(400).json({ success: false, message: 'Invalid deal ID' });
     const stage = req.body?.stage;
+    const derivedStatus = stage === 'closed-won' ? 'won' : stage === 'closed-lost' ? 'lost' : 'open';
     const data = await Deal.findOneAndUpdate(
       await dealAccessQuery(req, req.params.id),
       {
         stage,
+        status: derivedStatus,
         ...(stage === 'closed-won' ? { wonDate: new Date() } : {}),
         ...(stage === 'closed-lost' ? { lostDate: new Date() } : {}),
       },

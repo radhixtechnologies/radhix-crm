@@ -41,6 +41,9 @@ const ExitDashboard = () => {
     const getStatusLabel = (status) => {
         const labels = {
             submitted: 'Submitted',
+            under_review: 'Under Review',
+            approved: 'Approved',
+            rejected: 'Rejected',
             manager_approved: 'Manager Approved',
             manager_rejected: 'Manager Rejected',
             hr_approved: 'HR Approved',
@@ -48,6 +51,7 @@ const ExitDashboard = () => {
             exit_initiated: 'Exit Initiated',
             in_progress: 'In Progress',
             completed: 'Completed',
+            exited: 'Exited',
             cancelled: 'Cancelled'
         };
         return labels[status] || status;
@@ -155,7 +159,10 @@ const ExitDashboard = () => {
                             <div className="exit-card-header">
                                 <div className="employee-info">
                                     <h3>
-                                        {request.employee?.firstName} {request.employee?.lastName}
+                                        {request.employee?.user?.name ||
+                                            `${request.employee?.firstName || ''} ${request.employee?.lastName || ''}`.trim() ||
+                                            request.employee?.employeeId ||
+                                            'Employee'}
                                     </h3>
                                     <p>{request.employee?.employeeId} • {request.employee?.designation}</p>
                                 </div>
@@ -172,15 +179,15 @@ const ExitDashboard = () => {
                                     </div>
                                     <div className="meta-row">
                                         <i className="fas fa-calendar-check"></i>
-                                        <span>Last Working Day: <strong>{formatDate(request.actualLastWorkingDay || request.proposedLastWorkingDay)}</strong></span>
+                                        <span>Last Working Day: <strong>{formatDate(request.lastWorkingDate || request.actualLastWorkingDay || request.proposedLastWorkingDay)}</strong></span>
                                     </div>
                                     <div className="meta-row">
                                         <i className="fas fa-info-circle"></i>
-                                        <span>Reason: <strong>{request.exitReason?.replace('_', ' ')}</strong></span>
+                                        <span>Reason: <strong>{(request.reason || request.exitReason || 'other').replace(/_/g, ' ')}</strong></span>
                                     </div>
                                     <div className="meta-row">
                                         <i className="fas fa-clock"></i>
-                                        <span>Notice Period: <strong>{request.noticePeriodDays} days</strong></span>
+                                        <span>Type: <strong style={{ textTransform: 'capitalize' }}>{request.type || 'resignation'}</strong></span>
                                     </div>
                                 </div>
 

@@ -95,6 +95,16 @@ const dealSchema = new mongoose.Schema({
     default: '',
     trim: true
   },
+  products: [
+    {
+      name: { type: String, trim: true },
+      description: { type: String, default: '' },
+      quantity: { type: Number, default: 1 },
+      unitPrice: { type: Number, default: 0 },
+      discount: { type: Number, default: 0 },
+      total: { type: Number, default: 0 },
+    }
+  ],
   // Pipeline assignment
   pipeline: {
     type: String,

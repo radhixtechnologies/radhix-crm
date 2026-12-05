@@ -23,12 +23,12 @@ const {
 router.use(protect);
 
 // Leave Report Routes
-router.get('/leaves/summary', checkModuleAccess('employee'), authorize('super_admin', 'admin'), getLeaveSummary);
-router.get('/leaves/all', checkModuleAccess('employee'), authorize('super_admin', 'admin'), getAllLeaves);
-router.get('/leaves/monthly', checkModuleAccess('employee'), authorize('super_admin', 'admin'), getMonthlyLeaveReport);
-router.get('/leaves/department', checkModuleAccess('employee'), authorize('super_admin', 'admin'), getDepartmentLeaveReport);
-router.get('/leaves/employee', checkModuleAccess('employee'), authorize('super_admin', 'admin'), getEmployeeLeaveReport);
-router.get('/leaves/yearly-trend', checkModuleAccess('employee'), authorize('super_admin', 'admin'), getYearlyTrend);
+router.get('/leaves/summary', checkModuleAccess('employee'), authorize('super_admin', 'admin', 'hrm_admin', 'hrm_manager'), getLeaveSummary);
+router.get('/leaves/all', checkModuleAccess('employee'), authorize('super_admin', 'admin', 'hrm_admin', 'hrm_manager'), getAllLeaves);
+router.get('/leaves/monthly', checkModuleAccess('employee'), authorize('super_admin', 'admin', 'hrm_admin', 'hrm_manager'), getMonthlyLeaveReport);
+router.get('/leaves/department', checkModuleAccess('employee'), authorize('super_admin', 'admin', 'hrm_admin', 'hrm_manager'), getDepartmentLeaveReport);
+router.get('/leaves/employee', checkModuleAccess('employee'), authorize('super_admin', 'admin', 'hrm_admin', 'hrm_manager'), getEmployeeLeaveReport);
+router.get('/leaves/yearly-trend', checkModuleAccess('employee'), authorize('super_admin', 'admin', 'hrm_admin', 'hrm_manager'), getYearlyTrend);
 router.get('/leaves/:employeeId', checkModuleAccess('employee'), getPersonalLeaveReport);
 
 // CRM Reports

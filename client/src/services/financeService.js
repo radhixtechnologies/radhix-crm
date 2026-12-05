@@ -1,6 +1,33 @@
-import api, { API_URL, SERVER_ORIGIN } from './api';
+import api, { SERVER_ORIGIN } from './api';
 
 export const resolveServerOrigin = () => SERVER_ORIGIN;
+
+const downloadWithAuth = async (pathOrUrl, fallbackName = 'document.pdf', openInline = false) => {
+  const raw = String(pathOrUrl || '').trim();
+  if (!raw) return;
+  const relativePath = raw.startsWith('http')
+    ? raw
+    : raw.startsWith('/api/')
+      ? raw.slice(4)
+      : raw.startsWith('/')
+        ? raw
+        : `/${raw}`;
+
+  const response = await api.get(relativePath, { responseType: 'blob' });
+  const blobUrl = window.URL.createObjectURL(response.data);
+  if (openInline) {
+    window.open(blobUrl, '_blank', 'noopener,noreferrer');
+    setTimeout(() => window.URL.revokeObjectURL(blobUrl), 60000);
+    return;
+  }
+  const link = document.createElement('a');
+  link.href = blobUrl;
+  link.download = fallbackName;
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+  window.URL.revokeObjectURL(blobUrl);
+};
 
 export const financeService = {
   // Client services (for invoice creation) - returns ALL clients without pagination
@@ -43,23 +70,20 @@ export const financeService = {
   generatePayroll: (data) => api.post('/finance/payroll', data),
   updatePayroll: (id, data) => api.put(`/finance/payroll/${id}`, data),
   generatePayrollPDF: (id) => api.post(`/finance/payroll/${id}/generate-pdf`),
-  downloadPayslip: (id) => {
-    const token = localStorage.getItem('token');
-    window.open(`${API_URL}/finance/payroll/${id}/download?token=${token}`, '_blank');
-  },
+  downloadPayslip: (id) => downloadWithAuth(`/finance/payroll/${id}/download`, `payslip-${id}.pdf`, true),
 
   // Report services
   exportInvoices: (params) => {
     const queryString = new URLSearchParams(params).toString();
-    window.open(`${API_URL}/finance/reports/invoices?${queryString}`, '_blank');
+    return downloadWithAuth(`/finance/reports/invoices?${queryString}`, 'invoices-report.csv', false);
   },
   exportExpenses: (params) => {
     const queryString = new URLSearchParams(params).toString();
-    window.open(`${API_URL}/finance/reports/expenses?${queryString}`, '_blank');
+    return downloadWithAuth(`/finance/reports/expenses?${queryString}`, 'expenses-report.csv', false);
   },
   exportPayroll: (params) => {
     const queryString = new URLSearchParams(params).toString();
-    window.open(`${API_URL}/finance/reports/payroll?${queryString}`, '_blank');
+    return downloadWithAuth(`/finance/reports/payroll?${queryString}`, 'payroll-report.csv', false);
   },
   getFinancialSummary: (params) => api.get('/finance/reports/summary', { params }),
   getExpenseStats: (params) => api.get('/finance/reports/expense-stats', { params }),
@@ -81,10 +105,7 @@ export const financeService = {
   deleteSalarySlip: (id) => api.delete(`/finance/salary-slips/${id}`),
   updateSalarySlipStatus: (id, status) => api.put(`/finance/salary-slips/${id}/status`, { status }),
   sendSalarySlipEmail: (id) => api.post(`/finance/salary-slips/${id}/send-email`),
-  downloadSalarySlip: (pdfUrl) => {
-    const token = localStorage.getItem('token');
-    window.open(`${API_URL}${pdfUrl}?token=${token}`, '_blank');
-  },
+  downloadSalarySlip: (pdfUrl) => downloadWithAuth(pdfUrl, 'salary-slip.pdf', true),
 
   // Salary Structure services
   getSalaryStructures: (params) => api.get('/finance/salary-structures', { params }),
