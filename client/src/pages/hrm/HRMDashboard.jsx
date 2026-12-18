@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react';
+import { useCallback, useState, useEffect } from 'react';
 
 import { useQuickActions } from '../../context/QuickActionsContext';
 import {
@@ -38,7 +38,7 @@ import '../../styles/dashboard/superadmin-dashboard-new.css';
 import '../../styles/infinity-edition.css';
 
 const HRMDashboard = () => {
-  
+
   const { isOpen: quickActionsOpen, toggleQuickActions, closeQuickActions } = useQuickActions();
   const [loading, setLoading] = useState(true);
   const [activeTab, setActiveTab] = useState('summary');
@@ -57,15 +57,7 @@ const HRMDashboard = () => {
   const [, setNotifications] = useState(null);
   const [activityLog, setActivityLog] = useState(null);
 
-  useEffect(() => {
-    fetchAllData();
-  }, []);
-
-  useEffect(() => {
-    fetchActivityLog();
-  }, [activityPage]);
-
-  const fetchAllData = async () => {
+  const fetchAllData = useCallback(async () => {
     try {
       setLoading(true);
 
@@ -129,15 +121,19 @@ const HRMDashboard = () => {
         setNotifications(notificationsRes.data.data);
       }
 
-      await fetchActivityLog();
+
     } catch (error) {
       console.error('Error fetching HRM dashboard data:', error);
     } finally {
       setLoading(false);
     }
-  };
+  }, []);
 
-  const fetchActivityLog = async () => {
+  useEffect(() => {
+    fetchAllData();
+  }, [fetchAllData]);
+
+  const fetchActivityLog = useCallback(async () => {
     try {
       const res = await dashboardService.getActivityLog({ page: activityPage, limit: 10 });
       if (res.data?.success) {
@@ -156,14 +152,17 @@ const HRMDashboard = () => {
     } catch (error) {
       console.error('Error fetching activity log:', error);
     }
-  };
+  }, [activityPage]);
+
+  useEffect(() => {
+    fetchActivityLog();
+  }, [activityPage, fetchActivityLog]);
 
   if (loading) return <Loader />;
 
   // Calculate HRM statistics
   const totalEmployees = employees.length || 0;
-  
-  
+
   const newHiresThisMonth = employees.filter(e => {
     const joinDate = new Date(e.joiningDate);
     const now = new Date();
@@ -171,9 +170,9 @@ const HRMDashboard = () => {
   }).length || 0;
 
   const totalApplicants = applications.length || 0;
-  
+
   const openJobs = jobPostings.filter(j => j.status === 'open').length || 0;
-  
+
   const interviewsScheduled = hrmData?.upcomingInterviews || 0;
   const hiredThisMonth = applications.filter(a => a.status === 'hired' && new Date(a.updatedAt).getMonth() === new Date().getMonth()).length || 0;
 
@@ -182,7 +181,6 @@ const HRMDashboard = () => {
   const totalSkills = skills.length || 0;
   const verifiedSkills = skills.filter(s => s.verified).length || 0;
 
-  
   const pendingExits = exitRequests.filter(e => e.status === 'pending' || e.status === 'approved').length || 0;
 
   const totalPerformanceReviews = performance.length || 0;
@@ -197,7 +195,6 @@ const HRMDashboard = () => {
 
   // Prepare chart data
   // Employee Headcount Trend (Line Chart)
-  
 
   // Department Distribution (Bar Chart)
   const departmentData = employees.reduce((acc, emp) => {
@@ -260,10 +257,6 @@ const HRMDashboard = () => {
   }));
 
   // Calculate percentage changes
-  
-  
-  
-  
 
   return (
     <div className="superadmin-dashboard-new">
@@ -286,7 +279,7 @@ const HRMDashboard = () => {
           </div>
 
           <div style={{ display: 'flex', gap: '12px' }}>
-            <button className="btn-outline-sm" onClick={fetchAllData}><FiActivity /> Refresh Insights</button>
+            <button className="btn-outline-sm" onClick={() => { fetchAllData(); fetchActivityLog(); }}><FiActivity /> Refresh Insights</button>
             <button className="btn-primary-sm" onClick={toggleQuickActions}><FiZap /> HR Actions</button>
           </div>
         </header>

@@ -874,23 +874,20 @@
 }
 
 .superadmin-dashboard-new .kpi-card {
-  background: white;
-  border: 1px solid var(--border);
-  border-radius: 12px;
-  padding: 0.75rem;
-  box-shadow: none;
+  background: var(--ws-panel, var(--card-bg-1, #ffffff));
+  border: 1px solid var(--ws-rule, var(--border, #e2e8f0));
+  border-radius: 16px;
+  padding: 0.9rem 1rem;
+  box-shadow: var(--ws-depth, 0 1px 3px rgba(15, 23, 42, 0.04));
   display: flex;
   gap: 0.75rem;
-  transition: all 0.2s;
-  border-left: none;
-  border-top: none;
-  border-right: none;
-  border-bottom: none;
+  transition: transform 0.2s ease, box-shadow 0.2s ease, border-color 0.2s ease;
   height: 100%;
 }
 
 .superadmin-dashboard-new .kpi-card:hover {
-  box-shadow: none;
+  box-shadow: 0 10px 24px -6px rgba(15, 23, 42, 0.1);
+  border-color: rgba(99, 102, 241, 0.35);
   transform: translateY(-2px);
 }
 
@@ -998,15 +995,16 @@
 
 .superadmin-dashboard-new .kpi-label {
   font-size: 0.75rem;
-  color: #6b7280;
-  font-weight: 500;
+  color: var(--ws-muted, var(--text-secondary, #64748b));
+  font-weight: 600;
   margin-bottom: 0.125rem;
 }
 
 .superadmin-dashboard-new .kpi-value {
   font-size: 1.35rem;
   font-weight: 700;
-  color: #1f2937;
+  letter-spacing: -0.02em;
+  color: var(--ws-ink, var(--text-primary, #0f172a));
   margin-bottom: 0.125rem;
 }
 
@@ -1029,7 +1027,7 @@
 
 .superadmin-dashboard-new .kpi-subtitle {
   font-size: 0.75rem;
-  color: #9ca3af;
+  color: var(--ws-muted, #94a3b8);
   margin-top: 0.25rem;
 }
 
@@ -1054,14 +1052,15 @@
 
 .dashboard-title {
   font-size: 1.75rem;
-  font-weight: 700;
-  color: #1f2937;
+  font-weight: 750;
+  letter-spacing: -0.025em;
+  color: var(--ws-ink, var(--text-primary, #0f172a));
   margin: 0;
 }
 
 .dashboard-subtitle {
   font-size: 0.875rem;
-  color: #6b7280;
+  color: var(--ws-muted, var(--text-secondary, #64748b));
   margin: 0.25rem 0 0;
 }
 
@@ -1072,12 +1071,13 @@
 }
 
 .current-date {
-  font-size: 0.875rem;
-  color: #4b5563;
-  font-weight: 500;
-  background: #f3f4f6;
+  font-size: 0.85rem;
+  color: var(--ws-muted, #475569);
+  font-weight: 600;
+  background: var(--ws-panel, #ffffff);
+  border: 1px solid var(--ws-rule, #e2e8f0);
   padding: 0.5rem 1rem;
-  border-radius: 8px;
+  border-radius: 10px;
 }
 
 /* ===== KPI CONTAINER (Replaces todays-sales-card visual style for layout only) ===== */

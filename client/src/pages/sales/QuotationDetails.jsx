@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react';
+import { useCallback, useState, useEffect } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { FiEdit, FiX, FiCalendar, FiDollarSign, FiFileText, FiUser, FiMail, FiPhone, FiMapPin, FiClock, FiCheckCircle, FiPrinter, FiDownload, FiShare2, FiExternalLink, FiCopy } from 'react-icons/fi';
 import { salesService } from '../../services/salesService';
@@ -18,11 +18,7 @@ const QuotationDetails = () => {
     const [convertingInvoice, setConvertingInvoice] = useState(false);
     const API_URL = SERVER_ORIGIN;
 
-    useEffect(() => {
-        fetchQuotation();
-    }, [id]);
-
-    const fetchQuotation = async () => {
+    const fetchQuotation = useCallback(async () => {
         try {
             setLoading(true);
             const res = await salesService.getQuotation(id);
@@ -39,7 +35,11 @@ const QuotationDetails = () => {
         } finally {
             setLoading(false);
         }
-    };
+    }, [id, navigate]);
+
+    useEffect(() => {
+        fetchQuotation();
+    }, [fetchQuotation, id]);
 
     const handlePrint = async () => {
         const printWindow = window.open('about:blank', '_blank');

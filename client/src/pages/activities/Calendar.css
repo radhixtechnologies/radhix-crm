@@ -810,4 +810,8 @@
         text-align: center;
         padding: 6px 8px;
     }
+
+    .calendar-rbc-wrap .rbc-calendar {
+        min-width: 600px;
+    }
 }

@@ -1,5 +1,5 @@
-import { BrowserRouter as Router, Routes, Route, Navigate } from 'react-router-dom';
-import { lazy, Suspense } from 'react';
+import { BrowserRouter as Router, Routes, Route, Navigate, useMatch } from 'react-router-dom';
+import { lazy, Suspense, useState } from 'react';
 import { AuthProvider, useAuth } from './context/AuthContext';
 import { SidebarProvider, useSidebar } from './context/SidebarContext';
 import { QuickActionsProvider } from './context/QuickActionsContext';
@@ -7,15 +7,24 @@ import { IndustrySuiteProvider } from './context/IndustrySuiteContext';
 import { BrandingProvider } from './context/BrandingContext';
 import ProtectedRoute from './components/common/ProtectedRoute';
 import Sidebar from './components/common/Sidebar';
+import MobileDock from './components/common/MobileDock';
+import StageSync from './components/common/StageSync';
 import Navbar from './components/common/Navbar';
 import TestingNotice from './components/common/TestingNotice';
 import Breadcrumbs from './components/common/Breadcrumbs';
 import CommandPalette from './components/common/CommandPalette';
+import ToastHost from './components/common/ToastHost';
+import SubscriptionBanner from './components/common/SubscriptionBanner';
+import OnboardingChecklist from './components/dashboard/OnboardingChecklist';
 
 // Auth
 const Login = lazy(() => import('./pages/auth/Login'));
+const Signup = lazy(() => import('./pages/auth/Signup'));
+const AcceptInvite = lazy(() => import('./pages/auth/AcceptInvite'));
 const ForgotPassword = lazy(() => import('./pages/auth/ForgotPassword'));
 const ResetPassword = lazy(() => import('./pages/auth/ResetPassword'));
+const TeamChat = lazy(() => import('./pages/TeamChat'));
+const AccountSecurity = lazy(() => import('./pages/auth/AccountSecurity'));
 const ChangePassword = lazy(() => import('./pages/auth/ChangePassword'));
 
 // Dashboard
@@ -77,6 +86,7 @@ const ProductList = lazy(() => import('./pages/inventory/ProductList'));
 const AddProduct = lazy(() => import('./pages/inventory/AddProduct'));
 
 // Sales
+const SalesPlanner = lazy(() => import('./pages/sales/SalesPlanner'));
 const SalesDashboard = lazy(() => import('./pages/sales/SalesDashboard'));
 const InstituteAdmissions = lazy(() => import('./pages/institute/InstituteAdmissions'));
 const InstituteCourses = lazy(() => import('./pages/institute/InstituteCourses'));
@@ -103,6 +113,7 @@ const PublicBookingPortal = lazy(() => import('./pages/sales/PublicBookingPortal
 const MySubscription = lazy(() => import('./pages/subscription/MySubscription'));
 const BranchHub = lazy(() => import('./pages/branches/BranchHub'));
 const BrandingSettings = lazy(() => import('./pages/settings/BrandingSettings'));
+const IntegrationsSettings = lazy(() => import('./pages/settings/IntegrationsSettings'));
 const AuditLogViewer = lazy(() => import('./pages/settings/AuditLogViewer'));
 const NotificationsPage = lazy(() => import('./pages/settings/NotificationsPage'));
 const WorkflowAutomation = lazy(() => import('./pages/automation/WorkflowAutomation'));
@@ -218,17 +229,27 @@ import './styles/dashboard.css';
 import './styles/forms.css';
 import './styles/animations.css';
 import './styles/infinity-edition.css';
+import './styles/responsive.css';
+import './styles/workspace.css';
 
 const Layout = ({ children }) => {
-  const { isOpen } = useSidebar();
+  const { isOpen, openSidebar } = useSidebar();
+  const home = useMatch('/dashboard');
+  const [slot, setSlot] = useState(null);
   return (
     <div className="dashboard-layout">
-      <Sidebar />
+      <Sidebar shortcutSlot={home ? slot : null} />
       <div className={`main-content ${isOpen ? 'main-content-open' : 'main-content-closed'}`}>
         <Navbar />
         <Breadcrumbs />
-        {children}
+        <StageSync />
+        {home && <div ref={setSlot} />}
+        <SubscriptionBanner>
+          {home && <OnboardingChecklist />}
+          {children}
+        </SubscriptionBanner>
         <CommandPalette />
+        {!isOpen && <MobileDock openSidebar={openSidebar} />}
       </div>
     </div>
   );
@@ -261,11 +282,17 @@ const AppRoutes = () => {
 
   return (
     <Suspense fallback={<div style={{ padding: 24, textAlign: 'center', color: '#64748b' }}>Loading Page...</div>}>
+      <ToastHost />
       <Routes>
         <Route
           path="/login"
         element={isAuthenticated ? <Navigate to="/dashboard" replace /> : <Login />}
       />
+      <Route
+        path="/signup"
+        element={isAuthenticated ? <Navigate to="/dashboard" replace /> : <Signup />}
+      />
+      <Route path="/accept-invite/:token" element={<AcceptInvite />} />
       <Route
         path="/forgot-password"
         element={isAuthenticated ? <Navigate to="/dashboard" replace /> : <ForgotPassword />}
@@ -295,6 +322,10 @@ const AppRoutes = () => {
         path="/book/:vertical"
         element={<PublicBookingPortal />}
       />
+      <Route path="/team-chat" element={<ProtectedRoute requiredModule="employee"><Layout><TeamChat /></Layout></ProtectedRoute>} />
+      <Route path="/account/security" element={
+        <ProtectedRoute><Layout><AccountSecurity /></Layout></ProtectedRoute>
+      } />
       <Route
         path="/change-password"
         element={
@@ -318,7 +349,7 @@ const AppRoutes = () => {
       <Route
         path="/reports"
         element={
-          <ProtectedRoute allowedModules={['reports_analytics', 'sales', 'marketing', 'hrm']}>
+          <ProtectedRoute allowedModules={['reports_analytics', 'sales', 'marketing', 'hrm', 'finance']}>
             <Layout>
               <ReportsDashboard />
             </Layout>
@@ -1201,6 +1232,16 @@ const AppRoutes = () => {
         }
       />
       <Route
+        path="/settings/integrations"
+        element={
+          <ProtectedRoute allowedRoles={['super_admin', 'admin']}>
+            <Layout>
+              <IntegrationsSettings />
+            </Layout>
+          </ProtectedRoute>
+        }
+      />
+      <Route
         path="/settings/audit-logs"
         element={
           <ProtectedRoute allowedRoles={['super_admin', 'admin', 'sales_manager']}>
@@ -1285,6 +1326,14 @@ const AppRoutes = () => {
             <Layout>
               <SalesRedirect />
             </Layout>
+          </ProtectedRoute>
+        }
+      />
+      <Route
+        path="/sales/planner"
+        element={
+          <ProtectedRoute requiredModule="sales">
+            <Layout><SalesPlanner /></Layout>
           </ProtectedRoute>
         }
       />
@@ -2327,7 +2376,7 @@ function App() {
             <IndustrySuiteProvider>
               <BrandingProvider>
                 <AppRoutes />
-                <TestingNotice />
+                {(import.meta.env.DEV || import.meta.env.VITE_SHOW_TESTING_NOTICE === 'true') && <TestingNotice />}
               </BrandingProvider>
             </IndustrySuiteProvider>
           </Router>

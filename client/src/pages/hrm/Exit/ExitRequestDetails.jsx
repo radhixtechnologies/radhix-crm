@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useCallback, useState, useEffect } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import { hrmService } from '../../../services/hrmService';
 import { useAuth } from '../../../context/AuthContext';
@@ -31,11 +31,7 @@ const ExitRequestDetails = () => {
 
     const isAdmin = roleSlug === 'super_admin' || roleSlug === 'admin';
 
-    useEffect(() => {
-        fetchExitRequest();
-    }, [id]);
-
-    const fetchExitRequest = async () => {
+    const fetchExitRequest = useCallback(async () => {
         try {
             setLoading(true);
             const [reqRes, tasksRes, settlementRes] = await Promise.all([
@@ -60,7 +56,11 @@ const ExitRequestDetails = () => {
         } finally {
             setLoading(false);
         }
-    };
+    }, [id]);
+
+    useEffect(() => {
+        fetchExitRequest();
+    }, [fetchExitRequest, id]);
 
     const handleApprove = async () => {
         if (!window.confirm('Are you sure you want to approve this exit request?')) return;
@@ -136,7 +136,6 @@ const ExitRequestDetails = () => {
     const handleTaskFormChange = (field, value) => {
         setTaskForm(prev => ({ ...prev, [field]: value }));
     };
-
 
     if (loading) return <Loader />;
 

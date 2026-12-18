@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react';
+import { useCallback, useState, useEffect } from 'react';
 
 import { employeeService } from '../../services/employeeService';
 import { useQuickActions } from '../../context/QuickActionsContext';
@@ -27,16 +27,14 @@ import QuickActions from '../../components/dashboard/QuickActions';
 import KPIBadge from '../../components/dashboard/KPIBadge';
 import NotificationsPanel from '../../components/dashboard/NotificationsPanel';
 import ActivityLogTable from '../../components/dashboard/ActivityLogTable';
-import RevenueBarChart from '../../components/dashboard/Charts/RevenueBarChart';
+import { Bar, BarChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
+import { notificationService } from '../../services/notificationService';
 import SatisfactionAreaChart from '../../components/dashboard/Charts/SatisfactionAreaChart';
-import RealityTargetBarChart from '../../components/dashboard/Charts/RealityTargetBarChart';
-import VisitorInsightsLineChart from '../../components/dashboard/Charts/VisitorInsightsLineChart';
-import VolumeServiceBarChart from '../../components/dashboard/Charts/VolumeServiceBarChart';
 import '../../styles/dashboard/superadmin-dashboard-new.css';
 import '../../styles/infinity-edition.css';
 
 const AdminEmployeeDashboard = () => {
-  
+
   const { isOpen: quickActionsOpen, toggleQuickActions, closeQuickActions } = useQuickActions();
   const [loading, setLoading] = useState(true);
   const [activeTab, setActiveTab] = useState('summary');
@@ -44,77 +42,36 @@ const AdminEmployeeDashboard = () => {
 
   // Data states
   const [statistics, setStatistics] = useState(null);
-  const [, setEmployees] = useState([]);
-  const [attendance, setAttendance] = useState(null);
-  const [leaves, setLeaves] = useState([]);
+  const [error, setError] = useState(false);
   const [notifications, setNotifications] = useState(null);
   const [activityLog, setActivityLog] = useState(null);
 
-  useEffect(() => {
-    fetchAllData();
-  }, []);
-
-  useEffect(() => {
-    fetchActivityLog();
-  }, [activityPage]);
-
-  const fetchAllData = async () => {
+  const fetchAllData = useCallback(async () => {
     try {
       setLoading(true);
 
-      // Fetch employee statistics
-      const statsRes = await employeeService.getEmployeeStatistics().catch(() => ({ data: { success: false } }));
-      if (statsRes.data?.success) {
-        setStatistics(statsRes.data.data);
-      }
-
-      // Fetch employees list
-      const employeesRes = await employeeService.getEmployees({ limit: 100 }).catch(() => ({ data: { success: false } }));
-      if (employeesRes.data?.success) {
-        setEmployees(employeesRes.data.data?.employees || []);
-      }
-
-      // Fetch attendance data
-      const attendanceRes = await employeeService.getAllAttendance({ limit: 100 }).catch(() => ({ data: { success: false } }));
-      if (attendanceRes.data?.success) {
-        const attendanceData = attendanceRes.data.data?.attendance || [];
-        const today = new Date();
-        today.setHours(0, 0, 0, 0);
-        const todayAttendance = attendanceData.filter(att => {
-          const attDate = new Date(att.date);
-          attDate.setHours(0, 0, 0, 0);
-          return attDate.getTime() === today.getTime();
-        });
-        setAttendance({
-          today: {
-            present: todayAttendance.filter(att => att.status === 'present').length,
-            total: todayAttendance.length,
-          },
-          liveCheckIns: todayAttendance.filter(att => att.checkIn && !att.checkOut).length,
-        });
-      }
-
-      // Fetch leaves
-      const leavesRes = await employeeService.getLeaves({ status: 'pending', limit: 50 }).catch(() => ({ data: { success: false } }));
-      if (leavesRes.data?.success) {
-        setLeaves(leavesRes.data.data?.leaves || []);
-      }
-
-      // Mock notifications for now
-      setNotifications({
-        notifications: [],
-        systemAlerts: null,
-      });
-
-      await fetchActivityLog();
+      setError(false);
+      const [stats, inbox] = await Promise.all([
+        employeeService.getEmployeeStatistics(),
+        notificationService.getNotifications({ limit: 10 }).catch(() => null),
+      ]);
+      if (!stats.data?.success) throw new Error('Statistics unavailable');
+      setStatistics(stats.data.data);
+      const items = inbox?.data?.data;
+      setNotifications(Array.isArray(items) ? { notifications: items } : items);
     } catch (error) {
+      setError(true);
       console.error('Error fetching dashboard data:', error);
     } finally {
       setLoading(false);
     }
-  };
+  }, []);
 
-  const fetchActivityLog = async () => {
+  useEffect(() => {
+    fetchAllData();
+  }, [fetchAllData]);
+
+  const fetchActivityLog = useCallback(async () => {
     try {
       // Using employee activity logs
       const res = await employeeService.getActivityLogs(null, { page: activityPage, limit: 10 }).catch(() => ({ data: { success: false } }));
@@ -127,66 +84,41 @@ const AdminEmployeeDashboard = () => {
     } catch (error) {
       console.error('Error fetching activity log:', error);
     }
-  };
+  }, [activityPage]);
+
+  useEffect(() => {
+    fetchActivityLog();
+  }, [activityPage, fetchActivityLog]);
 
   if (loading) return <Loader />;
+  if (error || !statistics) return (
+    <div className="workspace-empty" role="alert">
+      <p>Employee statistics could not be loaded.</p>
+      <button className="btn btn-primary" onClick={fetchAllData}>Retry</button>
+    </div>
+  );
 
   // Calculate KPI data from statistics
   const totalEmployees = statistics?.overview?.total || 0;
   const activeEmployees = statistics?.overview?.active || 0;
   const newHires = statistics?.overview?.newHires || 0;
-  const pendingLeaves = leaves?.length || 0;
+  const pendingLeaves = statistics.overview?.pendingRequests ?? 0;
+  const attendance = statistics.attendance;
+  const attendanceTrendData = (attendance?.daily || []).map(day => ({
+    ...day, label: day._id.slice(5),
+  }));
 
-  // Calculate percentage changes (mock data for now)
-  const employeesChange = '+5%';
-  
-  
-  
-
-  // Prepare chart data from statistics
-  // Employee Growth Chart (using byMonth data)
-  const employeeGrowthData = statistics?.byMonth?.slice(-12).map(item => {
-    const monthStr = item.month || '';
-    const monthAbbr = monthStr.length >= 7 ? monthStr.substring(5, 7) : monthStr.substring(0, 3);
-    return {
-      day: monthAbbr || 'N/A',
-      online: item.count || 0,
-      offline: 0,
-    };
-  }) || [];
-
-  // Attendance Trend (mock for now - can be enhanced with real attendance data)
-  const attendanceTrendData = [
-    { month: 'Jan', lastMonth: 85, thisMonth: 90 },
-    { month: 'Feb', lastMonth: 88, thisMonth: 92 },
-    { month: 'Mar', lastMonth: 90, thisMonth: 95 },
-    { month: 'Apr', lastMonth: 92, thisMonth: 93 },
-    { month: 'May', lastMonth: 91, thisMonth: 94 },
-    { month: 'Jun', lastMonth: 93, thisMonth: 96 },
-  ];
-
-  // Employee Headcount Trend (Reality vs Target)
-  const headcountData = statistics?.byMonth?.slice(-12).map((item) => {
-    const baseValue = item.count || 0;
-    const monthStr = item.month || '';
-    const monthAbbr = monthStr.length >= 7 ? monthStr.substring(5, 7) : monthStr.substring(0, 3);
-    return {
-      month: monthAbbr || 'N/A',
-      reality: baseValue,
-      target: Math.round(baseValue * 1.1),
-    };
-  }) || [];
-
-  // Department Distribution (for Visitor Insights chart)
-  const departmentData = statistics?.byDepartment?.slice(0, 12).map((dept) => ({
-    month: dept.department?.substring(0, 3) || 'N/A',
-    loyal: dept.count || 0,
-    new: 0,
-    lost: 0,
-  })) || [];
-
-  // Leave Summary data
-  
+  const countChart = (data, key, name) => !data?.length ? <p>No records available.</p> : (
+    <ResponsiveContainer width="100%" height="100%">
+      <BarChart data={data}>
+        <CartesianGrid vertical={false} stroke="var(--ws-rule)" />
+        <XAxis dataKey={key} tick={{ fontSize: 11 }} />
+        <YAxis allowDecimals={false} width={40} />
+        <Tooltip />
+        <Bar dataKey="count" name={name} fill="var(--primary-color)" radius={[6, 6, 0, 0]} />
+      </BarChart>
+    </ResponsiveContainer>
+  );
 
   // Department Analytics table
   const departmentAnalyticsData = statistics?.byDepartment?.slice(0, 5).map((dept, index) => ({
@@ -198,8 +130,6 @@ const AdminEmployeeDashboard = () => {
   })) || [];
 
   // Top Employees (by department or status)
-  
-
 
   return (
     <div className="superadmin-dashboard-new">
@@ -222,7 +152,7 @@ const AdminEmployeeDashboard = () => {
           </div>
 
           <div style={{ display: 'flex', gap: '12px' }}>
-            <button className="btn-outline-sm" onClick={fetchAllData}><FiActivity /> Refresh Data</button>
+            <button className="btn-outline-sm" onClick={() => { fetchAllData(); fetchActivityLog(); }}><FiActivity /> Refresh Data</button>
             <button className="btn-primary-sm" onClick={toggleQuickActions}><FiZap /> Admin Actions</button>
           </div>
         </header>
@@ -265,16 +195,16 @@ const AdminEmployeeDashboard = () => {
           {activeTab === 'workforce' && (
             <>
               <KPIBadge icon={<FiGrid />} label="Departments" value={formatNumber(statistics?.byDepartment?.length || 0)} color="indigo" />
-              <KPIBadge icon={<FiTrendingUp />} label="Growth Rate" value={employeesChange} color="green" />
+              <KPIBadge icon={<FiTrendingUp />} label="Average tenure (months)" value={statistics.overview.averageTenureMonths} color="green" />
               <KPIBadge icon={<FiFileText />} label="Open Requests" value={pendingLeaves} color="orange" />
-              <KPIBadge icon={<FiActivity />} label="Retention" value="94%" color="blue" />
+              <KPIBadge icon={<FiActivity />} label="Inactive" value={statistics.overview.inactive} color="blue" />
             </>
           )}
           {activeTab === 'attendance' && (
             <>
               <KPIBadge icon={<FiClock />} label="Today Present" value={`${attendance?.today?.present || 0} / ${attendance?.today?.total || 0}`} color="green" />
-              <KPIBadge icon={<FiZap />} label="Live Check-ins" value={formatNumber(attendance?.liveCheckIns || 0)} color="yellow" />
-              <KPIBadge icon={<FiAlertCircle />} label="Late Entries" value="2" color="red" />
+              <KPIBadge icon={<FiZap />} label="Live Check-ins" value={formatNumber(attendance?.today?.open || 0)} color="yellow" />
+              <KPIBadge icon={<FiAlertCircle />} label="Late today" value={attendance?.today?.late ?? 0} color="red" />
               <KPIBadge icon={<FiCheckCircle />} label="Avg. Rate" value={`${statistics?.attendance?.averageRate || 0}%`} color="blue" />
             </>
           )}
@@ -285,15 +215,15 @@ const AdminEmployeeDashboard = () => {
           {activeTab === 'summary' && (
             <div className="ep-grid-2">
               <div className="ep-card infinity-glass">
-                <div className="ep-card-header"><div className="ep-card-title">Employee Growth</div></div>
+                <div className="ep-card-header"><div className="ep-card-title">Hires by month</div></div>
                 <div className="chart-body" style={{ height: '350px' }}>
-                  <RevenueBarChart data={employeeGrowthData} />
+                  {countChart(statistics.byMonth, 'month', 'Hires')}
                 </div>
               </div>
               <div className="ep-card infinity-glass">
-                <div className="ep-card-header"><div className="ep-card-title">Headcount Reality vs Target</div></div>
+                <div className="ep-card-header"><div className="ep-card-title">Employment types</div></div>
                 <div className="chart-body" style={{ height: '350px' }}>
-                  <RealityTargetBarChart data={headcountData} />
+                  {countChart(statistics.byEmploymentType, 'type', 'Employees')}
                 </div>
               </div>
             </div>
@@ -304,14 +234,14 @@ const AdminEmployeeDashboard = () => {
               <div className="ep-card">
                 <div className="ep-card-header"><div className="ep-card-title">Department Distribution</div></div>
                 <div className="chart-body" style={{ height: '350px' }}>
-                  <VisitorInsightsLineChart data={departmentData} />
+                  {countChart(statistics.byDepartment, 'department', 'Employees')}
                 </div>
               </div>
               <div className="ep-card">
                 <div className="ep-card-header"><div className="ep-card-title">Department Breakdown</div></div>
                 <div className="ep-card-body" style={{ padding: 0 }}>
                   <table className="ep-table">
-                    <thead><tr><th>Department</th><th>Popularity</th><th>Employees</th></tr></thead>
+                    <thead><tr><th>Department</th><th>Share</th><th>Employees</th></tr></thead>
                     <tbody>
                       {departmentAnalyticsData.map((dept, i) => (
                         <tr key={i}>
@@ -334,9 +264,9 @@ const AdminEmployeeDashboard = () => {
 
           {activeTab === 'attendance' && (
             <div className="ep-card infinity-glass">
-              <div className="ep-card-header"><div className="ep-card-title">Attendance Trend Analysis</div></div>
+              <div className="ep-card-header"><div className="ep-card-title">Attendance records ? Last 14 days</div></div>
               <div className="chart-body" style={{ height: '400px' }}>
-                <SatisfactionAreaChart data={attendanceTrendData} />
+                {attendanceTrendData.length ? <SatisfactionAreaChart data={attendanceTrendData} xKey="label" dataKey1="present" dataKey2="absent" name1="Present" name2="Absent" /> : <p>No attendance records for this period.</p>}
               </div>
             </div>
           )}

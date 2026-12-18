@@ -331,6 +331,28 @@
   /* Ring */
   padding: 0 2px;
   box-sizing: content-box;
+  box-shadow: 0 0 0 0 rgba(239, 68, 68, 0.65);
+  animation: navUnreadPulse 2.2s infinite;
+}
+
+@keyframes navUnreadPulse {
+  0% { box-shadow: 0 0 0 0 rgba(239, 68, 68, 0.55); }
+  70% { box-shadow: 0 0 0 6px rgba(239, 68, 68, 0); }
+  100% { box-shadow: 0 0 0 0 rgba(239, 68, 68, 0); }
+}
+
+.navbar-action-btn svg {
+  transition: transform 0.2s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.navbar-action-btn:hover svg {
+  transform: scale(1.12);
+}
+
+.navbar-search:focus-within .search-shortcut {
+  border-color: #6366f1;
+  color: #4f46e5;
+  transform: translateY(-50%) scale(0.95);
 }
 
 [data-theme='dark'] .notification-badge {
@@ -372,8 +394,8 @@
 
 /* "Control Center" Feel */
 .user-avatar:hover {
-  box-shadow: 0 0 0 2px #d1d5db, 0 4px 10px rgba(0, 0, 0, 0.1);
-  transform: translateY(-1px);
+  box-shadow: 0 0 0 3px rgba(99, 102, 241, 0.28), 0 6px 14px rgba(79, 70, 229, 0.22);
+  transform: translateY(-1px) scale(1.04);
 }
 
 [data-theme='dark'] .user-menu {
@@ -874,4 +896,49 @@ body:has(.mobile-search-overlay) {
 .btn-exit-impersonate:hover {
   background: #92400e;
   transform: translateY(-1px);
+}
+
+/* Navbar Plan Status Pill */
+.navbar-plan-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 5px 11px;
+  border-radius: 999px;
+  border: 1px solid rgba(99, 102, 241, 0.35);
+  background: linear-gradient(135deg, rgba(79, 70, 229, 0.1), rgba(124, 58, 237, 0.08));
+  color: #4f46e5;
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: transform 0.16s ease, box-shadow 0.16s ease;
+}
+
+.navbar-plan-pill:hover {
+  transform: translateY(-1px);
+  box-shadow: 0 4px 12px rgba(79, 70, 229, 0.18);
+}
+
+.navbar-plan-pill.is-trial {
+  border-color: rgba(16, 185, 129, 0.45);
+  background: linear-gradient(135deg, rgba(16, 185, 129, 0.12), rgba(5, 150, 105, 0.08));
+  color: #059669;
+}
+
+[data-theme='dark'] .navbar-plan-pill {
+  color: #a5b4fc;
+  background: rgba(99, 102, 241, 0.18);
+}
+
+[data-theme='dark'] .navbar-plan-pill.is-trial {
+  color: #6ee7b7;
+  background: rgba(16, 185, 129, 0.18);
+}
+
+@media (max-width: 640px) {
+  .navbar-plan-pill {
+    display: none;
+  }
 }

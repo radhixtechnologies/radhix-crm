@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react';
+import { useCallback, useState, useEffect } from 'react';
 import { useAuth } from '../../context/AuthContext';
 import { employeeService } from '../../services/employeeService';
 import { FiFileText, FiCalendar, FiTrendingUp, FiUsers, FiDownload, FiFilter, FiCheckCircle, FiClock, FiXCircle } from 'react-icons/fi';
@@ -21,15 +21,7 @@ const EmployeeReports = () => {
   const [departments, setDepartments] = useState([]);
   const [employees, setEmployees] = useState([]);
 
-  useEffect(() => {
-    fetchReports();
-    if (isAdmin || isSuperAdmin) {
-      fetchDepartments();
-      fetchEmployees();
-    }
-  }, [filters]);
-
-  const fetchReports = async () => {
+  const fetchReports = useCallback(async () => {
     try {
       setLoading(true);
       const params = {
@@ -59,7 +51,15 @@ const EmployeeReports = () => {
     } finally {
       setLoading(false);
     }
-  };
+  }, [filters.department, filters.employeeId, filters.month, filters.year]);
+
+  useEffect(() => {
+    fetchReports();
+    if (isAdmin || isSuperAdmin) {
+      fetchDepartments();
+      fetchEmployees();
+    }
+  }, [fetchReports, filters, isAdmin, isSuperAdmin]);
 
   const fetchDepartments = async () => {
     try {
@@ -143,8 +143,6 @@ const EmployeeReports = () => {
     // PDF export requires additional setup (jsPDF or react-pdf)
     alert('PDF export requires additional setup. Consider using libraries like jsPDF or react-pdf. CSV export is available.');
   };
-
-  
 
   if (loading) return <Loader />;
 

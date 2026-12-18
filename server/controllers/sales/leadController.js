@@ -528,10 +528,24 @@ exports.changeStatus = async (req, res) => {
       return res.status(400).json({ success: false, message: 'Invalid lead id' });
     }
     const nextStatus = String(req.body?.status || '').trim();
+    const previous = req.body?.previousStatus;
+    const { expectedUpdate, expectedSession } = req.body || {};
+    const queued = expectedUpdate !== undefined || expectedSession !== undefined;
+    if (queued && (!req.sessionId || expectedSession !== String(req.sessionId))) {
+      return res.status(403).json({ success: false, message: 'Session changed. Review this lead again.' });
+    }
+    if (queued && (previous === undefined || previous === nextStatus || typeof expectedUpdate !== 'string' || !Number.isFinite(Date.parse(expectedUpdate)))) {
+      return res.status(400).json({ success: false, message: 'Invalid queued change' });
+    }
+    const allowed = Lead.schema.path('status').enumValues;
+    if (!allowed.includes(nextStatus) || (previous !== undefined && !allowed.includes(previous))) {
+      return res.status(400).json({ success: false, message: 'Invalid lead stage' });
+    }
+    const scope = await leadAccessQuery(req, req.params.id);
     const now = new Date();
     const actorName = req.user?.name || req.user?.email || 'Team Member';
     const data = await Lead.findOneAndUpdate(
-      await leadAccessQuery(req, req.params.id),
+      previous === undefined ? scope : { $and: [scope, { status: previous, ...(queued && { updatedAt: new Date(expectedUpdate) }) }] },
       {
         $set: {
           status: nextStatus,
@@ -551,6 +565,15 @@ exports.changeStatus = async (req, res) => {
       },
       { new: true, runValidators: true },
     );
+    if (data && previous !== undefined && previous !== nextStatus && data.tenantCompany) {
+      await executeWorkflowEngine('lead_status_changed', data, { previous });
+    }
+    if (!data && queued && await Lead.exists({ $and: [scope, { status: nextStatus }] })) {
+      return res.json({ success: true, alreadyApplied: true });
+    }
+    if (!data && previous !== undefined && await Lead.exists(scope)) {
+      return res.status(409).json({ success: false, message: 'Stage changed elsewhere. Review the refreshed board.' });
+    }
     if (!data) return res.status(404).json({ success: false, message: 'Lead not found' });
     res.json({ success: true, data });
   } catch (error) {

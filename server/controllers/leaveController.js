@@ -46,7 +46,6 @@ exports.createLeave = asyncHandler(async (req, res) => {
  * @access  Private
  */
 exports.getLeaves = asyncHandler(async (req, res) => {
-  console.log('getLeaves called. Params:', req.params, 'Query:', req.query, 'User:', req.user?._id);
   // If employeeId is in params (/:id/leaves route), add it to filters
   let filters = { ...req.query };
   if (req.params.id) {

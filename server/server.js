@@ -13,8 +13,12 @@ const migrateTenantOwnershipBackfill = require('./utils/tenantBackfillMigration'
 // Load environment variables
 dotenv.config({ path: path.join(__dirname, '.env') });
 dotenv.config();
+if (process.env.NODE_ENV !== 'production') {
+  dotenv.config({ path: path.join(__dirname, '.env.local') });
+}
 
 const app = express();
+app.use(require('./middlewares/requestMetrics'));
 app.set('trust proxy', 1);
 app.use(helmet());
 
@@ -257,6 +261,7 @@ mountRoute('/api/hrm', './routes/hrm');
 mountRoute('/api/analytics', './routes/analytics');
 mountRoute('/api/dashboard', './routes/dashboard');
 mountRoute('/api/notifications', './routes/notifications');
+mountRoute('/api/team-chat', './routes/teamChat');
 mountRoute('/api/reports', './routes/reports');
 mountRoute('/api/performance', './routes/performance');
 mountRoute('/api/search', './routes/search');
@@ -274,6 +279,7 @@ mountRoute('/api/lead-forms', './routes/leadForms');
 mountRoute('/api/branding', './routes/branding');
 mountRoute('/api/workflows', './routes/workflows');
 mountRoute('/api/branches', './routes/branches');
+mountRoute('/api/integrations', './routes/integrations');
 mountRoute('/api/webhooks/ai-call', './routes/aiWebhook');
 mountRoute('/api/webhooks/leads', './routes/externalLeadWebhook');
 mountRoute('/api/webhooks/whatsapp', './routes/whatsappWebhook');
@@ -282,9 +288,12 @@ mountRoute('/api/public/quotations', './routes/publicQuotation');
 mountRoute('/api/industry-automation', './routes/industryAutomation');
 
 
+const { createReadiness } = require('./utils/readiness');
+app.get('/api/ready', createReadiness(require('mongoose').connection));
+
 // Health check route
 app.get('/api/health', (req, res) => {
-  res.json({ status: 'OK', message: 'Zynextro CRM API is running' });
+  res.json({ status: 'OK', message: 'Radhix CRM API is running' });
 });
 
 // Note: Cron jobs are now started in startServer() function after server starts
@@ -334,6 +343,12 @@ const startServer = async () => {
       console.log(`✓ API available at http://${HOST === '0.0.0.0' ? 'localhost' : HOST}:${PORT}/api`);
       console.log(`✓ Health check: http://${HOST === '0.0.0.0' ? 'localhost' : HOST}:${PORT}/api/health`);
       console.log('========================================');
+
+      try {
+        require('./jobs/databaseBackup').schedule(require('mongoose').connection.db);
+      } catch {
+        console.error('Backup scheduling failed. Check backup settings and directory access.');
+      }
 
       // Start reminder cron job
       try {
@@ -394,6 +409,13 @@ const startServer = async () => {
           });
         });
         console.log('✅ Real Estate site visit reminders started (runs every 5 minutes)');
+        const { processSubscriptionReminders } = require('./jobs/subscriptionReminders');
+        cron.schedule('30 9 * * *', () => {
+          processSubscriptionReminders().catch((error) => {
+            console.error('[Subscription Reminders Cron] Scheduled check failed:', error);
+          });
+        }, { timezone: 'Asia/Kolkata' });
+        console.log('✅ SaaS trial & renewal reminder job scheduled (daily at 09:30 Asia/Kolkata)');
       } catch (cronError) {
         console.error('⚠ Warning: Failed to start activity/follow-up reminder cron:', cronError.message);
         console.error('   Server will continue without activity or follow-up reminders');

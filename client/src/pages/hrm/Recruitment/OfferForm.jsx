@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react';
+import { useCallback, useState, useEffect } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import { FiSave, FiSend, FiCheck, FiX, FiFileText, FiDollarSign, FiCalendar, FiAlertCircle, FiClock, FiUser, FiBriefcase } from 'react-icons/fi';
 import { hrmService } from '../../../services/hrmService';
@@ -69,16 +69,7 @@ const OfferForm = () => {
         activities: []
     });
 
-    useEffect(() => {
-        fetchData();
-    }, [applicationId, offerId]);
-
-    useEffect(() => {
-        // Auto-calculate CTC whenever salary details change
-        calculateCTC();
-    }, [formData.salaryDetails]);
-
-    const fetchData = async () => {
+    const fetchData = useCallback(async () => {
         try {
             setLoading(true);
 
@@ -140,9 +131,13 @@ const OfferForm = () => {
         } finally {
             setLoading(false);
         }
-    };
+    }, [applicationId, offerId]);
 
-    const calculateCTC = () => {
+    useEffect(() => {
+        fetchData();
+    }, [applicationId, fetchData, offerId]);
+
+    const calculateCTC = useCallback(() => {
         const {
             basic = 0,
             hra = 0,
@@ -168,7 +163,12 @@ const OfferForm = () => {
                 annualCTC
             }
         }));
-    };
+    }, [formData.salaryDetails]);
+
+    useEffect(() => {
+        // Auto-calculate CTC whenever salary details change
+        calculateCTC();
+    }, [calculateCTC, formData.salaryDetails]);
 
     const handleSalaryChange = (field, value) => {
         setFormData(prev => ({
@@ -306,10 +306,6 @@ const OfferForm = () => {
             benefits: prev.benefits.filter((_, i) => i !== index)
         }));
     };
-
-    
-
-    
 
     // Dynamic action buttons based on status
     const renderActionButtons = () => {

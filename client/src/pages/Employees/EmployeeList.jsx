@@ -1,4 +1,5 @@
-import { useState, useEffect, useCallback } from 'react';
+import SavedFilters from '../../components/common/SavedFilters';
+import { useRef, useMemo, useState, useEffect, useCallback } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { employeeService } from '../../services/employeeService';
 import { useAuth } from '../../context/AuthContext';
@@ -11,8 +12,9 @@ import '../../styles/tables.css';
 import '../../styles/sales/leads.css';
 
 const EmployeeList = () => {
+  const [loadError, setLoadError] = useState('');
   const [employees, setEmployees] = useState([]);
-  const [filteredEmployees, setFilteredEmployees] = useState([]);
+  const requestId = useRef(0);
   const [initialLoading, setInitialLoading] = useState(true);
   const [loading, setLoading] = useState(false);
   // UI State for filter inputs
@@ -38,6 +40,7 @@ const EmployeeList = () => {
   const navigate = useNavigate();
 
   const fetchEmployees = useCallback(async (searchValue = search, isInitialLoad = false) => {
+    const id = ++requestId.current;
     try {
       if (isInitialLoad) {
         setInitialLoading(true);
@@ -59,55 +62,45 @@ const EmployeeList = () => {
         params.sortBy = activeFilters.sortBy === 'name' ? 'user.name' : activeFilters.sortBy;
         params.sortOrder = activeFilters.sortOrder;
       }
-      console.log('Fetching employees with params:', params);
+      setLoadError('');
       const response = await employeeService.getEmployees(params);
+      if (id !== requestId.current) return;
       if (response.data.success) {
         const employeeRows = Array.isArray(response.data.data)
           ? response.data.data
           : response.data.data?.employees || response.data.employees || [];
         setEmployees(employeeRows);
-        // Apply client-side filters if needed (search is handled server-side but can also be done client-side)
-        applyFiltersAndSort(employeeRows);
+        const visibleIds = new Set(employeeRows.map(row => row._id));
+        setSelectedEmployees(ids => ids.filter(id => visibleIds.has(id)));
       } else {
-        console.error('Failed to fetch employees:', response.data);
+        throw new Error('Employee list unavailable');
       }
     } catch (error) {
-      console.error('Error fetching employees:', error);
-      console.error('Error response:', error.response?.data);
-      if (error.response?.status === 403) {
-        alert('You do not have access to the Employee module');
-      } else if (error.response?.status === 400) {
-        console.error('Bad Request - Check server logs for details');
-      }
+      if (id !== requestId.current) return;
+      setEmployees([]);
+      setSelectedEmployees([]);
+      setLoadError(error.response?.status === 403
+        ? 'You do not have access to the Employee module.'
+        : 'Unable to load employees.');
     } finally {
-      if (isInitialLoad) {
+      if (id === requestId.current) {
         setInitialLoading(false);
-      } else {
         setLoading(false);
       }
     }
   }, [activeFilters.department, activeFilters.status, activeFilters.sortBy, activeFilters.sortOrder, search]);
 
-  // Initial load - fetch on mount
   useEffect(() => {
-    fetchEmployees('', true);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+    const first = requestId.current === 0;
+    const timeout = setTimeout(() => fetchEmployees(search, first), first ? 0 : search ? 500 : 300);
+    return () => {
+      clearTimeout(timeout);
+      requestId.current += 1;
+    };
+  }, [fetchEmployees, search]);
 
-  // Fetch employees when filters, sorting, or search changes (but not on initial mount)
-  useEffect(() => {
-    // Skip initial mount - already handled above
-    if (initialLoading) return;
-
-    const timeout = setTimeout(() => {
-      fetchEmployees(search, false);
-    }, search ? 500 : 300); // Longer debounce for search
-    return () => clearTimeout(timeout);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [activeFilters.department, activeFilters.status, activeFilters.sortBy, activeFilters.sortOrder, search]);
-
-  const applyFiltersAndSort = (data) => {
-    let filtered = [...data];
+  const filteredEmployees = useMemo(() => {
+    const filtered = [...employees];
 
     // Note: Search is now fully handled by the API, so we don't need to filter again
     // The API already filters by employeeId, designation, user.name, and user.email
@@ -150,12 +143,8 @@ const EmployeeList = () => {
       }
     });
 
-    setFilteredEmployees(filtered);
-  };
-
-  useEffect(() => {
-    applyFiltersAndSort(employees);
-  }, [search, activeFilters.department, activeFilters.status, activeFilters.sortBy, activeFilters.sortOrder, employees]);
+    return filtered;
+  }, [employees, activeFilters.sortBy, activeFilters.sortOrder]);
 
   const handleApplyFilters = () => {
     setActiveFilters(filterInputs);
@@ -226,8 +215,18 @@ const EmployeeList = () => {
         </div>
       </div>
 
+      <SavedFilters
+        screen="employees"
+        filters={activeFilters}
+        onApply={next => {
+          setFilterInputs(next);
+          setActiveFilters(next);
+          setSearch('');
+          setSelectedEmployees([]);
+        }}
+      />
       {/* Stats Cards */}
-      <div style={{
+      <div className="workspace-metrics" style={{
         display: 'grid',
         gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))',
         gap: '16px',
@@ -528,7 +527,7 @@ const EmployeeList = () => {
               <Loader />
             </div>
           )}
-          <EmployeeTable
+          {loadError ? <div role="alert">{loadError} <button className="btn btn-outline" onClick={() => fetchEmployees()}>Retry</button></div> : <EmployeeTable
             employees={filteredEmployees}
             selectedEmployees={selectedEmployees}
             onSelectEmployees={setSelectedEmployees}
@@ -547,7 +546,7 @@ const EmployeeList = () => {
             onDelete={handleDelete}
             canEdit={isAdmin || isSuperAdmin}
             canResetPassword={isSuperAdmin || roleSlug === 'admin'}
-          />
+          />}
         </div>
       </div>
 

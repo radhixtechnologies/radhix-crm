@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react';
+import { useCallback, useState, useEffect } from 'react';
 import { useAuth } from '../../context/AuthContext';
 import { employeeService } from '../../services/employeeService';
 import {
@@ -80,22 +80,18 @@ const MyAttendance = () => {
         return () => clearInterval(timer);
     }, [attendance]);
 
-    const init = async () => {
+    const init = useCallback(async () => {
         setInitialLoading(true);
         try {
-            await Promise.all([
-                fetchTodayAttendance(),
-                fetchHistory()
-            ]);
+            await fetchTodayAttendance();
         } catch (e) {
             console.error(e);
         } finally {
             setInitialLoading(false);
         }
-    };
+    }, []);
 
-    useEffect(() => { init(); }, []);
-    useEffect(() => { if (!initialLoading) fetchHistory(); }, [dateFrom, dateTo]);
+    useEffect(() => { init(); }, [init]);
 
     const fetchTodayAttendance = async () => {
         try {
@@ -120,7 +116,7 @@ const MyAttendance = () => {
         }
     };
 
-    const fetchHistory = async () => {
+    const fetchHistory = useCallback(async () => {
         setLoadingHistory(true);
         try {
             const res = await employeeService.getAttendanceSelf({ startDate: dateFrom, endDate: dateTo });
@@ -135,7 +131,9 @@ const MyAttendance = () => {
         } finally {
             setLoadingHistory(false);
         }
-    };
+    }, [dateFrom, dateTo]);
+
+    useEffect(() => { fetchHistory(); }, [fetchHistory]);
 
     const handleCheckIn = async (status = 'present') => {
         setCheckingIn(true);
@@ -221,7 +219,7 @@ const MyAttendance = () => {
             </div>
 
             {/* Stats Cards */}
-            <div style={{
+            <div className="workspace-metrics" style={{
                 display: 'grid',
                 gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))',
                 gap: '16px',

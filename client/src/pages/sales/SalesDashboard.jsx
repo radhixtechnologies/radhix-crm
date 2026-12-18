@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react';
+import { useCallback, useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useQuickActions } from '../../context/QuickActionsContext';
 import {
@@ -51,11 +51,7 @@ const SalesDashboard = () => {
   const [stats, setStats] = useState(null);
   const [errorMessage, setErrorMessage] = useState('');
 
-  useEffect(() => {
-    fetchDashboardData();
-  }, [period]);
-
-  const fetchDashboardData = async (isRefresh = false) => {
+  const fetchDashboardData = useCallback(async (isRefresh = false) => {
     try {
       if (isRefresh) setRefreshing(true);
       else setLoading(true);
@@ -81,7 +77,11 @@ const SalesDashboard = () => {
       setLoading(false);
       setRefreshing(false);
     }
-  };
+  }, [period]);
+
+  useEffect(() => {
+    fetchDashboardData();
+  }, [fetchDashboardData, period]);
 
   if (loading) return <Loader />;
   if (!stats) {
@@ -143,12 +143,12 @@ const SalesDashboard = () => {
             <div className="ep-info-row">
               <div className="ep-name-row">
                 <h1 className="ep-name">Sales Dashboard</h1>
-                <span className="ep-status-badge status-active">Growth Target Tracked</span>
+                <button className="btn-outline-sm" onClick={() => navigate('/sales/planner')}><FiTrendingUp /> Sales planner</button>
               </div>
               <div className="ep-meta-row">
                 <div className="ep-meta-item"><FiActivity /> Conversion: {kpis.conversionRate}%</div>
                 <div className="ep-meta-item"><FiClock /> Avg Cycle: {kpis.avgDaysToClose} Days</div>
-                <div className="ep-meta-item"><FiShield /> Data Secured</div>
+                <div className="ep-meta-item"><FiShield /> {stats.isPersonalView ? 'My records' : 'Team records'}</div>
               </div>
             </div>
           </div>

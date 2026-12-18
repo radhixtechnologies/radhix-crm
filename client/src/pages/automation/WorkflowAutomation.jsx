@@ -29,7 +29,7 @@ const TRIGGER_LABELS = {
 
 const ACTION_LABELS = {
   round_robin_assign: 'Round-Robin Assign to Sales Reps',
-  auto_schedule_followup: 'Schedule 24-Hour Follow-up Task',
+  auto_schedule_followup: 'Schedule follow-up',
   notify_sales_rep: 'Send High-Priority Alert Notification',
   set_lead_temperature: 'Mark Lead Temperature as Hot 🔥',
   send_whatsapp_alert: 'Trigger WhatsApp Notification',
@@ -48,7 +48,7 @@ const WorkflowAutomation = () => {
     triggerEvent: 'lead_created',
     actionType: 'round_robin_assign',
     followUpHours: 24,
-    targetTemperature: 'hot',
+    targetTemperature: 'hot', stage: '', minScore: 0, minValue: 50000,
   });
 
   const fetchWorkflows = async () => {
@@ -107,6 +107,9 @@ const WorkflowAutomation = () => {
         actionType: formData.actionType,
         actionConfig: {
           followUpHours: Number(formData.followUpHours) || 24,
+          stage: formData.stage,
+          minScore: Number(formData.minScore),
+          minValue: Number(formData.minValue),
           targetTemperature: formData.targetTemperature,
         },
       };
@@ -121,7 +124,7 @@ const WorkflowAutomation = () => {
           triggerEvent: 'lead_created',
           actionType: 'round_robin_assign',
           followUpHours: 24,
-          targetTemperature: 'hot',
+          targetTemperature: 'hot', stage: '', minScore: 0, minValue: 50000,
         });
         setAlertMsg('Automation rule created and activated!');
         setTimeout(() => setAlertMsg(null), 3000);
@@ -248,7 +251,11 @@ const WorkflowAutomation = () => {
                   </div>
                   <div className="wf-flow-step action">
                     <small>THEN DO</small>
-                    <span>{ACTION_LABELS[wf.actionType] || wf.actionType}</span>
+                    <span>{ACTION_LABELS[wf.actionType] || wf.actionType}
+                      {wf.actionType === 'auto_schedule_followup' && ' in ' + (wf.actionConfig?.followUpHours || 24) + 'h'}
+                      {wf.actionConfig?.stage && ' / ' + wf.actionConfig.stage}
+                      {wf.actionConfig?.minScore > 0 && ' / score ' + wf.actionConfig.minScore + '+'}
+                    </span>
                   </div>
                 </div>
 
@@ -312,11 +319,20 @@ const WorkflowAutomation = () => {
                 >
                   <option value="lead_created">New Lead is Created</option>
                   <option value="lead_score_high">Lead Score is High (≥ 70 / Hot)</option>
-                  <option value="deal_won">Deal Won / Converted</option>
-                  <option value="invoice_overdue">Invoice Due Date Overdue</option>
+                  <option value="lead_status_changed">Lead stage changes on the board</option>
                 </select>
               </div>
 
+              <div className="form-group">
+                <label>Only for stage</label>
+                <select className="form-control" value={formData.stage} onChange={e => setFormData({ ...formData, stage: e.target.value })}>
+                  <option value="">Any stage</option>
+                  {['new','contacted','qualified','converted','lost'].map(value => <option key={value}>{value}</option>)}
+                </select>
+                <label>Minimum qualification score</label>
+                <input className="form-control" type="number" min="0" max="100" required value={formData.minScore}
+                  onChange={e => setFormData({ ...formData, minScore: e.target.value })} />
+              </div>
               <div className="form-group">
                 <label>Action to Execute (THEN DO) *</label>
                 <select
@@ -331,6 +347,11 @@ const WorkflowAutomation = () => {
                 </select>
               </div>
 
+              {formData.actionType === 'set_lead_temperature' && <div className="form-group">
+                <label>Minimum lead value (in lead currency)</label>
+                <input type="number" min="1" className="form-control" required value={formData.minValue}
+                  onChange={e => setFormData({ ...formData, minValue: e.target.value })} />
+              </div>}
               {formData.actionType === 'auto_schedule_followup' && (
                 <div className="form-group">
                   <label>Follow-up Delay (Hours)</label>
@@ -346,6 +367,7 @@ const WorkflowAutomation = () => {
                 </div>
               )}
 
+              <p className="wf-desc">When {TRIGGER_LABELS[formData.triggerEvent]} for {formData.stage || 'any stage'} with score {formData.minScore || 0}+, run {ACTION_LABELS[formData.actionType]}.</p>
               <div className="wf-modal-footer">
                 <button
                   type="button"

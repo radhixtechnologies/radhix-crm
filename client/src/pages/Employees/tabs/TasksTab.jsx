@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react';
+import { useCallback, useState, useEffect } from 'react';
 import { employeeService } from '../../../services/employeeService';
 
 import TaskBoard from '../../../components/Employees/TaskBoard';
@@ -8,13 +8,7 @@ const TasksTab = ({ employeeId }) => {
   const [tasks, setTasks] = useState([]);
   const [loading, setLoading] = useState(true);
 
-  useEffect(() => {
-    if (employeeId) {
-      fetchTasks();
-    }
-  }, [employeeId]);
-
-  const fetchTasks = async () => {
+  const fetchTasks = useCallback(async () => {
     try {
       setLoading(true);
       const response = await employeeService.getTasks();
@@ -27,7 +21,13 @@ const TasksTab = ({ employeeId }) => {
     } finally {
       setLoading(false);
     }
-  };
+  }, [employeeId]);
+
+  useEffect(() => {
+    if (employeeId) {
+      fetchTasks();
+    }
+  }, [employeeId, fetchTasks]);
 
   if (loading) {
     return <div style={{ textAlign: 'center', padding: '40px' }}>Loading tasks...</div>;

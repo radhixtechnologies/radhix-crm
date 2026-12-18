@@ -401,3 +401,6 @@
   cursor: pointer;
 }
 
+
+.wf-modal-box { max-height: 88dvh; overflow-y: auto; max-width: calc(100vw - 24px); }
+.wf-modal-footer { flex-wrap: wrap; }

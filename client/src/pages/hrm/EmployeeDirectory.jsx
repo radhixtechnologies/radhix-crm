@@ -20,7 +20,8 @@ import {
   FiX,
   FiDownload,
   FiTrash2,
-  FiKey
+  FiKey,
+  FiUserPlus
 } from 'react-icons/fi';
 import { useRef } from 'react';
 import { employeeService } from '../../services/employeeService';
@@ -28,6 +29,7 @@ import { useAuth } from '../../context/AuthContext';
 import BulkActionBar from '../../components/common/BulkActionBar';
 import { SelectAllCheckbox, RowCheckbox } from '../../components/common/SelectionCheckbox';
 import ResetUserPasswordModal from '../../components/common/ResetUserPasswordModal';
+import TeamInviteModal from '../../components/Employees/TeamInviteModal';
 import useBulkSelect from '../../hooks/useBulkSelect';
 import { runBulkSettled } from '../../utils/bulkActions';
 import Loader from '../../components/common/Loader';
@@ -36,9 +38,11 @@ import '../../styles/employee/employees.css';
 
 const EmployeeDirectory = () => {
   const navigate = useNavigate();
-  const { isAdmin, isSuperAdmin, hasFullModuleAccess, roleSlug } = useAuth();
+  const { isSuperAdmin, hasFullModuleAccess, roleSlug } = useAuth();
+  const canManage = ['super_admin', 'admin', 'hrm_admin'].includes(roleSlug);
   const canResetPasswords = isSuperAdmin || roleSlug === 'admin';
   const [passwordTargetUser, setPasswordTargetUser] = useState(null);
+  const [showInviteModal, setShowInviteModal] = useState(false);
   const [employees, setEmployees] = useState([]);
   const [initialLoading, setInitialLoading] = useState(true);
   const [loading, setLoading] = useState(false);
@@ -88,15 +92,23 @@ const EmployeeDirectory = () => {
   const filterRef = useRef(null);
   const buttonRef = useRef(null);
 
+  const requestId = useRef(0);
+  const [loadError, setLoadError] = useState(false);
+  useEffect(() => { setSelectedIds([]); }, [activeFilters, debouncedSearch, setSelectedIds]);
+
   // Debounce Search
   useEffect(() => {
     const timer = setTimeout(() => {
+      if (searchQuery === debouncedSearch) return;
+      setPagination(prev => ({ ...prev, page: 1 }));
       setDebouncedSearch(searchQuery);
     }, 500);
     return () => clearTimeout(timer);
-  }, [searchQuery]);
+  }, [searchQuery, debouncedSearch]);
 
   const fetchEmployees = useCallback(async (isInitialLoad = false) => {
+    const id = ++requestId.current;
+    setLoadError(false);
     try {
       if (isInitialLoad) setInitialLoading(true);
       else setLoading(true);
@@ -126,6 +138,7 @@ const EmployeeDirectory = () => {
       }
 
       const response = await employeeService.getEmployees(params);
+      if (id !== requestId.current) return;
       if (response.data?.success) {
         const payload = response.data || {};
         const empList = Array.isArray(payload.data)
@@ -150,6 +163,7 @@ const EmployeeDirectory = () => {
         setEmployees(empList);
         setPagination(prev => ({
           ...prev,
+          page: Math.min(prev.page, Math.max(1, totalPages)),
           total: totalEmployees,
           pages: totalPages
         }));
@@ -157,28 +171,24 @@ const EmployeeDirectory = () => {
         // Extract unique designations
         const uniqueDesignations = [...new Set(empList.map(e => e.designation).filter(Boolean))];
         setDesignations(uniqueDesignations);
-      }
-    } catch (error) {
-      console.error('Error fetching employees:', error);
+      } else throw new Error('Directory unavailable');
+    } catch {
+      if (id !== requestId.current) return;
+      setLoadError(true);
+      setEmployees([]);
+      setSelectedIds([]);
     } finally {
-      if (isInitialLoad) setInitialLoading(false);
-      else setLoading(false);
+      if (id === requestId.current) {
+        setInitialLoading(false);
+        setLoading(false);
+      }
     }
-  }, [debouncedSearch, activeFilters, pagination.page, pagination.limit]);
+  }, [debouncedSearch, activeFilters, pagination.page, pagination.limit, setSelectedIds]);
 
-  // Initial load
   useEffect(() => {
-    fetchEmployees(true);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
-
-  // Fetch when Debounced Search OR Active Filters change
-  useEffect(() => {
-    if (!initialLoading) {
-      setPagination(prev => (prev.page === 1 ? prev : { ...prev, page: 1 }));
-      fetchEmployees(false);
-    }
-  }, [debouncedSearch, activeFilters, fetchEmployees, initialLoading]);
+    fetchEmployees(requestId.current === 0);
+    return () => { requestId.current += 1; };
+  }, [fetchEmployees]);
 
   const handleApplyFilters = () => {
     setActiveFilters(filterInputs);
@@ -322,9 +332,14 @@ const EmployeeDirectory = () => {
               <button className="btn btn-outline" onClick={() => navigate('/employees/import-export')}>
                 <FiDownload /> Import
               </button>
-              <button className="btn btn-primary" onClick={() => navigate('/employees/add')}>
+              {canResetPasswords && (
+                <button className="btn btn-secondary" onClick={() => setShowInviteModal(true)}>
+                  <FiUserPlus size={16} /> Invite Team
+                </button>
+              )}
+              {(isSuperAdmin || roleSlug === "admin") && <button className="btn btn-primary" onClick={() => navigate('/employees/add')}>
                 <FiPlus size={16} /> Add Employee
-              </button>
+              </button>}
             </>
           )}
           <button
@@ -363,7 +378,7 @@ const EmployeeDirectory = () => {
       </div>
 
       {/* Stats Cards */}
-      <div style={{
+      <div className="workspace-metrics" style={{
         display: 'grid',
         gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))',
         gap: '16px',
@@ -788,7 +803,7 @@ const EmployeeDirectory = () => {
 
       {/* Content */}
       <div>
-        {(isAdmin || isSuperAdmin) && (
+        {(canManage) && (
           <BulkActionBar
             selectedCount={selectedIds.length}
             label="Manage selected employees"
@@ -807,7 +822,9 @@ const EmployeeDirectory = () => {
 
         {loading && <div style={{ padding: '20px', textAlign: 'center' }}><Loader /></div>}
 
-        {employees.length === 0 ? (
+        {loadError ? (
+          <div role="alert">Unable to load employees. <button className="btn btn-outline" onClick={() => fetchEmployees()}>Retry</button></div>
+        ) : employees.length === 0 ? (
           <div className="empty-state" style={{ padding: '60px 20px', textAlign: 'center' }}>
             <FiUsers size={48} style={{ color: 'var(--text-muted)', marginBottom: '16px' }} />
             <h3 style={{ color: 'var(--text-main)', marginBottom: '8px' }}>No Employees Found</h3>
@@ -818,7 +835,7 @@ const EmployeeDirectory = () => {
             <table className="table">
               <thead>
                 <tr>
-                  {(isAdmin || isSuperAdmin) && (
+                  {(canManage) && (
                     <th style={{ width: '40px', textAlign: 'center' }}>
                       <SelectAllCheckbox
                         checked={allVisibleSelected}
@@ -842,10 +859,10 @@ const EmployeeDirectory = () => {
                   <tr
                     key={employee._id}
                     style={{
-                      backgroundColor: (isAdmin || isSuperAdmin) && selectedIds.includes(employee._id) ? '#eff6ff' : undefined,
+                      backgroundColor: (canManage) && selectedIds.includes(employee._id) ? '#eff6ff' : undefined,
                     }}
                   >
-                    {(isAdmin || isSuperAdmin) && (
+                    {(canManage) && (
                       <td style={{ width: '40px', textAlign: 'center' }} onClick={(e) => e.stopPropagation()}>
                         <RowCheckbox
                           checked={selectedIds.includes(employee._id)}
@@ -903,7 +920,7 @@ const EmployeeDirectory = () => {
                         className="status-select"
                         value={employee.status || 'active'}
                         onChange={(e) => {
-                          if (isAdmin || isSuperAdmin) {
+                          if (canManage) {
                             setStatusUpdateModal({
                               show: true,
                               employee,
@@ -911,7 +928,7 @@ const EmployeeDirectory = () => {
                             });
                           }
                         }}
-                        disabled={!isAdmin && !isSuperAdmin}
+                        disabled={!canManage}
                         style={{
                           backgroundColor: getStatusColor(employee.status || 'active') + '20',
                           color: getStatusColor(employee.status || 'active'),
@@ -920,7 +937,7 @@ const EmployeeDirectory = () => {
                           borderRadius: '6px',
                           fontSize: '12px',
                           fontWeight: '500',
-                          cursor: (isAdmin || isSuperAdmin) ? 'pointer' : 'not-allowed'
+                          cursor: (canManage) ? 'pointer' : 'not-allowed'
                         }}
                       >
                         <option value="active">Active</option>
@@ -938,7 +955,7 @@ const EmployeeDirectory = () => {
                         >
                           View
                         </button>
-                        {(isAdmin || isSuperAdmin) && (
+                        {(canManage) && (
                           <>
                             {canResetPasswords && employee.user?._id && (isSuperAdmin || !['super_admin', 'admin'].includes(typeof employee.user?.role === 'object' ? employee.user?.role?.slug : employee.user?.role)) && (
                               <button
@@ -978,32 +995,10 @@ const EmployeeDirectory = () => {
               </tbody>
             </table>
 
-            {/* Pagination */}
-            {pagination.pages > 1 && (
-              <div className="pagination" style={{ display: 'flex', justifyContent: 'center', alignItems: 'center', gap: '12px', padding: '20px', borderTop: '1px solid var(--border)' }}>
-                <button
-                  className="btn btn-secondary"
-                  onClick={() => setPagination(prev => ({ ...prev, page: prev.page - 1 }))}
-                  disabled={pagination.page === 1}
-                >
-                  <FiChevronLeft /> Previous
-                </button>
-                <span style={{ fontSize: '14px', color: 'var(--text-muted)' }}>
-                  Page {pagination.page} of {pagination.pages}
-                </span>
-                <button
-                  className="btn btn-secondary"
-                  onClick={() => setPagination(prev => ({ ...prev, page: prev.page + 1 }))}
-                  disabled={pagination.page >= pagination.pages}
-                >
-                  Next <FiChevronRight />
-                </button>
-              </div>
-            )}
           </div>
         ) : (
           // Grid View
-          <div className="employee-grid" style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(280px, 1fr))', gap: '20px' }}>
+          <div className="employee-grid" style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(min(100%, 280px), 1fr))', gap: '20px' }}>
             {employees.map(employee => (
               <div
                 key={employee._id}
@@ -1065,7 +1060,7 @@ const EmployeeDirectory = () => {
                   >
                     View <FiChevronRight />
                   </button>
-                  {(isAdmin || isSuperAdmin) && (
+                  {(canManage) && (
                     <>
                       {canResetPasswords && employee.user?._id && (isSuperAdmin || !['super_admin', 'admin'].includes(typeof employee.user?.role === 'object' ? employee.user?.role?.slug : employee.user?.role)) && (
                         <button
@@ -1102,6 +1097,28 @@ const EmployeeDirectory = () => {
             ))}
           </div>
         )}
+            {/* Pagination */}
+            {!loadError && pagination.pages > 1 && (
+              <div className="pagination" style={{ display: 'flex', justifyContent: 'center', alignItems: 'center', flexWrap: 'wrap', gap: '8px', padding: '12px 4px', borderTop: '1px solid var(--border)' }}>
+                <button
+                  className="btn btn-secondary"
+                  onClick={() => setPagination(prev => ({ ...prev, page: prev.page - 1 }))}
+                  disabled={pagination.page === 1}
+                >
+                  <FiChevronLeft /> Previous
+                </button>
+                <span style={{ fontSize: '14px', color: 'var(--text-muted)' }}>
+                  Page {pagination.page} of {pagination.pages}
+                </span>
+                <button
+                  className="btn btn-secondary"
+                  onClick={() => setPagination(prev => ({ ...prev, page: prev.page + 1 }))}
+                  disabled={pagination.page >= pagination.pages}
+                >
+                  Next <FiChevronRight />
+                </button>
+              </div>
+            )}
       </div>
 
       {/* Status Update Modal */}
@@ -1133,6 +1150,10 @@ const EmployeeDirectory = () => {
         isOpen={Boolean(passwordTargetUser)}
         onClose={() => setPasswordTargetUser(null)}
         targetUser={passwordTargetUser}
+      />
+      <TeamInviteModal
+        isOpen={showInviteModal}
+        onClose={() => setShowInviteModal(false)}
       />
     </div >
   );

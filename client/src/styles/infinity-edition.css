@@ -30,9 +30,17 @@
 
 /* ========== PAGE ENTRY ANIMATION ========== */
 .page-content > *,
-.main-content > *,
+.main-content > :not(.modal-overlay, dialog, .drawer-backdrop),
 .timesheets-list-page,
 .lead-details-page,
+.lead-list-page,
+.followup-list-page,
+.daily-sales-page,
+.employee-list-page,
+.modern-calendar-container,
+.subscription-container,
+.intg-page,
+.re-page,
 .sales-pipeline-page {
   animation: infinityPageEnter 0.28s cubic-bezier(0.16, 1, 0.3, 1) both;
 }
@@ -40,13 +48,135 @@
 @keyframes infinityPageEnter {
   from {
     opacity: 0;
-    transform: translateY(6px);
+    transform: translateY(8px);
   }
   to {
     opacity: 1;
-    transform: translateY(0);
+    transform: none;
   }
 }
+
+@keyframes infinityCardRise {
+  from {
+    opacity: 0;
+    transform: translateY(10px) scale(0.985);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@keyframes infinityModalSpring {
+  from {
+    opacity: 0;
+    transform: translateY(10px) scale(0.965);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@keyframes infinityDropdownIn {
+  from {
+    opacity: 0;
+    transform: translateY(-6px) scale(0.98);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+/* ========== STAGGERED KPI & CARD REVEALS ========== */
+:is(
+  .workspace-metrics,
+  .kpi-grid,
+  .daily-kpi-grid,
+  .usage-grid,
+  .pricing-cards-grid,
+  .tenants-metrics-grid,
+  .stats-grid-premium,
+  .re-stats,
+  .bh-metrics-grid,
+  .saas-onboarding-steps
+) > * {
+  animation: infinityCardRise 0.34s cubic-bezier(0.16, 1, 0.3, 1) backwards;
+}
+
+:is(
+  .workspace-metrics,
+  .kpi-grid,
+  .daily-kpi-grid,
+  .usage-grid,
+  .pricing-cards-grid,
+  .tenants-metrics-grid,
+  .stats-grid-premium,
+  .re-stats,
+  .bh-metrics-grid,
+  .saas-onboarding-steps
+) > *:nth-child(1) { animation-delay: 20ms; }
+:is(
+  .workspace-metrics,
+  .kpi-grid,
+  .daily-kpi-grid,
+  .usage-grid,
+  .pricing-cards-grid,
+  .tenants-metrics-grid,
+  .stats-grid-premium,
+  .re-stats,
+  .bh-metrics-grid,
+  .saas-onboarding-steps
+) > *:nth-child(2) { animation-delay: 60ms; }
+:is(
+  .workspace-metrics,
+  .kpi-grid,
+  .daily-kpi-grid,
+  .usage-grid,
+  .pricing-cards-grid,
+  .tenants-metrics-grid,
+  .stats-grid-premium,
+  .re-stats,
+  .bh-metrics-grid,
+  .saas-onboarding-steps
+) > *:nth-child(3) { animation-delay: 100ms; }
+:is(
+  .workspace-metrics,
+  .kpi-grid,
+  .daily-kpi-grid,
+  .usage-grid,
+  .pricing-cards-grid,
+  .tenants-metrics-grid,
+  .stats-grid-premium,
+  .re-stats,
+  .bh-metrics-grid,
+  .saas-onboarding-steps
+) > *:nth-child(4) { animation-delay: 140ms; }
+:is(
+  .workspace-metrics,
+  .kpi-grid,
+  .daily-kpi-grid,
+  .usage-grid,
+  .pricing-cards-grid,
+  .tenants-metrics-grid,
+  .stats-grid-premium,
+  .re-stats,
+  .bh-metrics-grid,
+  .saas-onboarding-steps
+) > *:nth-child(5) { animation-delay: 180ms; }
+:is(
+  .workspace-metrics,
+  .kpi-grid,
+  .daily-kpi-grid,
+  .usage-grid,
+  .pricing-cards-grid,
+  .tenants-metrics-grid,
+  .stats-grid-premium,
+  .re-stats,
+  .bh-metrics-grid,
+  .saas-onboarding-steps
+) > *:nth-child(n+6) { animation-delay: 210ms; }
 
 /* ========== GLASSMORPHISM CARDS ========== */
 .ep-card.infinity-glass,
@@ -130,6 +260,18 @@ table tbody tr:hover {
   background-color: rgba(99, 102, 241, 0.12);
 }
 
+@media (hover: hover) and (pointer: fine) {
+  .main-content table tbody tr:hover td:first-child {
+    box-shadow: inset 3px 0 0 var(--primary-color, #4f46e5);
+  }
+
+  .main-content table tbody tr:hover :is(.lead-avatar, .employee-avatar-table, .tenant-logo-mini),
+  :is(.daily-emp-card:hover .daily-emp-avatar) {
+    transform: scale(1.08);
+    transition: transform 0.2s cubic-bezier(0.16, 1, 0.3, 1);
+  }
+}
+
 /* ========== PREMIUM FORM CONTROLS ========== */
 input[type="text"],
 input[type="email"],
@@ -189,6 +331,157 @@ textarea:focus {
   -webkit-text-fill-color: transparent;
 }
 
+/* ========== MODALS, DRAWERS & POPOVERS ========== */
+:is(.modal-content, .onboard-modal-box, .re-dialog) {
+  animation: infinityModalSpring 0.26s cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+:is(.notification-dropdown, .user-dropdown, .industry-switcher-dropdown, .filter-panel-overlay) {
+  animation: infinityDropdownIn 0.2s cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+/* ========== UNIVERSAL CARD & BUTTON INTERACTIONS ========== */
+:is(
+  .ep-card,
+  .kpi-card,
+  .stat-card,
+  .usage-card,
+  .plan-card,
+  .tm-card,
+  .intg-card,
+  .daily-emp-card,
+  .daily-kpi-card,
+  .chart-card,
+  .activity-card,
+  .bh-card,
+  .re-property-card,
+  .re-stat-card
+) {
+  position: relative;
+  overflow: hidden;
+  transition: transform 0.22s cubic-bezier(0.16, 1, 0.3, 1),
+              box-shadow 0.22s ease,
+              border-color 0.2s ease;
+}
+
+:is(
+  .kpi-card,
+  .stat-card,
+  .usage-card,
+  .tm-card,
+  .daily-kpi-card,
+  .re-stat-card,
+  .workspace-metrics > div
+)::after {
+  content: '';
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 3px;
+  background: linear-gradient(90deg, #4f46e5 0%, #06b6d4 100%);
+  transform: scaleX(0);
+  transform-origin: left center;
+  opacity: 0;
+  transition: transform 0.28s cubic-bezier(0.16, 1, 0.3, 1), opacity 0.22s ease;
+  pointer-events: none;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  :root:not(.reduce-motion) :is(
+    .kpi-card,
+    .stat-card,
+    .usage-card,
+    .tm-card,
+    .daily-kpi-card,
+    .re-stat-card,
+    .workspace-metrics > div
+  ):hover::after {
+    transform: scaleX(1);
+    opacity: 1;
+  }
+
+  :root:not(.reduce-motion) :is(.kpi-card, .daily-kpi-card, .usage-card, .re-stat-card):hover :is(.kpi-icon, .daily-kpi-icon, .usage-icon, .re-stat-icon) {
+    transform: scale(1.1) rotate(-3deg);
+    transition: transform 0.22s cubic-bezier(0.16, 1, 0.3, 1);
+  }
+
+  :root:not(.reduce-motion) :is(
+    .ep-card,
+    .kpi-card,
+    .stat-card,
+    .usage-card,
+    .plan-card,
+    .tm-card,
+    .intg-card,
+    .daily-emp-card,
+    .daily-kpi-card,
+    .chart-card,
+    .activity-card,
+    .bh-card,
+    .re-property-card,
+    .re-stat-card
+  ):hover {
+    transform: translateY(-2.5px);
+    box-shadow: 0 12px 26px -6px rgba(15, 23, 42, 0.1);
+    border-color: rgba(99, 102, 241, 0.32) !important;
+  }
+
+  :root[data-theme='dark']:not(.reduce-motion) :is(
+    .ep-card,
+    .kpi-card,
+    .stat-card,
+    .usage-card,
+    .plan-card,
+    .tm-card,
+    .intg-card,
+    .daily-emp-card,
+    .daily-kpi-card,
+    .chart-card,
+    .activity-card,
+    .bh-card,
+    .re-property-card,
+    .re-stat-card
+  ):hover {
+    box-shadow: 0 14px 28px -6px rgba(2, 6, 23, 0.55);
+    border-color: rgba(129, 140, 248, 0.42) !important;
+  }
+}
+
+:is(
+  .btn,
+  .plan-action-btn,
+  .daily-preset-pill,
+  .employee-tracker-pill,
+  .sa-tab-btn,
+  .intg-tab,
+  .ep-tab-btn,
+  .calendar-type-pill,
+  .re-tab,
+  .lb-switch button
+) {
+  transition: transform 0.16s cubic-bezier(0.16, 1, 0.3, 1),
+              background-color 0.18s ease,
+              border-color 0.18s ease,
+              box-shadow 0.18s ease,
+              color 0.18s ease;
+}
+
+:is(
+  .btn,
+  .plan-action-btn,
+  .daily-preset-pill,
+  .employee-tracker-pill,
+  .sa-tab-btn,
+  .intg-tab,
+  .ep-tab-btn,
+  .calendar-type-pill,
+  .re-tab,
+  .lb-switch button
+):active:not(:disabled) {
+  transform: scale(0.98);
+}
+
 /* ========== MICRO-INTERACTIONS ========== */
 .infinity-hover-glow:hover {
   box-shadow: 0 8px 24px -2px rgba(99, 102, 241, 0.35);
@@ -207,4 +500,91 @@ textarea:focus {
 [data-theme='dark'] .ep-header.infinity-header {
   background: var(--bg-surface, #111622);
   border-color: rgba(255, 255, 255, 0.08);
+}
+
+/* ========== SMOOTH SCROLLBARS & SKELETON SHIMMER ========== */
+::-webkit-scrollbar {
+  width: 7px;
+  height: 7px;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  background: rgba(148, 163, 184, 0.45);
+  border-radius: 999px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: rgba(100, 116, 139, 0.7);
+}
+
+.skeleton-shimmer {
+  position: relative;
+  overflow: hidden;
+  background: rgba(148, 163, 184, 0.16);
+  border-radius: 8px;
+}
+
+.skeleton-shimmer::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  transform: translateX(-100%);
+  background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.35), transparent);
+  animation: skeletonSweep 1.3s infinite;
+}
+
+[data-theme='dark'] .skeleton-shimmer::after {
+  background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.08), transparent);
+}
+
+@keyframes skeletonSweep {
+  100% {
+    transform: translateX(100%);
+  }
+}
+
+/* Safe Mobile & Dark Mode Form Surface Defaults */
+[data-theme='dark'] .ep-card,
+[data-theme='dark'] .card {
+  background: var(--surface, #111622);
+  border-color: rgba(255, 255, 255, 0.08);
+}
+
+@media (max-width: 640px) {
+  .infinity-stat-card {
+    padding: 16px;
+  }
+
+  .ep-header,
+  .page-header,
+  .employee-page-header {
+    padding-bottom: 12px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .page-content > *,
+  .main-content > *,
+  :is(
+    .workspace-metrics,
+    .kpi-grid,
+    .daily-kpi-grid,
+    .usage-grid,
+    .pricing-cards-grid,
+    .tenants-metrics-grid,
+    .stats-grid-premium,
+    .re-stats,
+    .bh-metrics-grid,
+    .saas-onboarding-steps
+  ) > *,
+  :is(.modal-content, .onboard-modal-box, .re-dialog, .notification-dropdown, .user-dropdown, .industry-switcher-dropdown, .filter-panel-overlay),
+  .skeleton-shimmer::after,
+  .notification-badge,
+  .lb-due[data-rank="0"] svg {
+    animation: none !important;
+  }
 }

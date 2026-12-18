@@ -235,3 +235,18 @@ table tbody tr:hover {
   }
 }
 
+@media (prefers-reduced-motion: reduce) {
+  .animate-fade-in,
+  .animate-fade-out,
+  .animate-slide-in-right,
+  .animate-slide-in-left,
+  .animate-slide-in-up,
+  .animate-slide-in-down,
+  .animate-scale-in,
+  .animate-pulse,
+  .live-pulse-dot {
+    animation: none !important;
+    transition: none !important;
+  }
+}
+

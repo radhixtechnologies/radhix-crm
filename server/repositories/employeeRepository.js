@@ -30,7 +30,21 @@ class EmployeeRepository {
       queryFilters.deletedAt = null;
     }
 
-    let query = Employee.find(queryFilters);
+    // Sort linked names before taking a page, keeping the original employee filters.
+    let ordered;
+    if (sort?.['user.name']) {
+      const rows = await Employee.aggregate([
+        { $match: Employee.find(queryFilters).cast(Employee) },
+        { $project: { user: 1 } },
+        { $lookup: { from: User.collection.name, localField: 'user', foreignField: '_id',
+          as: 'account', pipeline: [{ $project: { name: 1 } }] } },
+        { $sort: { 'account.name': sort['user.name'], _id: 1 } },
+        { $skip: skip }, { $limit: limit },
+      ]).collation({ locale: 'en', strength: 2 });
+      ordered = new Map(rows.map((row, index) => [String(row._id), index]));
+      if (!ordered.size) return [];
+    }
+    let query = Employee.find(ordered ? { $and: [queryFilters, { _id: { $in: [...ordered.keys()] } }] } : queryFilters);
 
     // Select specific fields if provided
     if (select) {
@@ -40,11 +54,16 @@ class EmployeeRepository {
     // Populate relations
     if (populate) {
       const populateFields = populate.split(' ').map(field => {
-        if (field === 'user') return { path: 'user', select: 'name email avatar' };
+        if (field === 'user') return { path: 'user', select: 'name email avatar role' };
         if (field === 'manager') return { path: 'manager', select: 'employeeId designation department user' };
         return field;
       });
       query = query.populate(populateFields);
+    }
+
+    if (ordered) {
+      const rows = await query.exec();
+      return rows.sort((a,b) => ordered.get(String(a._id)) - ordered.get(String(b._id)));
     }
 
     // Apply sorting
@@ -75,7 +94,7 @@ class EmployeeRepository {
 
     if (populate) {
       const populateFields = populate.split(' ').map(field => {
-        if (field === 'user') return { path: 'user', select: 'name email avatar' };
+        if (field === 'user') return { path: 'user', select: 'name email avatar role' };
         if (field === 'manager') return { path: 'manager', select: 'employeeId designation department user' };
         if (field === 'documents.uploadedBy') return { path: 'documents.uploadedBy', select: 'name email' };
         return field;
@@ -93,7 +112,7 @@ class EmployeeRepository {
    */
   async findByUserId(userId) {
     return await Employee.findOne({ user: userId, deletedAt: null })
-      .populate('user', 'name email avatar')
+      .populate('user', 'name email avatar role')
       .populate('manager', 'employeeId designation')
       .exec();
   }
@@ -141,7 +160,7 @@ class EmployeeRepository {
 
     if (populate) {
       const populateFields = populate.split(' ').map(field => {
-        if (field === 'user') return { path: 'user', select: 'name email avatar' };
+        if (field === 'user') return { path: 'user', select: 'name email avatar role' };
         if (field === 'manager') return { path: 'manager', select: 'employeeId designation department user' };
         return field;
       });

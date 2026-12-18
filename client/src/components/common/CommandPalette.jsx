@@ -214,7 +214,7 @@ const CommandPalette = () => {
         const current = document.documentElement.getAttribute('data-theme') || 'light';
         const next = current === 'dark' ? 'light' : 'dark';
         document.documentElement.setAttribute('data-theme', next);
-        localStorage.setItem('theme', next);
+        window.dispatchEvent(new CustomEvent('workspace-theme', { detail: next }));
       },
     },
   ].filter((item) => item.allowed);
@@ -224,6 +224,7 @@ const CommandPalette = () => {
     { id: 'page-dashboard', title: 'Dashboard Overview', subtitle: 'Your personal or role workspace overview', icon: FiLayers, path: '/dashboard', category: 'Pages', allowed: true },
     { id: 'page-daily-updates', title: 'Daily Work Updates', subtitle: 'Team daily accomplishments and sprint check-ins', icon: FiActivity, path: '/employees/daily-updates', category: 'Pages', allowed: true },
     { id: 'page-projects', title: 'Projects & Tasks Board', subtitle: 'Manage projects, milestones, sprints & assignments', icon: FiBriefcase, path: '/projects', category: 'Pages', allowed: true },
+    { id: 'page-planner', title: 'Sales planner', subtitle: 'Forecast revenue and prioritize lead follow-ups', icon: FiTrendingUp, path: '/sales/planner', category: 'Pages', allowed: canAccessSales },
     { id: 'page-sales', title: 'Sales Pipeline & Funnel', subtitle: 'Deals Kanban, leads tracking, proposals & contracts', icon: FiTrendingUp, path: '/sales', category: 'Pages', allowed: canAccessSales },
     { id: 'page-finance', title: 'Finance & Invoices Hub', subtitle: 'Invoices, expenses, payroll & client statements', icon: FiFileText, path: '/finance', category: 'Pages', allowed: canAccessFinance },
     { id: 'page-hrm', title: 'HRM & Employee Directory', subtitle: 'Team profiles, departments, hierarchy & contact info', icon: FiUsers, path: '/hrm/directory', category: 'Pages', allowed: canAccessHrm },
@@ -239,6 +240,7 @@ const CommandPalette = () => {
   // Toggle open/close listeners
   useEffect(() => {
     const handleKeyDown = (e) => {
+      if (document.querySelector('dialog[open]')) return;
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
         e.preventDefault();
         setIsOpen((prev) => !prev);
@@ -272,31 +274,37 @@ const CommandPalette = () => {
 
   // Debounced search across API when query length >= 2
   useEffect(() => {
-    if (!query || query.trim().length < 2) {
+    if (!isOpen || !query || query.trim().length < 2) {
       setSearchResults(null);
       setSearching(false);
       return;
     }
 
+    let cancelled = false;
     setSearching(true);
     const timer = setTimeout(async () => {
       try {
         const res = await searchService.globalSearch(query.trim());
+        if (cancelled) return;
         if (res?.data?.success && res.data.data) {
           setSearchResults(res.data.data);
         } else {
           setSearchResults(null);
         }
       } catch (err) {
+        if (cancelled) return;
         console.error('Command palette search failed:', err);
         setSearchResults(null);
       } finally {
-        setSearching(false);
+        if (!cancelled) setSearching(false);
       }
     }, 250);
 
-    return () => clearTimeout(timer);
-  }, [query]);
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+  }, [query, isOpen]);
 
   // Filter actions based on query and selected filter
   const qLower = query.toLowerCase().trim();

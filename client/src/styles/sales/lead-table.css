@@ -280,7 +280,8 @@
   transition: all 0.2s ease;
 }
 
-.lead-table tr:hover .actions-group {
+.lead-table tr:hover .actions-group,
+.lead-table tr:focus-within .actions-group {
   opacity: 1;
   transform: translateX(0);
 }
@@ -292,7 +293,7 @@
   padding: 8px;
   border-radius: 6px;
   cursor: pointer;
-  transition: all 0.2s;
+  transition: transform 0.18s cubic-bezier(0.16, 1, 0.3, 1), background-color 0.18s ease, color 0.18s ease;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -302,6 +303,7 @@
 .btn-icon-ghost:hover {
   background: var(--surface-hover);
   color: var(--primary-color);
+  transform: scale(1.1);
 }
 
 .btn-icon-ghost.danger:hover {

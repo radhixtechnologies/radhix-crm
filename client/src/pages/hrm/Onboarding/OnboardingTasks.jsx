@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react';
+import { useCallback, useState, useEffect } from 'react';
 import { useParams } from 'react-router-dom';
 import { FiCheck, FiClock, FiAlertCircle } from 'react-icons/fi';
 import { hrmService } from '../../../services/hrmService';
@@ -11,11 +11,7 @@ const OnboardingTasks = () => {
   const [tasks, setTasks] = useState([]);
   const [loading, setLoading] = useState(true);
 
-  useEffect(() => {
-    fetchTasks();
-  }, [employeeId]);
-
-  const fetchTasks = async () => {
+  const fetchTasks = useCallback(async () => {
     try {
       const res = await hrmService.getOnboardingTasks(employeeId);
       if (res.data.success) {
@@ -26,7 +22,11 @@ const OnboardingTasks = () => {
     } finally {
       setLoading(false);
     }
-  };
+  }, [employeeId]);
+
+  useEffect(() => {
+    fetchTasks();
+  }, [employeeId, fetchTasks]);
 
   const handleCompleteTask = async (taskId) => {
     try {

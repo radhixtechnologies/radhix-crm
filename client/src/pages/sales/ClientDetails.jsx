@@ -1,3 +1,7 @@
+import Draft from './FollowUpDraft';
+import { customerEvents } from '../../utils/salesActions.mjs';
+import { accountSummary, totals } from '../../utils/salesBoard.mjs';
+import '../../components/Sales/LeadKanban.css';
 import { useState, useEffect } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import {
@@ -13,7 +17,14 @@ import '../../styles/sales/lead-details.css';
 
 const ClientDetails = () => {
     const { id } = useParams();
+    return <ClientProfile key={id} id={id} />;
+};
+
+function ClientProfile({ id }) {
     const navigate = useNavigate();
+    const [term, setTerm] = useState('');
+    const [kind, setKind] = useState('All');
+    const [limit, setLimit] = useState(10);
     const [client, setClient] = useState(null);
     const [loading, setLoading] = useState(true);
     const [showFollowUpModal, setShowFollowUpModal] = useState(false);
@@ -58,6 +69,10 @@ const ClientDetails = () => {
     if (loading) return <div className="loading-container"><Loader /></div>;
     if (!client) return <div className="error-state">Client not found</div>;
 
+    const { deals, open, won, latest } = accountSummary(client);
+    const events = customerEvents(client.notes, deals, term, kind);
+    const amounts = records => totals(records).map(([currency, amount]) => formatCurrency(amount, currency)).join(' / ') || 'None';
+
     return (
         <div className="lead-details-page">
 
@@ -96,11 +111,34 @@ const ClientDetails = () => {
                 </div>
             </header>
 
-            {/* MAIN LAYOUT: 2 Columns */}
+            <section aria-label="Customer overview" className="lb-overview">
+                <div>Open deals ({open.length})<strong>{amounts(open)}</strong></div>
+                <div>Won deals ({won.length})<strong>{amounts(won)}</strong></div>
+                <div>Contacts<strong>{client.contacts?.length || 0}</strong></div>
+                <div>Latest note<strong>{latest ? formatDate(latest) : 'No notes'}</strong></div>
+            </section>
             <main className="details-grid">
 
                 {/* LEFT COLUMN (~65%) */}
                 <div className="left-column">
+
+                    <section className="sp-block customer-events">
+                        <h2>Customer timeline</h2>
+                        <div className="sp-controls">
+                            <input type="search" placeholder="Search notes and deals" aria-label="Search notes and deals"
+                                value={term} onChange={e => { setTerm(e.target.value); setLimit(10); }} />
+                            <select aria-label="Timeline type" value={kind} onChange={e => { setKind(e.target.value); setLimit(10); }}>
+                                <option value="All">All events</option><option value="Note">Notes</option><option value="Deal">Deals</option>
+                            </select>
+                        </div>
+                        <small aria-live="polite">{events.length} matching events</small>
+                        {events.slice(0, limit).map((item, i) => <article key={i}>
+                            <small>{item.type} / {item.date ? formatDate(item.date) : 'Date unavailable'}</small>
+                            {item.id ? <button type="button" onClick={() => navigate('/sales/deals/' + item.id)}>{item.text}</button> : <p>{item.text}</p>}
+                        </article>)}
+                        {events.length > limit && <button className="btn btn-outline" onClick={() => setLimit(n => n + 10)}>Show more</button>}
+                        <Draft row={{ name: client.name, email: client.email, phone: client.phone, status: open.length ? 'qualified' : 'contacted' }} enabled={false} />
+                    </section>
 
                     {/* CONTACT PERSONS */}
                     <div className="card details-card">
@@ -198,9 +236,9 @@ const ClientDetails = () => {
                             <h3>Linked Deals</h3>
                         </div>
                         <div className="card-body">
-                            {((client.linkedDeals && client.linkedDeals.length > 0) || (client.deals && client.deals.length > 0)) ? (
+                            {deals.length > 0 ? (
                                 <div className="info-list-compact">
-                                    {(client.linkedDeals || client.deals || []).map((deal) => (
+                                    {deals.map((deal) => (
                                         <div key={deal._id} className="info-item-compact clickable" onClick={() => navigate(`/sales/deals/${deal._id}`)}>
                                             <div className="info-item-left" style={{ flex: 1 }}>
                                                 <span className="contact-value" style={{ fontWeight: 600 }}>{deal.name || deal.title}</span>

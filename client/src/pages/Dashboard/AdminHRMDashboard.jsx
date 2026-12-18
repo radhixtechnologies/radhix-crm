@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react';
+import { useCallback, useState, useEffect } from 'react';
 
 import { hrmService } from '../../services/hrmService';
 import { dashboardService } from '../../services/dashboardService';
@@ -38,7 +38,7 @@ import '../../styles/infinity-edition.css';
 import '../../styles/dashboard/superadmin-dashboard-new.css';
 
 const AdminHRMDashboard = () => {
-  
+
   const [loading, setLoading] = useState(true);
   const [activeTab, setActiveTab] = useState('summary');
   const [activityPage, setActivityPage] = useState(1);
@@ -52,15 +52,7 @@ const AdminHRMDashboard = () => {
   const [notifications, setNotifications] = useState(null);
   const [activityLog, setActivityLog] = useState(null);
 
-  useEffect(() => {
-    fetchAllData();
-  }, []);
-
-  useEffect(() => {
-    fetchActivityLog();
-  }, [activityPage]);
-
-  const fetchAllData = async () => {
+  const fetchAllData = useCallback(async () => {
     try {
       setLoading(true);
 
@@ -94,15 +86,19 @@ const AdminHRMDashboard = () => {
         systemAlerts: null,
       });
 
-      await fetchActivityLog();
+
     } catch (error) {
       console.error('Error fetching HRM dashboard data:', error);
     } finally {
       setLoading(false);
     }
-  };
+  }, []);
 
-  const fetchActivityLog = async () => {
+  useEffect(() => {
+    fetchAllData();
+  }, [fetchAllData]);
+
+  const fetchActivityLog = useCallback(async () => {
     try {
       const res = await dashboardService.getActivityLog({ page: activityPage, limit: 10 }).catch(() => ({ data: { success: false } }));
       if (res.data?.success) {
@@ -114,7 +110,11 @@ const AdminHRMDashboard = () => {
     } catch (error) {
       console.error('Error fetching activity log:', error);
     }
-  };
+  }, [activityPage]);
+
+  useEffect(() => {
+    fetchActivityLog();
+  }, [activityPage, fetchActivityLog]);
 
   if (loading) return <Loader />;
 
@@ -154,13 +154,8 @@ const AdminHRMDashboard = () => {
   const jobsChange = calculateChange(recentJobs.length, previousJobs.length);
 
   // Calculate application trends
-  
-  
-  
 
   // Mock changes for interviews and onboarding (can be enhanced with real data)
-  
-  
 
   // Prepare chart data from real data
   // Job Postings Growth Trend (last 6 months)
@@ -253,10 +248,8 @@ const AdminHRMDashboard = () => {
     }));
 
   // Application Status Summary (from leaveSummary if available, otherwise use applications)
-  
 
   // Top Job Postings
-  
 
   // Toggle Quick Actions on mobile
   const toggleQuickActions = () => {
@@ -289,7 +282,7 @@ const AdminHRMDashboard = () => {
           </div>
 
           <div style={{ display: 'flex', gap: '12px' }}>
-            <button className="btn-outline-sm" onClick={fetchAllData}><FiActivity /> Refresh Insights</button>
+            <button className="btn-outline-sm" onClick={() => { fetchAllData(); fetchActivityLog(); }}><FiActivity /> Refresh Insights</button>
             <button className="btn-primary-sm" onClick={toggleQuickActions}><FiZap /> HR Actions</button>
           </div>
         </header>

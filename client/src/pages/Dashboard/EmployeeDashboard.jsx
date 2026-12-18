@@ -269,8 +269,8 @@ const EmployeeDashboard = () => {
           {activeTab === 'payroll' && (
             <>
               <KPIBadge icon={<FiTrendingUp />} label="Last Net Pay" value={formatCurrency(salarySlip?.netSalary || 0)} color="green" />
-              <KPIBadge icon={<FiCalendar />} label="Last Paid" value={salarySlip?.year && salarySlip?.month ? new Date(salarySlip.year, salarySlip.month - 1).toLocaleDateString('en-US', { month: 'short', year: 'numeric' }) : 'N/A'} color="blue" />
-              <KPIBadge icon={<FiFileText />} label="Deductions" value={formatCurrency(typeof salarySlip?.deductions === 'object' ? (salarySlip?.deductions?.total || 0) : (salarySlip?.deductions || 0))} color="orange" />
+              <KPIBadge icon={<FiCalendar />} label="Latest slip period" value={salarySlip?.year && salarySlip?.month ? new Date(salarySlip.year, salarySlip.month - 1).toLocaleDateString('en-US', { month: 'short', year: 'numeric' }) : 'N/A'} color="blue" />
+              <KPIBadge icon={<FiFileText />} label="Deductions" value={formatCurrency(typeof salarySlip?.deductions === 'object' ? (salarySlip?.deductions?.totalDeductions ?? salarySlip?.deductions?.total ?? 0) : (salarySlip?.deductions || 0))} color="orange" />
               <KPIBadge icon={<FiClock />} label="Slips Available" value={formatNumber(displaySlips.length)} color="purple" />
             </>
           )}
@@ -435,14 +435,14 @@ const EmployeeDashboard = () => {
               <div className="ep-card-header"><div className="ep-card-title">Recent Salary Slips</div></div>
               <div className="ep-card-body" style={{ padding: 0 }}>
                 <table className="ep-table">
-                  <thead><tr><th>Month</th><th>Gross Salary</th><th>Deductions</th><th>Net Pay</th><th>Action</th></tr></thead>
+                  <thead><tr><th>Month</th><th>Gross Salary</th><th>Deductions</th><th>Net Pay</th><th>Status</th><th>Action</th></tr></thead>
                   <tbody>
                     {displaySlips.length > 0 ? displaySlips.map((slip, idx) => {
                       const monthLabel = slip.year && slip.month
                         ? new Date(slip.year, slip.month - 1).toLocaleDateString('en-US', { month: 'short', year: 'numeric' })
                         : 'N/A';
                       const deductionsAmount = typeof slip.deductions === 'object'
-                        ? (slip.deductions?.total || 0)
+                        ? (slip.deductions?.totalDeductions ?? slip.deductions?.total ?? 0)
                         : (slip.deductions || 0);
                       return (
                         <tr key={slip._id || idx}>
@@ -450,6 +450,7 @@ const EmployeeDashboard = () => {
                           <td>{formatCurrency(slip.grossSalary || 0)}</td>
                           <td>{formatCurrency(deductionsAmount)}</td>
                           <td style={{ fontWeight: 700, color: '#10b981' }}>{formatCurrency(slip.netSalary || 0)}</td>
+                          <td>{slip.status || 'Unknown'}</td>
                           <td>
                             <button className="btn-primary-sm" onClick={() => navigate('/employees/salary-slips')}>
                               View Slips
@@ -459,7 +460,7 @@ const EmployeeDashboard = () => {
                       );
                     }) : (
                       <tr>
-                        <td colSpan="5" style={{ textAlign: 'center', padding: '24px', color: '#6b7280' }}>
+                        <td colSpan="6" style={{ textAlign: 'center', padding: '24px', color: '#6b7280' }}>
                           No salary slips generated yet.
                         </td>
                       </tr>

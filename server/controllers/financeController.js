@@ -87,31 +87,46 @@ exports.getInvoices = async (req, res) => {
     let query = {};
 
     if (status) query.status = status;
-    if (startDate && endDate) {
-      query.issueDate = {
-        $gte: new Date(startDate),
-        $lte: new Date(endDate),
-      };
+    if (startDate || endDate) {
+      const from = startDate && new Date(startDate);
+      const to = endDate && new Date(endDate);
+      if (to && /^\d{4}-\d{2}-\d{2}$/.test(endDate)) to.setUTCHours(23, 59, 59, 999);
+      if ((from && !Number.isFinite(+from)) || (to && !Number.isFinite(+to)) || (from && to && from > to)) {
+        return res.status(400).json({ success: false, message: 'Invalid invoice date range' });
+      }
+      query.issueDate = {};
+      if (from) query.issueDate.$gte = from;
+      if (to) query.issueDate.$lte = to;
     }
-
-    if (search) {
-      query.$or = [
-        { invoiceNumber: { $regex: escapeRegex(String(search).trim()), $options: 'i' } },
-      ];
+    if (String(search || '').trim()) {
+      const pattern = new RegExp(escapeRegex(String(search).trim()), 'i');
+      const clients = await Client.distinct('_id', { $or: [{ name: pattern }, { company: pattern }, { email: pattern }] });
+      query.$or = [{ invoiceNumber: pattern }, { client: { $in: clients } }];
     }
-
     query = await applyTenantScope(query, req.user, 'default');
-
-    const invoices = await Invoice.find(query)
-      .populate('client', 'name company email')
-      .populate('createdBy', 'name email')
-      .sort({ createdAt: -1 });
-
-    res.status(200).json({
-      success: true,
-      count: invoices.length,
-      data: invoices,
-    });
+    const list = Invoice.find(query).populate('client', 'name company email')
+      .populate('createdBy', 'name email').sort({ createdAt: -1, _id: -1 });
+    // Existing reports request the full result without a page number.
+    if (req.query.page === undefined) {
+      const data = await list;
+      return res.json({ success: true, count: data.length, data });
+    }
+    const page = Number(req.query.page);
+    const limit = Number(req.query.limit || 10);
+    if (!Number.isSafeInteger(page) || page < 1 || !Number.isSafeInteger(limit) || limit < 1 || limit > 500) {
+      return res.status(400).json({ success: false, message: 'Invalid invoice page or limit' });
+    }
+    const [data, totals] = await Promise.all([
+      list.skip((page - 1) * limit).limit(limit),
+      Invoice.aggregate([
+        { $match: Invoice.find(query).cast(Invoice) },
+        { $group: { _id: null, total: { $sum: 1 }, totalAmount: { $sum: '$total' },
+          paidAmount: { $sum: '$amountPaid' }, pendingAmount: { $sum: '$balanceDue' } } },
+      ]),
+    ]);
+    const summary = totals[0] || { total: 0, totalAmount: 0, paidAmount: 0, pendingAmount: 0 };
+    res.json({ success: true, data, count: data.length, total: summary.total, summary,
+      pages: Math.ceil(summary.total / limit), page, limit });
   } catch (error) {
     res.status(500).json({
       success: false,

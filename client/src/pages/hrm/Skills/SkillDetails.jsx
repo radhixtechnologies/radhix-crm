@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import { FiArrowLeft, FiAward, FiBook, FiCheckCircle, FiActivity } from 'react-icons/fi';
 import { hrmService } from '../../../services/hrmService';
@@ -12,11 +12,7 @@ const SkillDetails = () => {
     const [loading, setLoading] = useState(true);
     const [error, setError] = useState('');
 
-    useEffect(() => {
-        fetchSkillDetails();
-    }, [id]);
-
-    const fetchSkillDetails = async () => {
+    const fetchSkillDetails = useCallback(async () => {
         try {
             setLoading(true);
             const res = await hrmService.getSkill(id);
@@ -26,7 +22,11 @@ const SkillDetails = () => {
         } finally {
             setLoading(false);
         }
-    };
+    }, [id]);
+
+    useEffect(() => {
+        fetchSkillDetails();
+    }, [fetchSkillDetails, id]);
 
     const getProficiencyColor = (level) => {
         if (level >= 8) return '#10b981';

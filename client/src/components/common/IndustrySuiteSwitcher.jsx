@@ -93,6 +93,7 @@ const IndustrySuiteSwitcher = () => {
         className={`industry-switcher-btn ${isOpen ? 'open' : ''} ${!isAllSuites ? 'has-active' : ''}`}
         onClick={handleButtonClick}
         title={isSingleSuiteTenant ? `Open ${activeLabel}` : 'Switch Business Vertical'}
+        aria-label={activeLabel}
         aria-expanded={isOpen}
       >
         <span className="switcher-emoji">{activeEmoji}</span>

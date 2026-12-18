@@ -1,3 +1,4 @@
+import { useLanguage } from '../../utils/language';
 import { useState, useEffect, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { notificationService } from '../../services/notificationService';
@@ -6,6 +7,7 @@ import { FiBell, FiCheck, FiX, FiTrash2 } from 'react-icons/fi';
 import '../../styles/dashboard.css';
 
 const NotificationDropdown = ({ isOpen, onClose }) => {
+  const { t } = useLanguage();
   const navigate = useNavigate();
   const [notifications, setNotifications] = useState([]);
   const [, setUnreadCount] = useState(0);
@@ -19,16 +21,7 @@ const NotificationDropdown = ({ isOpen, onClose }) => {
     }
   }, [isOpen]);
 
-  useEffect(() => {
-    // Poll for new notifications every 30 seconds
-    const interval = setInterval(() => {
-      if (!isOpen) {
-        fetchUnreadCount();
-      }
-    }, 30000);
 
-    return () => clearInterval(interval);
-  }, [isOpen]);
 
   const fetchNotifications = async () => {
     try {
@@ -57,7 +50,8 @@ const NotificationDropdown = ({ isOpen, onClose }) => {
 
   const handleMarkAsRead = async (id) => {
     try {
-      await notificationService.markAsRead(id);
+      const result = await notificationService.markAsRead(id);
+      if (!result.queued) window.dispatchEvent(new Event('notifications-changed'));
       setNotifications(prev => prev.map(n => n._id === id ? { ...n, isRead: true } : n));
       setUnreadCount(prev => Math.max(0, prev - 1));
     } catch (error) {
@@ -66,19 +60,9 @@ const NotificationDropdown = ({ isOpen, onClose }) => {
   };
 
   const handleNotificationClick = async (notification) => {
-    // Delete the notification when clicked
-    try {
-      await notificationService.deleteNotification(notification._id);
-      setNotifications(prev => prev.filter(n => n._id !== notification._id));
-      if (!notification.isRead) {
-        setUnreadCount(prev => Math.max(0, prev - 1));
-      }
-    } catch (error) {
-      console.error('Error deleting notification:', error);
-    }
+    if (!notification.isRead) await handleMarkAsRead(notification._id);
 
-    // Navigate to actionUrl if exists
-    if (notification.actionUrl) {
+    if (notification.actionUrl && navigator.onLine) {
       onClose(); // Close dropdown
       navigate(notification.actionUrl);
     }
@@ -87,6 +71,7 @@ const NotificationDropdown = ({ isOpen, onClose }) => {
   const handleMarkAllAsRead = async () => {
     try {
       await notificationService.markAllAsRead();
+      window.dispatchEvent(new Event('notifications-changed'));
       setNotifications(prev => prev.map(n => ({ ...n, isRead: true })));
       setUnreadCount(0);
     } catch (error) {
@@ -97,6 +82,7 @@ const NotificationDropdown = ({ isOpen, onClose }) => {
   const handleDelete = async (id) => {
     try {
       await notificationService.deleteNotification(id);
+      window.dispatchEvent(new Event('notifications-changed'));
       const notification = notifications.find(n => n._id === id);
       setNotifications(prev => prev.filter(n => n._id !== id));
       if (notification && !notification.isRead) {
@@ -138,10 +124,10 @@ const NotificationDropdown = ({ isOpen, onClose }) => {
   return (
     <div ref={dropdownRef} className={`notification-dropdown ${isOpen ? 'open' : ''}`}>
       <div className="notification-dropdown-header">
-        <h3>Notifications</h3>
+        <h3>{t('Notifications')}</h3>
         {notifications.some(n => !n.isRead) && (
           <button className="btn btn-sm btn-link" onClick={handleMarkAllAsRead}>
-            Mark all as read
+            {t('Mark all as read')}
           </button>
         )}
       </div>
@@ -198,7 +184,7 @@ const NotificationDropdown = ({ isOpen, onClose }) => {
           ))
         ) : (
           <div style={{ padding: '40px', textAlign: 'center', color: 'var(--text-secondary)' }}>
-            No notifications
+            {t('No notifications')}
           </div>
         )}
       </div>
@@ -206,7 +192,7 @@ const NotificationDropdown = ({ isOpen, onClose }) => {
       {notifications.length > 0 && (
         <div className="notification-dropdown-footer">
           <button className="btn btn-sm btn-link" onClick={() => window.location.href = '/notifications'}>
-            View all
+            {t('View all')}
           </button>
         </div>
       )}

@@ -39,6 +39,10 @@ const populateTaskDoc = async (task) => {
 exports.getTasks = asyncHandler(async (req, res) => {
   let { query, options: queryOptions } = buildQuery.buildTaskQuery(req.query);
 
+  if (['in_progress', 'in-progress'].includes(req.query.status)) {
+    query.status = { $in: ['in_progress', 'in-progress'] };
+  }
+
   const roleCategory = getRoleCategory(req.user);
 
   if (roleCategory === 'employee') {
@@ -144,26 +148,8 @@ exports.getTasks = asyncHandler(async (req, res) => {
  * @access  Private (All roles - employees can create tasks for themselves)
  */
 exports.createTask = asyncHandler(async (req, res) => {
-  const { assignedTo, ...taskData } = req.body;
-
-  const normalizedStatusMap = {
-    pending: 'pending',
-    created: 'created',
-    completed: 'completed',
-    'in_progress': 'in_progress',
-    'in-progress': 'in-progress',
-    submitted: 'submitted_for_approval',
-    submitted_for_approval: 'submitted_for_approval',
-    'approved_by_admin': 'approved_by_admin',
-    'approved_by_superadmin': 'approved_by_superadmin',
-    'rejected_by_admin': 'rejected_by_admin',
-    'rejected_by_superadmin': 'rejected_by_superadmin',
-  };
-
-  if (taskData.status) {
-    taskData.status = normalizedStatusMap[taskData.status] || taskData.status;
-  }
-
+  const { assignedTo, title, description, priority, dueDate, department } = req.body;
+  const taskData = { title, description, priority, dueDate, department };
   let assignedToId;
   const roleCategory = getRoleCategory(req.user);
 
@@ -246,7 +232,7 @@ exports.updateTask = asyncHandler(async (req, res) => {
       if (hasDisallowedKey) {
         throw new AppError('Approved tasks can only be updated in progress or completed', 400);
       }
-      if (req.body.status && !['in_progress', 'completed'].includes(req.body.status)) {
+      if (req.body.status && !['in_progress', 'in-progress', 'completed'].includes(req.body.status)) {
         throw new AppError('Approved tasks can only move to in_progress or completed', 400);
       }
     }
@@ -261,17 +247,22 @@ exports.updateTask = asyncHandler(async (req, res) => {
     // Super admin has full authority within tenant scope
   }
 
-  const restrictedFields = ['createdBy', 'roleOfCreator', 'approvedBy', 'approvalDate', 'submittedAt'];
-  restrictedFields.forEach(field => {
-    if (req.body[field] !== undefined) {
-      delete req.body[field];
-    }
-  });
-
-  Object.keys(req.body).forEach(key => {
-    task[key] = req.body[key];
-  });
-
+  // Approvals, creator, assignment and completion metadata belong to their own workflow.
+  const editable = ['title', 'description', 'priority', 'dueDate', 'department', 'status'];
+  if (Object.keys(req.body).some(key => !editable.includes(key))) {
+    throw new AppError('Unsupported task update field', 400);
+  }
+  if ('status' in req.body && !['in_progress', 'in-progress', 'completed', 'pending'].includes(req.body.status)) {
+    throw new AppError('Use the approval workflow to change this status', 400);
+  }
+  if (['submitted_for_approval', 'rejected_by_admin', 'rejected_by_superadmin'].includes(task.status)) {
+    throw new AppError('This task is not editable in its current state', 409);
+  }
+  if (req.body.title !== undefined && (typeof req.body.title !== 'string' || !req.body.title.trim())) {
+    throw new AppError('Task title is required', 400);
+  }
+  Object.assign(task, req.body);
+  if (req.body.status && req.body.status !== 'completed') task.completionDate = null;
   task.updatedAt = new Date();
 
   if (req.body.status === 'completed' && !task.completionDate) {

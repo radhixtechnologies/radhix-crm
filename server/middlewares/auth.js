@@ -1,5 +1,6 @@
 const jwt = require('jsonwebtoken');
 const User = require('../models/User');
+const Session = require('../models/Session');
 const Role = require('../models/Role');
 const Company = require('../models/Company');
 const { getJwtSecret } = require('../utils/jwtSecret');
@@ -16,17 +17,28 @@ const isEmployeeRole = (role) => role === 'employee' || /_employee$/.test(role |
 exports.getRoleSlug = getRole;
 exports.isEmployeeRole = isEmployeeRole;
 
+async function activeIdentity(header) {
+  const token = header.slice(7);
+  const decoded = jwt.verify(token, getJwtSecret());
+  const session = await Session.findOne({
+    user: decoded.id, token, isActive: true, expiresAt: { $gt: new Date() },
+  }).select('_id').lean();
+  if (!session) throw new Error('Session expired');
+  return { ...decoded, sessionId: session._id };
+}
+
 exports.protect = async (req, res, next) => {
   try {
     const header = req.headers.authorization;
     if (!header || !header.startsWith('Bearer ')) return res.status(401).json({ success: false, message: 'Not authorized' });
-    const decoded = jwt.verify(header.slice(7), getJwtSecret());
+    const decoded = await activeIdentity(header);
     const user = await User.findById(decoded.id).populate({
       path: 'company',
       populate: { path: 'subscription.plan' },
     });
     if (!user || !user.isActive) return res.status(401).json({ success: false, message: 'Not authorized' });
     await hydrateUserCompanyPlan(user);
+    req.sessionId = decoded.sessionId;
     req.user = user;
     next();
   } catch (error) {
@@ -38,13 +50,14 @@ exports.optionalAuth = async (req, res, next) => {
   try {
     const header = req.headers.authorization;
     if (header && header.startsWith('Bearer ')) {
-      const decoded = jwt.verify(header.slice(7), getJwtSecret());
+      const decoded = await activeIdentity(header);
       const user = await User.findById(decoded.id).populate({
         path: 'company',
         populate: { path: 'subscription.plan' },
       });
       if (user && user.isActive) {
         await hydrateUserCompanyPlan(user);
+        req.sessionId = decoded.sessionId;
         req.user = user;
       }
     }

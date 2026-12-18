@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react';
+import { useCallback, useState, useEffect } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import { FiEdit, FiMail, FiFileText, FiDownload, FiArrowLeft, FiDollarSign, FiCheckCircle, FiClock, FiPrinter } from 'react-icons/fi';
 import { financeService, resolveServerOrigin } from '../../services/financeService';
@@ -18,11 +18,7 @@ const InvoiceDetails = () => {
   const [viewMode, setViewMode] = useState('tax-invoice'); // 'tax-invoice' | 'summary'
   const [loading, setLoading] = useState(true);
 
-  useEffect(() => {
-    fetchInvoice();
-  }, [id]);
-
-  const fetchInvoice = async () => {
+  const fetchInvoice = useCallback(async () => {
     try {
       setLoading(true);
       const res = await financeService.getInvoice(id);
@@ -36,7 +32,11 @@ const InvoiceDetails = () => {
     } finally {
       setLoading(false);
     }
-  };
+  }, [id]);
+
+  useEffect(() => {
+    fetchInvoice();
+  }, [fetchInvoice, id]);
 
   const handleGeneratePDF = async () => {
     try {

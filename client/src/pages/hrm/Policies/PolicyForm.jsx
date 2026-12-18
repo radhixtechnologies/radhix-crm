@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useCallback, useState, useEffect } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { hrmService } from '../../../services/hrmService';
 import '../../../styles/hrm/policies.css';
@@ -41,13 +41,7 @@ const PolicyForm = () => {
         },
     });
 
-    useEffect(() => {
-        if (isEditMode) {
-            fetchPolicy();
-        }
-    }, [id]);
-
-    const fetchPolicy = async () => {
+    const fetchPolicy = useCallback(async () => {
         try {
             setLoading(true);
             const response = await hrmService.getPolicy(id);
@@ -88,7 +82,13 @@ const PolicyForm = () => {
         } finally {
             setLoading(false);
         }
-    };
+    }, [id]);
+
+    useEffect(() => {
+        if (isEditMode) {
+            fetchPolicy();
+        }
+    }, [fetchPolicy, id, isEditMode]);
 
     const handleChange = (e) => {
         const { name, value, type, checked } = e.target;

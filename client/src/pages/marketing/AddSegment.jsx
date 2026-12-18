@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react';
+import { useCallback, useState, useEffect } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { FiArrowLeft, FiPlus, FiX, FiSearch } from 'react-icons/fi';
 import { marketingService } from '../../services/marketingService';
@@ -32,14 +32,6 @@ const AddSegment = () => {
             contacts: []
         }
     });
-
-
-    useEffect(() => {
-        fetchEmployees();
-        if (id) {
-            fetchSegment();
-        }
-    }, [id]);
 
     useEffect(() => {
         if (formData.type === 'static') {
@@ -81,7 +73,6 @@ const AddSegment = () => {
         }
     };
 
-
     // Predefined field options matching Lead/Contact forms
     const FIELD_OPTIONS = {
         industry: [
@@ -113,7 +104,7 @@ const AddSegment = () => {
         ]
     };
 
-    const fetchSegment = async () => {
+    const fetchSegment = useCallback(async () => {
         try {
             setFetching(true);
             const res = await marketingService.getSegment(id);
@@ -135,7 +126,14 @@ const AddSegment = () => {
         } finally {
             setFetching(false);
         }
-    };
+    }, [id, navigate]);
+
+    useEffect(() => {
+        fetchEmployees();
+        if (id) {
+            fetchSegment();
+        }
+    }, [fetchSegment, id]);
 
     const handleSubmit = async (e) => {
         e.preventDefault();

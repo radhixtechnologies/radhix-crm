@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef } from 'react';
+import { useCallback, useState, useEffect, useRef } from 'react';
 import { useAuth } from '../../context/AuthContext';
 import { employeeService } from '../../services/employeeService';
 import { FiClock, FiLogIn, FiLogOut, FiCalendar, FiUsers, FiSearch, FiFilter, FiChevronDown, FiChevronUp, FiX, FiHome, FiPlus } from 'react-icons/fi';
@@ -9,16 +9,15 @@ import dayjs from 'dayjs';
 import '../../styles/employee/attendance.css';
 
 const Attendance = () => {
-  const { user, isAdmin, isSuperAdmin, roleSlug } = useAuth();
+  const { isAdmin, isSuperAdmin, roleSlug } = useAuth();
   const canManageOldAttendance = isAdmin || isSuperAdmin || roleSlug === 'hrm_admin' || /_admin$/.test(roleSlug || '') || /_manager$/.test(roleSlug || '');
   const [showOldModal, setShowOldModal] = useState(false);
   const [attendance, setAttendance] = useState(null);
-  const [attendanceHistory, setAttendanceHistory] = useState([]);
+  const [historyRows, setAttendanceHistory] = useState([]);
   const [initialLoading, setInitialLoading] = useState(true);
   const [loading, setLoading] = useState(false);
   const [checkingIn, setCheckingIn] = useState(false);
   const [checkingOut, setCheckingOut] = useState(false);
-  const [employeeId, setEmployeeId] = useState(null);
   const [viewMode, setViewMode] = useState('my'); // 'my' or 'all'
 
   // Split state for Search (Instant/Debounced) vs Filters (Manual Apply)
@@ -76,60 +75,7 @@ const Attendance = () => {
     return `${hours}h ${minutes}m ${seconds}s`;
   };
 
-  useEffect(() => {
-    fetchEmployee();
-  }, []);
-
-  useEffect(() => {
-    if (!initialLoading) {
-      if (viewMode === 'my') {
-        fetchAttendance();
-        fetchAttendanceHistory();
-      } else if (viewMode === 'all' && (isAdmin || isSuperAdmin)) {
-        fetchAllAttendance();
-      }
-    }
-  }, [debouncedSearch, activeFilters, viewMode]);
-
   // Initial load
-  useEffect(() => {
-    if (viewMode === 'my') {
-      fetchAttendance();
-      fetchAttendanceHistory(true);
-    } else if (viewMode === 'all' && (isAdmin || isSuperAdmin)) {
-      fetchAllAttendance(true);
-    }
-  }, [employeeId, viewMode]);
-
-  const fetchEmployee = async () => {
-    try {
-      setInitialLoading(true);
-      const response = await employeeService.getEmployees();
-      if (response.data.success && response.data.data.length > 0) {
-        const userId = user?._id || user?.id;
-        const userIdString = userId?.toString();
-
-        const emp = response.data.data.find(e => {
-          const empUserId = e.user?._id || e.user?.id;
-          const empUserIdString = empUserId?.toString();
-          return empUserIdString === userIdString ||
-            (e.user && JSON.stringify(e.user._id || e.user.id) === JSON.stringify(userId));
-        });
-
-        if (emp) {
-          setEmployeeId(emp._id);
-        } else {
-          if (isAdmin || isSuperAdmin) {
-            console.warn('No employee record found for user.');
-          }
-        }
-      }
-    } catch (error) {
-      console.error('Error fetching employee:', error);
-    } finally {
-      setInitialLoading(false);
-    }
-  };
 
   const fetchAttendance = async () => {
     try {
@@ -157,76 +103,47 @@ const Attendance = () => {
     }
   };
 
-  const fetchAttendanceHistory = async (isInitialLoad = false) => {
+  const historyRequest = useRef(0);
+  const [historyError, setHistoryError] = useState(false);
+  const fetchHistory = useCallback(async () => {
+    const id = ++historyRequest.current;
+    const team = viewMode === 'all' && (isAdmin || isSuperAdmin);
+    setLoading(true);
+    setHistoryError(false);
     try {
-      if (isInitialLoad) setInitialLoading(true);
-      else setLoading(true);
-
-      const response = await employeeService.getAttendanceSelf({
-        startDate: activeFilters.dateFrom,
-        endDate: activeFilters.dateTo,
-      });
-      if (response.data.success) {
-        setAttendanceHistory(response.data.data);
-      }
-    } catch (error) {
-      console.error('Error fetching attendance history:', error);
-      if (error.response?.data?.message?.includes('Employee record not found')) {
-        setAttendanceHistory([]);
-      }
+      const params = { startDate: activeFilters.dateFrom, endDate: activeFilters.dateTo };
+      const { data } = team
+        ? await employeeService.getAllAttendance(params)
+        : await employeeService.getAttendanceSelf(params);
+      if (historyRequest.current !== id) return;
+      if (!data.success || !Array.isArray(data.data)) throw new Error();
+      setAttendanceHistory(data.data);
+    } catch {
+      if (historyRequest.current !== id) return;
+      setAttendanceHistory([]);
+      setHistoryError(true);
     } finally {
-      if (isInitialLoad) setInitialLoading(false);
-      else setLoading(false);
-    }
-  };
-
-  const fetchAllAttendance = async (isInitialLoad = false) => {
-    try {
-      if (isInitialLoad) setInitialLoading(true);
-      else setLoading(true);
-
-      const response = await employeeService.getAllAttendance({
-        startDate: activeFilters.dateFrom,
-        endDate: activeFilters.dateTo,
-      });
-      if (response.data.success) {
-        let attendanceData = response.data.data;
-
-        // Apply department filter
-        if (activeFilters.department) {
-          attendanceData = attendanceData.filter(att => att.employee?.department === activeFilters.department);
-        }
-
-        // Apply search filter
-        if (debouncedSearch) {
-          const searchLower = debouncedSearch.toLowerCase();
-          attendanceData = attendanceData.filter(att =>
-            att.employee?.user?.name?.toLowerCase().includes(searchLower) ||
-            att.employee?.employeeId?.toLowerCase().includes(searchLower)
-          );
-        }
-
-        setAttendanceHistory(attendanceData);
-
-        // Set today's attendance
-        const today = dayjs().format('YYYY-MM-DD');
-        const todayAttendance = attendanceData.find(
-          (att) => att.date && dayjs(att.date).isSame(today, 'day')
-        );
-        if (todayAttendance && dayjs(todayAttendance.date).isSame(today, 'day')) {
-          setAttendance(todayAttendance);
-        } else {
-          setAttendance(null);
-        }
+      if (historyRequest.current === id) {
+        setInitialLoading(false);
+        setLoading(false);
       }
-    } catch (error) {
-      console.error('Error fetching all attendance:', error);
-      alert(error.response?.data?.message || 'Error fetching all employees attendance');
-    } finally {
-      if (isInitialLoad) setInitialLoading(false);
-      else setLoading(false);
     }
-  };
+  }, [activeFilters.dateFrom, activeFilters.dateTo, isAdmin, isSuperAdmin, viewMode]);
+
+  useEffect(() => {
+    if (viewMode === 'my') fetchAttendance();
+  }, [viewMode]);
+
+  useEffect(() => {
+    fetchHistory();
+    return () => { historyRequest.current += 1; };
+  }, [fetchHistory]);
+
+  const term = debouncedSearch.trim().toLowerCase();
+  const attendanceHistory = viewMode === 'my' ? historyRows : historyRows.filter(({ employee }) =>
+    (!activeFilters.department || employee?.department === activeFilters.department) &&
+    (!term || employee?.user?.name?.toLowerCase().includes(term) ||
+      employee?.employeeId?.toLowerCase().includes(term)));
 
   const handleApplyFilters = () => {
     setActiveFilters(filterInputs);
@@ -258,16 +175,14 @@ const Attendance = () => {
       const response = await employeeService.checkInSelf(payload);
       if (response.data.success) {
         setAttendance(response.data.data);
-        await fetchEmployee();
         await fetchAttendance();
+        await fetchHistory();
         alert(isWFH ? 'Checked in for WFH successfully!' : 'Checked in successfully!');
       }
     } catch (error) {
       const errorMessage = error.response?.data?.message || 'Error checking in';
       alert(errorMessage);
-      if (errorMessage.includes('Employee record not found')) {
-        await fetchEmployee();
-      }
+
     } finally {
       setCheckingIn(false);
     }
@@ -279,17 +194,14 @@ const Attendance = () => {
       const response = await employeeService.checkOutSelf({});
       if (response.data.success) {
         setAttendance(response.data.data);
-        await fetchEmployee();
         await fetchAttendance();
-        await fetchAttendanceHistory();
+        await fetchHistory();
         alert(`Checked out successfully! Hours worked: ${response.data.data.hoursWorked || '0'} hrs`);
       }
     } catch (error) {
       const errorMessage = error.response?.data?.message || 'Error checking out';
       alert(errorMessage);
-      if (errorMessage.includes('Employee record not found')) {
-        await fetchEmployee();
-      }
+
     } finally {
       setCheckingOut(false);
     }
@@ -309,9 +221,9 @@ const Attendance = () => {
       setActiveFilters(updatedFilters);
     } else if (viewMode === 'my') {
       await fetchAttendance();
-      await fetchAttendanceHistory();
+      await fetchHistory();
     } else {
-      await fetchAllAttendance();
+      await fetchHistory();
     }
     alert('Old attendance added successfully!');
   };
@@ -344,6 +256,7 @@ const Attendance = () => {
               <button
                 className={`btn ${viewMode === 'my' ? 'btn-primary' : 'btn-outline'}`}
                 onClick={() => {
+                  if (viewMode === 'my') return;
                   setViewMode('my');
                   setAttendance(null);
                   setAttendanceHistory([]);
@@ -355,6 +268,7 @@ const Attendance = () => {
               <button
                 className={`btn ${viewMode === 'all' ? 'btn-primary' : 'btn-outline'}`}
                 onClick={() => {
+                  if (viewMode === 'all') return;
                   setViewMode('all');
                   setAttendance(null);
                   setAttendanceHistory([]);
@@ -379,7 +293,7 @@ const Attendance = () => {
           ) : (
             <>
               {attendance && isCheckedIn ? (
-                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '20px', marginBottom: '24px' }}>
+                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 240px), 1fr))', gap: '20px', marginBottom: '24px' }}>
                   <div>
                     <div style={{ fontSize: '12px', color: 'var(--text-muted)', marginBottom: '8px' }}>
                       Check In Time
@@ -458,15 +372,6 @@ const Attendance = () => {
                 )}
               </div>
 
-              {!employeeId && (
-                <div style={{ marginTop: '16px', textAlign: 'center', padding: '12px', background: '#d1ecf1', borderRadius: '8px', border: '1px solid #bee5eb' }}>
-                  <p style={{ color: '#0c5460', margin: 0, fontSize: '13px' }}>
-                    {(isAdmin || isSuperAdmin)
-                      ? 'Note: If you don\'t have an employee record, the system will attempt to create one automatically.'
-                      : 'Note: The system will automatically find or create your employee record when you check in.'}
-                  </p>
-                </div>
-              )}
             </>
           )}
         </div>
@@ -475,7 +380,7 @@ const Attendance = () => {
       {/* Toolbar Container - Relative for Filter Panel positioning */}
       <div style={{ position: 'relative', zIndex: 50 }}>
         {/* 1. Main Toolbar Row */}
-        <div style={{ padding: '0 0 16px 0', display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '16px' }}>
+        <div className="attendance-toolbar" style={{ padding: '0 0 16px 0', display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '16px' }}>
 
           {/* Left: Search & Filter Toggle */}
           <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
@@ -685,7 +590,7 @@ const Attendance = () => {
 
       {/* Content */}
       <div className="attendance-content-wrapper">
-        {initialLoading ? <Loader /> : (
+        {historyError ? <div role="alert">Unable to load attendance. <button className="btn btn-outline" onClick={fetchHistory}>Retry</button></div> : initialLoading ? <Loader /> : (
           <div className="table-container-responsive">
             <table className="table">
               <thead>

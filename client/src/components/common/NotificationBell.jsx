@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef } from 'react';
+import { useCallback, useState, useEffect, useRef } from 'react';
 import { FiBell, FiCheck, FiX, FiTrash2, FiVolume2, FiVolumeX } from 'react-icons/fi';
 import { useNavigate } from 'react-router-dom';
 import notificationService from '../../services/notificationService';
@@ -37,13 +37,6 @@ const NotificationBell = () => {
     const navigate = useNavigate();
 
     useEffect(() => {
-        fetchNotifications();
-        // Poll for new notifications every 30 seconds
-        const interval = setInterval(fetchNotifications, 30000);
-        return () => clearInterval(interval);
-    }, []);
-
-    useEffect(() => {
         // Close dropdown when clicking outside
         const handleClickOutside = (event) => {
             if (dropdownRef.current && !dropdownRef.current.contains(event.target)) {
@@ -55,17 +48,17 @@ const NotificationBell = () => {
         return () => document.removeEventListener('mousedown', handleClickOutside);
     }, []);
 
-    const fetchNotifications = async () => {
+    const fetchNotifications = useCallback(async () => {
         try {
             const response = await notificationService.getNotifications({ limit: 10 });
             if (response.data.success) {
-                const nextUnread = response.data.data.unreadCount || 0;
-                const list = response.data.data.notifications || [];
+                const nextUnread = response.data.unreadCount || 0;
+                const list = response.data.data || [];
                 if (prevUnreadRef.current !== null && nextUnread > prevUnreadRef.current && soundEnabled) {
                     playSubtleChime();
                     if (typeof window !== 'undefined' && 'Notification' in window && window.Notification.permission === 'granted' && list[0]) {
                         try {
-                            new window.Notification(list[0].title || 'CRM Alert', { body: list[0].message || '' });
+                            new window.Notification('CRM', { body: 'New activity. Open your workspace to review.' });
                         } catch {
                             // Ignore browser notification restrictions
                         }
@@ -78,7 +71,14 @@ const NotificationBell = () => {
         } catch (error) {
             console.error('Error fetching notifications:', error);
         }
-    };
+    }, [soundEnabled]);
+
+    useEffect(() => {
+        fetchNotifications();
+        // Poll for new notifications every 30 seconds
+        const interval = setInterval(fetchNotifications, 30000);
+        return () => clearInterval(interval);
+    }, [fetchNotifications]);
 
     const handleMarkAsRead = async (id) => {
         try {

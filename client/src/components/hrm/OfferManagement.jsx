@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react';
+import { useCallback, useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { FiX, FiCheck, FiSend, FiClock } from 'react-icons/fi';
 import { hrmService } from '../../services/hrmService';
@@ -21,11 +21,7 @@ const OfferManagement = ({ applicationId }) => {
         validUntil: '',
     });
 
-    useEffect(() => {
-        fetchOffers();
-    }, [applicationId]);
-
-    const fetchOffers = async () => {
+    const fetchOffers = useCallback(async () => {
         try {
             const res = await hrmService.getOffers({ applicationId });
             if (res.data.success) {
@@ -36,7 +32,11 @@ const OfferManagement = ({ applicationId }) => {
         } finally {
             setLoading(false);
         }
-    };
+    }, [applicationId]);
+
+    useEffect(() => {
+        fetchOffers();
+    }, [applicationId, fetchOffers]);
 
     const calculateCTC = (details) => {
         const basic = Number(details.basic) || 0;

@@ -142,6 +142,10 @@ const jobApplicationSchema = new mongoose.Schema({
   },
 });
 
+jobApplicationSchema.pre('save', function () {
+  if (!this.isNew && this.isModified()) this.updatedAt = new Date();
+});
+
 // Force recompilation of the model to ensure schema updates are applied
 if (mongoose.models.JobApplication) {
   delete mongoose.models.JobApplication;

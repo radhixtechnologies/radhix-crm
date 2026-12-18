@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef } from 'react';
+import { useCallback, useState, useEffect, useRef } from 'react';
 import { useAuth } from '../../context/AuthContext';
 import { employeeService } from '../../services/employeeService';
 import { FiClock, FiLogIn, FiLogOut, FiCalendar, FiUsers, FiSearch, FiFilter, FiChevronDown, FiChevronUp, FiX, FiHome, FiCheck, FiUserCheck, FiPlus } from 'react-icons/fi';
@@ -28,14 +28,14 @@ const HRMAttendance = () => {
     // UI State for inputs
     const [filterInputs, setFilterInputs] = useState({
         department: '',
-        dateFrom: dayjs().subtract(7, 'days').format('YYYY-MM-DD'),
+        dateFrom: dayjs().subtract(6, 'days').format('YYYY-MM-DD'),
         dateTo: dayjs().format('YYYY-MM-DD')
     });
 
     // API State for active filters
     const [activeFilters, setActiveFilters] = useState({
         department: '',
-        dateFrom: dayjs().subtract(7, 'days').format('YYYY-MM-DD'),
+        dateFrom: dayjs().subtract(6, 'days').format('YYYY-MM-DD'),
         dateTo: dayjs().format('YYYY-MM-DD')
     });
 
@@ -76,32 +76,9 @@ const HRMAttendance = () => {
         return `${hours}h ${minutes}m ${seconds}s`;
     };
 
-    useEffect(() => {
-        fetchEmployee();
-    }, []);
-
-    useEffect(() => {
-        if (!initialLoading) {
-            if (viewMode === 'my') {
-                fetchAttendance();
-                fetchAttendanceHistory();
-            } else if (viewMode === 'all') {
-                fetchAllAttendance();
-            }
-        }
-    }, [debouncedSearch, activeFilters, viewMode]);
-
     // Initial load
-    useEffect(() => {
-        if (viewMode === 'my') {
-            fetchAttendance();
-            fetchAttendanceHistory(true);
-        } else if (viewMode === 'all') {
-            fetchAllAttendance(true);
-        }
-    }, [employeeId, viewMode]);
 
-    const fetchEmployee = async () => {
+    const fetchEmployee = useCallback(async () => {
         try {
             setInitialLoading(true);
             const response = await employeeService.getEmployees();
@@ -127,7 +104,11 @@ const HRMAttendance = () => {
         } finally {
             setInitialLoading(false);
         }
-    };
+    }, [user?._id, user?.id]);
+
+    useEffect(() => {
+        fetchEmployee();
+    }, [fetchEmployee]);
 
     const fetchAttendance = async () => {
         try {
@@ -149,7 +130,7 @@ const HRMAttendance = () => {
         }
     };
 
-    const fetchAttendanceHistory = async (isInitialLoad = false) => {
+    const fetchAttendanceHistory = useCallback(async (isInitialLoad = false) => {
         try {
             if (isInitialLoad) setInitialLoading(true);
             else setLoading(true);
@@ -170,9 +151,13 @@ const HRMAttendance = () => {
             if (isInitialLoad) setInitialLoading(false);
             else setLoading(false);
         }
-    };
+    }, [activeFilters.dateFrom, activeFilters.dateTo]);
 
-    const fetchAllAttendance = async (isInitialLoad = false) => {
+    const historyRequest = useRef(0);
+    const [historyError, setHistoryError] = useState('');
+    const fetchAllAttendance = useCallback(async (isInitialLoad = false) => {
+        const id = ++historyRequest.current;
+        setHistoryError('');
         try {
             if (isInitialLoad) setInitialLoading(true);
             else setLoading(true);
@@ -182,6 +167,7 @@ const HRMAttendance = () => {
                 endDate: activeFilters.dateTo,
             });
             if (response.data.success) {
+                if (id !== historyRequest.current) return;
                 let attendanceData = response.data.data;
 
                 // Apply department filter
@@ -200,34 +186,49 @@ const HRMAttendance = () => {
 
                 setAttendanceHistory(attendanceData);
 
-                // Set today's attendance (not really needed for 'all' mode but kept for logic consistency)
-                const today = dayjs().format('YYYY-MM-DD');
-                const todayAttendance = attendanceData.find(
-                    (att) => att.date && dayjs(att.date).isSame(today, 'day')
-                );
-                if (todayAttendance && dayjs(todayAttendance.date).isSame(today, 'day')) {
-                    setAttendance(todayAttendance);
-                } else {
-                    setAttendance(null);
-                }
+            } else {
+                throw new Error('Attendance unavailable');
             }
-        } catch (error) {
-            console.error('Error fetching all attendance:', error);
-            alert(error.response?.data?.message || 'Error fetching all employees attendance');
+        } catch {
+            if (id !== historyRequest.current) return;
+            setAttendanceHistory([]);
+            setHistoryError('Could not load attendance. Select a period to retry.');
         } finally {
-            if (isInitialLoad) setInitialLoading(false);
-            else setLoading(false);
+            if (id === historyRequest.current) { setInitialLoading(false); setLoading(false); }
         }
+    }, [activeFilters.dateFrom, activeFilters.dateTo, activeFilters.department, debouncedSearch]);
+
+
+    useEffect(() => {
+        if (viewMode === 'my') {
+            fetchAttendance();
+            fetchAttendanceHistory(true);
+        } else if (viewMode === 'all') {
+            fetchAllAttendance(true);
+        }
+        return () => { historyRequest.current += 1; };
+    }, [fetchAllAttendance, fetchAttendanceHistory, viewMode]);
+
+    const period = dateFrom => {
+        const next = { ...activeFilters, dateFrom, dateTo: dayjs().format('YYYY-MM-DD') };
+        if (dateFrom === activeFilters.dateFrom && next.dateTo === activeFilters.dateTo) fetchAllAttendance();
+        setFilterInputs(next);
+        setActiveFilters(next);
     };
 
     const handleApplyFilters = () => {
+        if (filterInputs.dateFrom && filterInputs.dateTo && filterInputs.dateFrom > filterInputs.dateTo) {
+            setHistoryError('Select a start date on or before the end date.');
+            return;
+        }
+        setHistoryError('');
         setActiveFilters(filterInputs);
     };
 
     const handleClearFilters = () => {
         const resetState = {
             department: '',
-            dateFrom: dayjs().subtract(7, 'days').format('YYYY-MM-DD'),
+            dateFrom: dayjs().subtract(6, 'days').format('YYYY-MM-DD'),
             dateTo: dayjs().format('YYYY-MM-DD')
         };
         setFilterInputs(resetState);
@@ -238,7 +239,7 @@ const HRMAttendance = () => {
     const getActiveCount = () => {
         let count = 0;
         if (filterInputs.department) count++;
-        if (filterInputs.dateFrom !== dayjs().subtract(7, 'days').format('YYYY-MM-DD')) count++;
+        if (filterInputs.dateFrom !== dayjs().subtract(6, 'days').format('YYYY-MM-DD')) count++;
         if (filterInputs.dateTo !== dayjs().format('YYYY-MM-DD')) count++;
         return count;
     };
@@ -314,7 +315,13 @@ const HRMAttendance = () => {
 
     return (
         <div className="attendance-list-page">
-            {/* Header Row */}
+            <div className="hr-period" role="group" aria-label="Attendance period">
+                {[['Today', today], ['Last 7 days', dayjs().subtract(6, 'days').format('YYYY-MM-DD')], ['This month', dayjs().startOf('month').format('YYYY-MM-DD')]].map(([label, start]) =>
+                    <button key={label} type="button" aria-pressed={activeFilters.dateFrom === start && activeFilters.dateTo === today}
+                        onClick={() => period(start)}>{label}</button>)}
+                <span>{activeFilters.dateFrom || 'Start'} to {activeFilters.dateTo || 'Today'}</span>
+            </div>
+            {historyError && <p role="alert" className="hr-feedback">{historyError}</p>}
             <div className="attendance-page-header">
                 <div className="header-title-group">
                     <h1 className="page-title">Attendance Management</h1>
@@ -335,7 +342,7 @@ const HRMAttendance = () => {
             </div>
 
             {/* Stats Cards */}
-            <div style={{
+            <div className="workspace-metrics" style={{
                 display: 'grid',
                 gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))',
                 gap: '16px',
@@ -485,7 +492,7 @@ const HRMAttendance = () => {
                     ) : (
                         <>
                             {attendance && isCheckedIn ? (
-                                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '20px', marginBottom: '24px' }}>
+                                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 240px), 1fr))', gap: '20px', marginBottom: '24px' }}>
                                     <div>
                                         <div style={{ fontSize: '12px', color: 'var(--text-muted)', marginBottom: '8px' }}>
                                             Check In Time
@@ -579,7 +586,7 @@ const HRMAttendance = () => {
             {/* Toolbar Container - Relative for Filter Panel positioning */}
             <div style={{ position: 'relative', zIndex: 50 }}>
                 {/* 1. Main Toolbar Row */}
-                <div style={{ padding: '0 0 16px 0', display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '16px' }}>
+                <div className="attendance-toolbar" style={{ padding: '0 0 16px 0', display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '16px' }}>
 
                     {/* Left: Search & Filter Toggle */}
                     <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>

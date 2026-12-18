@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react';
+import { useCallback, useState, useEffect } from 'react';
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { FiArrowLeft } from 'react-icons/fi';
 import { salesService } from '../../services/salesService';
@@ -16,15 +16,7 @@ const AddProposal = () => {
   const [proposal, setProposal] = useState(null);
   const [loading, setLoading] = useState(!!id || !!dealId);
 
-  useEffect(() => {
-    if (id) {
-      fetchProposal();
-    } else if (dealId) {
-      fetchDealForProposal();
-    }
-  }, [id, dealId]);
-
-  const fetchProposal = async () => {
+  const fetchProposal = useCallback(async () => {
     try {
       setLoading(true);
       const res = await salesService.getProposal(id);
@@ -36,9 +28,9 @@ const AddProposal = () => {
     } finally {
       setLoading(false);
     }
-  };
+  }, [id]);
 
-  const fetchDealForProposal = async () => {
+  const fetchDealForProposal = useCallback(async () => {
     try {
       setLoading(true);
       const res = await salesService.getDeal(dealId);
@@ -65,7 +57,15 @@ const AddProposal = () => {
     } finally {
       setLoading(false);
     }
-  };
+  }, [dealId]);
+
+  useEffect(() => {
+    if (id) {
+      fetchProposal();
+    } else if (dealId) {
+      fetchDealForProposal();
+    }
+  }, [id, dealId, fetchProposal, fetchDealForProposal]);
 
   const handleSubmit = async (data) => {
     try {
@@ -119,21 +119,4 @@ const AddProposal = () => {
 };
 
 export default AddProposal;
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 

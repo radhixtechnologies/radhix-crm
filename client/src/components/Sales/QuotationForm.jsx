@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react';
+import { useCallback, useState, useEffect } from 'react';
 import { FiPlus, FiTrash2, FiX, FiCheck, FiChevronLeft, FiChevronRight } from 'react-icons/fi';
 import { salesService } from '../../services/salesService';
 import { formatCurrency } from '../../utils/format';
@@ -46,13 +46,9 @@ const QuotationForm = ({ quotation, onSubmit, onCancel }) => {
 
     const [calculations, setCalculations] = useState({ subtotal: 0, totalDiscount: 0, taxAmount: 0, grandTotal: 0 });
 
-    useEffect(() => { fetchInitialData(); }, []);
-    useEffect(() => { calculateTotals(); }, [formData.items, formData.discountType, formData.discountValue, formData.taxRate, formData.taxInclusive]);
-    useEffect(() => {
-        if (currentStep === 3) syncDeliverablesToItems();
-    }, [currentStep]);
-
-    const syncDeliverablesToItems = () => {
+    const goToStep = (step) => {
+        setCurrentStep(step);
+        if (step !== 3) return;
         const currentItems = [...formData.items];
         let modified = false;
         formData.deliverables.forEach(del => {
@@ -64,27 +60,30 @@ const QuotationForm = ({ quotation, onSubmit, onCancel }) => {
         if (modified) setFormData(prev => ({ ...prev, items: currentItems }));
     };
 
-    const fetchInitialData = async () => {
+    const fetchInitialData = useCallback(async () => {
         try {
             const [clientsRes, dealsRes] = await Promise.all([salesService.getClients(), salesService.getDeals()]);
             setClients(clientsRes.data.data || []);
             setDeals(dealsRes.data.data || []);
-            if (formData.client && !isCustomClient) fetchContacts(formData.client);
         } catch (error) { console.error(error); }
-    };
+    }, []);
 
-    const fetchContacts = async (clientId) => {
-        try {
-            const res = await salesService.getContacts({ client: clientId, limit: 100 });
+    useEffect(() => { fetchInitialData(); }, [fetchInitialData]);
+
+    useEffect(() => {
+        let cancelled = false;
+        setContacts([]);
+        if (!formData.client || isCustomClient) return;
+        salesService.getContacts({ client: formData.client, limit: 100 }).then(res => {
             const list = res.data?.data?.contacts || res.data?.data || [];
-            setContacts(Array.isArray(list) ? list : []);
-        } catch { setContacts([]); }
-    };
+            if (!cancelled) setContacts(Array.isArray(list) ? list : []);
+        }).catch(() => { if (!cancelled) setContacts([]); });
+        return () => { cancelled = true; };
+    }, [formData.client, isCustomClient]);
 
     const handleClientChange = (e) => {
         const clientId = e.target.value;
         setFormData(prev => ({ ...prev, client: clientId, contact: '' }));
-        if (clientId) fetchContacts(clientId); else setContacts([]);
     };
 
     const handleDealChange = (e) => {
@@ -98,7 +97,6 @@ const QuotationForm = ({ quotation, onSubmit, onCancel }) => {
                 client: !isCustomClient ? (deal.client?._id || prev.client) : prev.client,
                 quotationName: prev.quotationName || `Quote for ${deal.name}`
             }));
-            if (deal.client?._id && !isCustomClient) fetchContacts(deal.client._id);
         } else {
             setFormData(prev => ({ ...prev, deal: dealId }));
         }
@@ -144,7 +142,7 @@ const QuotationForm = ({ quotation, onSubmit, onCancel }) => {
     };
     const removeCustomField = (idx) => setFormData(prev => ({ ...prev, customFields: prev.customFields.filter((_, i) => i !== idx) }));
 
-    const calculateTotals = () => {
+    const calculateTotals = useCallback(() => {
         let subtotal = 0, lineItemDiscount = 0;
         formData.items.forEach(item => {
             const total = (parseFloat(item.quantity) || 0) * (parseFloat(item.unitPrice) || 0);
@@ -162,7 +160,9 @@ const QuotationForm = ({ quotation, onSubmit, onCancel }) => {
 
         const grandTotal = formData.taxInclusive ? taxableAmount : (taxableAmount + taxAmount);
         setCalculations({ subtotal, totalDiscount, taxAmount, grandTotal });
-    };
+    }, [formData.discountType, formData.discountValue, formData.items, formData.taxInclusive, formData.taxRate]);
+
+    useEffect(() => { calculateTotals(); }, [formData.items, formData.discountType, formData.discountValue, formData.taxRate, formData.taxInclusive, calculateTotals]);
 
     const handleSubmit = async () => {
         if (!formData.quotationName) return alert('Please enter a quotation title');
@@ -207,7 +207,7 @@ const QuotationForm = ({ quotation, onSubmit, onCancel }) => {
             <div className="ms-wizard-wrapper">
                 <div className="ms-stepper">
                     {steps.map(step => (
-                        <div key={step.num} className={`ms-step-item ${currentStep === step.num ? 'active' : ''} ${currentStep > step.num ? 'completed' : ''}`} onClick={() => setCurrentStep(step.num)}>
+                        <div key={step.num} className={`ms-step-item ${currentStep === step.num ? 'active' : ''} ${currentStep > step.num ? 'completed' : ''}`} onClick={() => goToStep(step.num)}>
                             <div className="ms-step-circle">{currentStep > step.num ? <FiCheck size={18} /> : step.num}</div>
                             <span className="ms-step-label">{step.label}</span>
                         </div>
@@ -449,7 +449,7 @@ const QuotationForm = ({ quotation, onSubmit, onCancel }) => {
                         <div style={{ display: 'flex', gap: '12px' }}>
                             {currentStep > 1 && <button className="ms-btn-secondary" onClick={() => setCurrentStep(curr => curr - 1)}><FiChevronLeft /> Back</button>}
                             {currentStep < 3 ? (
-                                <button className="ms-btn-primary" onClick={() => setCurrentStep(curr => curr + 1)}>Next <FiChevronRight /></button>
+                                <button className="ms-btn-primary" onClick={() => goToStep(currentStep + 1)}>Next <FiChevronRight /></button>
                             ) : (
                                 <button className="ms-btn-primary" onClick={handleSubmit} disabled={loading}><FiCheck /> {loading ? 'Saving...' : (quotation ? 'Update Quotation' : 'Create Quotation')}</button>
                             )}

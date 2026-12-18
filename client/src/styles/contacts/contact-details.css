@@ -184,7 +184,7 @@
 }
 
 .action-btn:hover {
-    background: #fafbfc;
+    background: var(--ws-tint, var(--surface-hover, #f1f5f9));
     border-color: var(--cd-border);
     color: var(--cd-text-primary);
 }
@@ -395,7 +395,7 @@
     }
 
     .action-buttons {
-        grid-template-columns: repeat(5, 1fr);
+        grid-template-columns: repeat(auto-fit, minmax(64px, 1fr));
     }
 }
 

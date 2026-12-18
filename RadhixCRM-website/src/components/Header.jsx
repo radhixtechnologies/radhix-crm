@@ -1,6 +1,7 @@
 import { useState, useEffect } from "react";
 import { Link, useLocation } from "react-router-dom";
 import logo from "../assets/logo.jpg";
+import { getLoginUrl, getSignupUrl } from "../config/crmLinks";
 
 function Header() {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
@@ -42,7 +43,7 @@ function Header() {
         <div className="mx-auto flex max-w-[1400px] items-center justify-between px-4 py-2 sm:px-6">
           {/* Logo Section */}
           <Link to="/" className="flex items-center gap-2">
-            <img src={logo} alt="Zynextro CRM" className="h-10 w-auto object-contain" />
+            <img src={logo} alt="Radhix CRM" className="h-10 w-auto object-contain" />
           </Link>
 
           {/* Desktop Navigation */}
@@ -144,12 +145,24 @@ function Header() {
           </nav>
 
           {/* Contact Button & Mobile Toggle */}
-          <div className="flex items-center gap-4">
-            <Link
-              to="/contact-us"
+          <div className="flex items-center gap-3">
+            <a
+              href={getLoginUrl()}
+              className={`hidden md:inline-flex rounded-full px-4 py-2 text-sm font-semibold transition ${scrolled || location.pathname !== "/" ? "text-slate-700 hover:bg-slate-100" : "text-white hover:bg-white/10"}`}
+            >
+              Sign In
+            </a>
+            <a
+              href={getSignupUrl("pro", "monthly")}
               className="hidden rounded-full px-5 py-2 text-sm font-semibold text-white transition hover:opacity-90 md:block bg-[#6366f1]"
             >
-              Contact Us
+              Start Free Trial
+            </a>
+            <Link
+              to="/contact-us"
+              className={`hidden rounded-full border px-4 py-2 text-sm font-semibold transition md:block ${scrolled || location.pathname !== "/" ? "border-slate-300 text-slate-700 hover:bg-slate-50" : "border-white/40 text-white hover:bg-white/10"}`}
+            >
+              Contact
             </Link>
 
             {/* Mobile Menu Button */}
@@ -252,12 +265,24 @@ function Header() {
               </Link>
             </div>
 
-            <div className="mt-auto pb-8 px-4">
+            <div className="mt-auto pb-8 px-4 space-y-2.5">
+              <a
+                href={getSignupUrl("pro", "monthly")}
+                className="flex w-full items-center justify-center rounded-lg py-3.5 text-base font-bold text-white shadow-lg shadow-indigo-200 transition-all hover:shadow-indigo-300"
+                style={{ backgroundColor: "#4f46e5" }}
+              >
+                Start 14-Day Free Trial
+              </a>
+              <a
+                href={getLoginUrl()}
+                className="flex w-full items-center justify-center rounded-lg border border-slate-300 py-3 text-base font-semibold text-slate-700"
+              >
+                Sign In to Workspace
+              </a>
               <Link
                 to="/contact-us"
                 onClick={() => setMobileMenuOpen(false)}
-                className="flex w-full items-center justify-center rounded-lg py-3.5 text-base font-bold text-white shadow-lg shadow-indigo-200 transition-all hover:shadow-indigo-300 hover:-translate-y-0.5"
-                style={{ backgroundColor: "#6366f1" }}
+                className="flex w-full items-center justify-center rounded-lg py-3 text-sm font-semibold text-slate-600"
               >
                 Contact Us
               </Link>

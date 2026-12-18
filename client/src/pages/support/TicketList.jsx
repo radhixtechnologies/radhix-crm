@@ -36,7 +36,8 @@ const TicketList = () => {
     const [loading, setLoading] = useState(false);
     const [pagination, setPagination] = useState({ page: 1, limit: 10, total: 0, pages: 0 });
     const [bulkProcessing, setBulkProcessing] = useState(false);
-    const initialFetch = useRef(true);
+    const request = useRef(0);
+    const [loadError, setLoadError] = useState(false);
 
     const {
         selectedIds,
@@ -71,12 +72,15 @@ const TicketList = () => {
     // Debounce Search
     useEffect(() => {
         const timer = setTimeout(() => {
+            if (searchQuery !== debouncedSearch) setPagination(prev => ({ ...prev, page: 1 }));
             setDebouncedSearch(searchQuery);
         }, 500);
         return () => clearTimeout(timer);
-    }, [searchQuery]);
+    }, [searchQuery, debouncedSearch]);
 
     const fetchTickets = useCallback(async (isInitialLoad = false) => {
+        const id = ++request.current;
+        setLoadError(false);
         try {
             if (isInitialLoad) setInitialLoading(true);
             else setLoading(true);
@@ -90,28 +94,36 @@ const TicketList = () => {
             };
 
             const res = await supportService.getTickets(params);
-            if (res.data.success) {
+            if (id !== request.current) return;
+            if (!res.data.success) throw new Error();
+            {
                 setTickets(res.data.data?.tickets || []);
                 const pageData = res.data.data?.pagination;
                 setPagination(current => ({
                     ...current,
+                    page: Math.min(current.page, pageData?.totalPages || 1),
                     total: pageData?.totalItems || 0,
                     pages: pageData?.totalPages || 0,
                 }));
             }
-        } catch (error) {
-            console.error('Error fetching tickets:', error);
+        } catch {
+            if (id !== request.current) return;
+            setLoadError(true);
+            setTickets([]);
+            setSelectedIds([]);
         } finally {
-            if (isInitialLoad) setInitialLoading(false);
-            else setLoading(false);
+            if (id === request.current) {
+                setInitialLoading(false);
+                setLoading(false);
+            }
         }
-    }, [debouncedSearch, activeFilters, pagination.limit, pagination.page]);
+    }, [debouncedSearch, activeFilters, pagination.limit, pagination.page, setSelectedIds]);
 
     useEffect(() => {
-        const isInitialLoad = initialFetch.current;
-        initialFetch.current = false;
-        fetchTickets(isInitialLoad);
+        fetchTickets(request.current === 0);
+        return () => { request.current += 1; };
     }, [fetchTickets]);
+    useEffect(() => { setSelectedIds([]); }, [activeFilters, debouncedSearch, setSelectedIds]);
 
     const fetchMetrics = useCallback(async () => {
         try {
@@ -453,7 +465,7 @@ const TicketList = () => {
             )}
 
             {/* Stats Cards */}
-            <div style={{
+            <div className="workspace-metrics" style={{
                 display: 'grid',
                 gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))',
                 gap: '16px',
@@ -823,7 +835,7 @@ const TicketList = () => {
 
                 {loading && <div style={{ padding: '20px', textAlign: 'center' }}><Loader /></div>}
 
-                <TicketTable
+                {loadError ? <div role="alert">Could not load tickets. <button className="btn btn-outline" onClick={() => fetchTickets()}>Retry</button></div> : <TicketTable
                     tickets={tickets}
                     onDelete={handleDeleteTicket}
                     canDelete={isAdmin || isSuperAdmin}
@@ -832,8 +844,8 @@ const TicketList = () => {
                     someVisibleSelected={someVisibleSelected}
                     onSelectAll={handleSelectAll}
                     onToggleSelect={toggleSelect}
-                />
-                {pagination.pages > 1 && (
+                />}
+                {!loadError && pagination.pages > 1 && (
                     <div className="pagination-controls" style={{ display: 'flex', justifyContent: 'center', alignItems: 'center', gap: '12px', padding: '16px' }}>
                         <button className="btn" disabled={pagination.page <= 1} onClick={() => setPagination(current => ({ ...current, page: current.page - 1 }))}>Previous</button>
                         <span>Page {pagination.page} of {pagination.pages} ({pagination.total} tickets)</span>

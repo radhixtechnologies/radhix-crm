@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react';
+import { useCallback, useState, useEffect } from 'react';
 import { useParams } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext';
 import { employeeService } from '../../services/employeeService';
@@ -12,7 +12,7 @@ import '../../styles/forms.css';
 
 const ExitProcess = () => {
   const { id } = useParams();
-  
+
   const {  isAdmin, isSuperAdmin } = useAuth();
   const [exitProcess, setExitProcess] = useState(null);
   const [, setEmployee] = useState(null);
@@ -28,13 +28,7 @@ const ExitProcess = () => {
     exitReason: '',
   });
 
-  useEffect(() => {
-    fetchExitProcess();
-    fetchEmployee();
-    fetchMyExitTasks();
-  }, [id]);
-
-  const fetchExitProcess = async () => {
+  const fetchExitProcess = useCallback(async () => {
     try {
       setLoading(true);
       const response = await employeeService.getExitProcess(id);
@@ -46,9 +40,9 @@ const ExitProcess = () => {
     } finally {
       setLoading(false);
     }
-  };
+  }, [id]);
 
-  const fetchEmployee = async () => {
+  const fetchEmployee = useCallback(async () => {
     try {
       const response = await employeeService.getEmployee(id);
       if (response.data.success) {
@@ -57,7 +51,13 @@ const ExitProcess = () => {
     } catch (error) {
       console.error('Error fetching employee:', error);
     }
-  };
+  }, [id]);
+
+  useEffect(() => {
+    fetchExitProcess();
+    fetchEmployee();
+    fetchMyExitTasks();
+  }, [fetchEmployee, fetchExitProcess, id]);
 
   const fetchMyExitTasks = async () => {
     try {

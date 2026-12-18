@@ -28,17 +28,24 @@ import {
   FiExternalLink,
   FiDollarSign,
   FiFileText,
-  FiPhone,
   FiMail,
   FiGlobe,
   FiX,
   FiMapPin,
   FiAward,
   FiHardDrive,
+  FiDownload,
+  FiSliders,
+  FiPauseCircle,
+  FiPlayCircle,
+  FiEdit2,
+  FiTag,
+  FiTrash2,
 } from 'react-icons/fi';
 import { useAuth } from '../../context/AuthContext';
 import { subscriptionService } from '../../services/subscriptionService';
 import { triggerConfetti } from '../../utils/confetti';
+import toast from '../../utils/toast';
 import Loader from '../../components/common/Loader';
 import './MySubscription.css';
 
@@ -86,6 +93,23 @@ const MySubscription = () => {
   const [plans, setPlans] = useState([]);
   const [subData, setSubData] = useState(null);
   const [tenants, setTenants] = useState([]);
+  const [payments, setPayments] = useState([]);
+  const [saasAnalytics, setSaasAnalytics] = useState(null);
+  const [managePlans, setManagePlans] = useState([]);
+  const [coupons, setCoupons] = useState([]);
+  const [couponInput, setCouponInput] = useState('');
+  const [appliedCoupon, setAppliedCoupon] = useState(null); // { code, discountType, discountValue, maxDiscountAmount }
+  const [couponMsg, setCouponMsg] = useState('');
+  const [showCouponModal, setShowCouponModal] = useState(false);
+  const [couponForm, setCouponForm] = useState({
+    code: '',
+    description: '',
+    discountType: 'percent',
+    discountValue: 20,
+    maxDiscountAmount: 0,
+    maxUses: 0,
+    validUntil: '',
+  });
   const [billingCycle, setBillingCycle] = useState('monthly');
   const [selectedSuites, setSelectedSuites] = useState([]);
   const [notice, setNotice] = useState('');
@@ -94,6 +118,26 @@ const MySubscription = () => {
   // SuperAdmin Search & Filter
   const [tenantSearch, setTenantSearch] = useState('');
   const [industryFilter, setIndustryFilter] = useState('all');
+  const [statusFilter, setStatusFilter] = useState('all');
+
+  // SuperAdmin Plan Editor Modal
+  const [showPlanModal, setShowPlanModal] = useState(false);
+  const [editingPlanId, setEditingPlanId] = useState(null);
+  const [planForm, setPlanForm] = useState({
+    name: '',
+    slug: '',
+    tagline: '',
+    priceMonthly: 999,
+    priceYearly: 9990,
+    maxEmployees: 5,
+    maxLeads: 1000,
+    maxBranches: 1,
+    maxStorageGB: 5,
+    maxSuites: 1,
+    featuresText: '',
+    isPopular: false,
+    isActive: true,
+  });
 
   // Modal State for Onboarding New Business
   const [showOnboardModal, setShowOnboardModal] = useState(false);
@@ -160,16 +204,38 @@ const MySubscription = () => {
       const tasks = [
         subscriptionService.getPlans(),
         subscriptionService.getMySubscription(),
+        subscriptionService.getPayments({ mine: true }),
       ];
 
       if (isSuperAdmin) {
-        tasks.push(subscriptionService.getAllTenants());
+        tasks.push(
+          subscriptionService.getAllTenants(),
+          subscriptionService.getSaasAnalytics(),
+          subscriptionService.getManagePlans(),
+          subscriptionService.getCoupons()
+        );
       }
 
-      const [plansRes, mySubRes, tenantsRes] = await Promise.all(tasks);
+      const [plansRes, mySubRes, paymentsRes, tenantsRes, analyticsRes, managePlansRes, couponsRes] = await Promise.all(tasks);
 
       if (plansRes.data?.data) {
         setPlans(plansRes.data.data);
+      }
+
+      if (paymentsRes?.data?.data) {
+        setPayments(paymentsRes.data.data);
+      }
+
+      if (analyticsRes?.data?.data) {
+        setSaasAnalytics(analyticsRes.data.data);
+      }
+
+      if (managePlansRes?.data?.data) {
+        setManagePlans(managePlansRes.data.data);
+      }
+
+      if (couponsRes?.data?.data) {
+        setCoupons(couponsRes.data.data);
       }
 
       if (mySubRes.data?.data) {
@@ -216,7 +282,11 @@ const MySubscription = () => {
     setError('');
     try {
       await loadRazorpayCheckout();
-      const orderRes = await subscriptionService.createPaymentOrder({ planSlug, billingCycle });
+      const orderRes = await subscriptionService.createPaymentOrder({
+        planSlug,
+        billingCycle,
+        couponCode: appliedCoupon?.code || '',
+      });
       const order = orderRes.data?.data;
       if (!order?.keyId || !order?.orderId || !window.Razorpay) {
         throw new Error('Payment checkout could not be initialized. Please try again.');
@@ -264,6 +334,22 @@ const MySubscription = () => {
       setError(err.response?.data?.message || err.message || 'Could not start secure checkout');
     } finally {
       setSaving(false);
+    }
+  };
+
+  const handleDownloadInvoice = async (payment) => {
+    try {
+      const response = await subscriptionService.downloadPaymentInvoice(payment._id);
+      const url = window.URL.createObjectURL(new Blob([response.data], { type: 'application/pdf' }));
+      const link = document.createElement('a');
+      link.href = url;
+      link.setAttribute('download', `Subscription-Invoice-${payment.invoiceNumber || payment._id}.pdf`);
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      window.URL.revokeObjectURL(url);
+    } catch (err) {
+      setError(err.response?.data?.message || 'Unable to download subscription invoice PDF');
     }
   };
 
@@ -470,20 +556,205 @@ const MySubscription = () => {
     }
   };
 
+  const handleToggleTenantStatus = async (tenant) => {
+    const currentStatus = String(tenant?.subscription?.status || 'trial').toLowerCase();
+    const nextStatus = ['canceled', 'expired', 'past_due'].includes(currentStatus) ? 'active' : 'canceled';
+    const label = nextStatus === 'active' ? 'Activate' : 'Suspend';
+    if (!window.confirm(`${label} workspace "${tenant.name}"?`)) return;
+    setSaving(true);
+    setError('');
+    try {
+      const res = await subscriptionService.updateTenantStatus(tenant._id, nextStatus);
+      setNotice(res.data?.message || `Workspace ${label.toLowerCase()}d.`);
+      await fetchData();
+      setTimeout(() => setNotice(''), 3500);
+    } catch (err) {
+      setError(err.response?.data?.message || 'Failed to update workspace status');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const handleOpenPlanModal = (plan = null) => {
+    if (plan) {
+      setEditingPlanId(plan._id);
+      setPlanForm({
+        name: plan.name || '',
+        slug: plan.slug || '',
+        tagline: plan.tagline || '',
+        priceMonthly: plan.priceMonthly ?? 0,
+        priceYearly: plan.priceYearly ?? 0,
+        maxEmployees: plan.limits?.maxEmployees ?? 5,
+        maxLeads: plan.limits?.maxLeads ?? 1000,
+        maxBranches: plan.limits?.maxBranches ?? 1,
+        maxStorageGB: plan.limits?.maxStorageGB ?? 5,
+        maxSuites: plan.maxSuites ?? 1,
+        featuresText: Array.isArray(plan.features) ? plan.features.join('\n') : '',
+        isPopular: Boolean(plan.isPopular),
+        isActive: plan.isActive !== false,
+      });
+    } else {
+      setEditingPlanId(null);
+      setPlanForm({
+        name: '',
+        slug: '',
+        tagline: '',
+        priceMonthly: 1999,
+        priceYearly: 19990,
+        maxEmployees: 15,
+        maxLeads: 5000,
+        maxBranches: 2,
+        maxStorageGB: 15,
+        maxSuites: 2,
+        featuresText: 'Up to 15 Team Members\nUp to 5,000 Active Leads\n2 Industry Suites Included',
+        isPopular: false,
+        isActive: true,
+      });
+    }
+    setShowPlanModal(true);
+  };
+
+  const handleSavePlan = async (e) => {
+    e.preventDefault();
+    setSaving(true);
+    setError('');
+    try {
+      const payload = {
+        name: planForm.name,
+        slug: planForm.slug,
+        tagline: planForm.tagline,
+        priceMonthly: Number(planForm.priceMonthly),
+        priceYearly: Number(planForm.priceYearly),
+        maxSuites: Number(planForm.maxSuites),
+        featuresText: planForm.featuresText,
+        isPopular: planForm.isPopular,
+        isActive: planForm.isActive,
+        limits: {
+          maxEmployees: Number(planForm.maxEmployees),
+          maxLeads: Number(planForm.maxLeads),
+          maxBranches: Number(planForm.maxBranches),
+          maxStorageGB: Number(planForm.maxStorageGB),
+        },
+      };
+      const res = editingPlanId
+        ? await subscriptionService.updatePlan(editingPlanId, payload)
+        : await subscriptionService.createPlan(payload);
+      setNotice(res.data?.message || 'Plan saved successfully');
+      setShowPlanModal(false);
+      await fetchData();
+      setTimeout(() => setNotice(''), 3500);
+    } catch (err) {
+      setError(err.response?.data?.message || 'Failed to save subscription plan');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const handleApplyCoupon = async () => {
+    const clean = couponInput.trim().toUpperCase();
+    if (!clean) {
+      setAppliedCoupon(null);
+      setCouponMsg('');
+      return;
+    }
+    setError('');
+    setCouponMsg('');
+    try {
+      const targetPlanSlug = plans.find((p) => p.isPopular)?.slug || plans[0]?.slug || 'pro';
+      const res = await subscriptionService.validateCoupon({
+        couponCode: clean,
+        planSlug: targetPlanSlug,
+        billingCycle,
+      });
+      if (res.data?.success) {
+        setAppliedCoupon(res.data.data);
+        setCouponMsg(res.data.message);
+        toast.success(res.data.message, 'Promo Applied');
+      }
+    } catch (err) {
+      setAppliedCoupon(null);
+      const msg = err.response?.data?.message || 'Invalid promo code';
+      setError(msg);
+      toast.error(msg, 'Promo Code');
+    }
+  };
+
+  const handleCreateCoupon = async (e) => {
+    e.preventDefault();
+    setSaving(true);
+    setError('');
+    try {
+      const res = await subscriptionService.createCoupon(couponForm);
+      if (res.data?.success) {
+        setNotice(res.data.message);
+        setShowCouponModal(false);
+        setCouponForm({
+          code: '',
+          description: '',
+          discountType: 'percent',
+          discountValue: 20,
+          maxDiscountAmount: 0,
+          maxUses: 0,
+          validUntil: '',
+        });
+        await fetchData();
+      }
+    } catch (err) {
+      setError(err.response?.data?.message || 'Failed to create coupon');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const handleToggleCoupon = async (c) => {
+    try {
+      await subscriptionService.toggleCoupon(c._id, !c.isActive);
+      await fetchData();
+    } catch (err) {
+      setError(err.response?.data?.message || 'Failed to update coupon');
+    }
+  };
+
+  const handleDeleteCoupon = async (c) => {
+    if (!window.confirm(`Delete promo coupon "${c.code}"?`)) return;
+    try {
+      await subscriptionService.deleteCoupon(c._id);
+      await fetchData();
+    } catch (err) {
+      setError(err.response?.data?.message || 'Failed to delete coupon');
+    }
+  };
+
   // Filtered Tenants List
   const filteredTenants = useMemo(() => {
     const q = tenantSearch.trim().toLowerCase();
+    const now = Date.now();
+    const fiveDaysMs = 5 * 24 * 60 * 60 * 1000;
     return tenants.filter((t) => {
       const matchesIndustry = industryFilter === 'all' || t.industry === industryFilter;
+      const sub = t.subscription || {};
+      const st = String(sub.status || 'trial').toLowerCase();
+      const rawEnd = st === 'trial' ? sub.trialEndsAt || sub.currentPeriodEnd : sub.currentPeriodEnd;
+      const endMs = rawEnd ? new Date(rawEnd).getTime() : 0;
+      const isExpiredNow = !['trial', 'active'].includes(st) || !endMs || endMs <= now;
+      const isExpiringSoon = !isExpiredNow && endMs - now <= fiveDaysMs;
+
+      const matchesStatus =
+        statusFilter === 'all' ||
+        (statusFilter === 'active' && st === 'active' && !isExpiredNow) ||
+        (statusFilter === 'trial' && st === 'trial' && !isExpiredNow) ||
+        (statusFilter === 'expiring' && isExpiringSoon) ||
+        (statusFilter === 'expired' && isExpiredNow);
+
       const matchesSearch =
         !q ||
         t.name?.toLowerCase().includes(q) ||
         t.owner?.name?.toLowerCase().includes(q) ||
         t.owner?.email?.toLowerCase().includes(q) ||
         t.email?.toLowerCase().includes(q);
-      return matchesIndustry && matchesSearch;
+      return matchesIndustry && matchesStatus && matchesSearch;
     });
-  }, [tenants, tenantSearch, industryFilter]);
+  }, [tenants, tenantSearch, industryFilter, statusFilter]);
 
   const copyCredentialsText = () => {
     if (!newTenantCreds) return;
@@ -541,7 +812,23 @@ const MySubscription = () => {
             onClick={() => setActiveTab('plans')}
           >
             <FiZap style={{ marginRight: '6px' }} />
-            💎 Plans, Pricing & My Quotas
+            💎 Plans, Pricing &amp; My Quotas
+          </button>
+          <button
+            type="button"
+            className={`sa-tab-btn ${activeTab === 'plans-admin' ? 'active' : ''}`}
+            onClick={() => setActiveTab('plans-admin')}
+          >
+            <FiSliders style={{ marginRight: '6px' }} />
+            Plan Manager ({managePlans.length})
+          </button>
+          <button
+            type="button"
+            className={`sa-tab-btn ${activeTab === 'coupons' ? 'active' : ''}`}
+            onClick={() => setActiveTab('coupons')}
+          >
+            <FiTag style={{ marginRight: '6px' }} />
+            Promo Coupons ({coupons.length})
           </button>
         </div>
       )}
@@ -569,26 +856,42 @@ const MySubscription = () => {
             </button>
           </div>
 
-          {/* Tenants Metric Pulse */}
+          {/* Tenants Metric Pulse & SaaS Revenue Analytics */}
           <div className="tenants-metrics-grid">
             <div className="tm-card">
-              <span className="tm-label">Total Onboarded Clients</span>
-              <div className="tm-value">{tenants.length}</div>
-              <span className="tm-subtitle">Multi-tenant organizations</span>
-            </div>
-            <div className="tm-card">
-              <span className="tm-label">Active Subscriptions</span>
+              <span className="tm-label">Estimated MRR</span>
               <div className="tm-value active-count">
-                {tenants.filter((t) => t.subscription?.status === 'active').length}
+                ₹{Number(saasAnalytics?.estimatedMRR || 0).toLocaleString('en-IN')}
               </div>
-              <span className="tm-subtitle">Paying SaaS accounts</span>
+              <span className="tm-subtitle">
+                ARR: ₹{Number(saasAnalytics?.estimatedARR || 0).toLocaleString('en-IN')}
+              </span>
             </div>
             <div className="tm-card">
-              <span className="tm-label">Free Trials Running</span>
-              <div className="tm-value trial-count">
-                {tenants.filter((t) => t.subscription?.status === 'trial').length}
+              <span className="tm-label">Verified Collected Revenue</span>
+              <div className="tm-value">
+                ₹{Number(saasAnalytics?.totalCollectedRevenue || 0).toLocaleString('en-IN')}
               </div>
-              <span className="tm-subtitle">14-day evaluation accounts</span>
+              <span className="tm-subtitle">
+                This month: ₹{Number(saasAnalytics?.currentMonthRevenue || 0).toLocaleString('en-IN')}
+              </span>
+            </div>
+            <div className="tm-card">
+              <span className="tm-label">Active / Trial Tenants</span>
+              <div className="tm-value">
+                {saasAnalytics?.activePaidCount ?? tenants.filter((t) => t.subscription?.status === 'active').length}
+                <span style={{ fontSize: '14px', fontWeight: 600, color: '#64748b', marginLeft: '6px' }}>
+                  / {saasAnalytics?.trialCount ?? tenants.filter((t) => t.subscription?.status === 'trial').length} trial
+                </span>
+              </div>
+              <span className="tm-subtitle">Out of {tenants.length} total businesses</span>
+            </div>
+            <div className="tm-card">
+              <span className="tm-label">Expiring / Suspended</span>
+              <div className="tm-value trial-count">
+                {saasAnalytics?.expiringSoonCount || 0} / {saasAnalytics?.expiredOrSuspendedCount || 0}
+              </div>
+              <span className="tm-subtitle">Due within 5 days / inactive</span>
             </div>
           </div>
 
@@ -602,6 +905,19 @@ const MySubscription = () => {
                 value={tenantSearch}
                 onChange={(e) => setTenantSearch(e.target.value)}
               />
+            </div>
+            <div className="industry-dropdown-wrapper">
+              <FiFilter className="filter-icon" />
+              <select
+                value={statusFilter}
+                onChange={(e) => setStatusFilter(e.target.value)}
+              >
+                <option value="all">All Statuses</option>
+                <option value="active">Active Paid</option>
+                <option value="trial">Free Trials</option>
+                <option value="expiring">Expiring Within 5 Days</option>
+                <option value="expired">Expired / Suspended</option>
+              </select>
             </div>
             <div className="industry-dropdown-wrapper">
               <FiFilter className="filter-icon" />
@@ -746,11 +1062,176 @@ const MySubscription = () => {
                             >
                               +1yr
                             </button>
+                            <button
+                              type="button"
+                              className={['canceled', 'expired', 'past_due'].includes(String(sub.status || '').toLowerCase()) ? 'btn-extend' : 'btn-action-suspend'}
+                              title={['canceled', 'expired', 'past_due'].includes(String(sub.status || '').toLowerCase()) ? 'Reactivate Workspace' : 'Suspend Workspace'}
+                              onClick={() => handleToggleTenantStatus(t)}
+                            >
+                              {['canceled', 'expired', 'past_due'].includes(String(sub.status || '').toLowerCase())
+                                ? <FiPlayCircle />
+                                : <FiPauseCircle />}
+                            </button>
                           </div>
                         </td>
                       </tr>
                     );
                   })
+                )}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
+
+      {/* TAB 3: SUPERADMIN DYNAMIC SAAS PLAN MANAGER */}
+      {isSuperAdmin && activeTab === 'plans-admin' && (
+        <div className="saas-tenants-manager">
+          <div className="tenants-header-panel">
+            <div className="th-info">
+              <h2>SaaS Plan Catalog, Pricing &amp; Resource Quotas</h2>
+              <p>
+                Update live plan prices, seat/lead/branch quotas, industry suite limits, and feature descriptions shown to customers.
+              </p>
+            </div>
+            <button
+              type="button"
+              className="btn btn-primary onboard-btn"
+              onClick={() => handleOpenPlanModal(null)}
+            >
+              <FiPlus /> Create Custom Plan
+            </button>
+          </div>
+
+          <div className="tenants-table-wrapper">
+            <table className="ep-table tenants-table">
+              <thead>
+                <tr>
+                  <th>Plan</th>
+                  <th>Monthly / Yearly</th>
+                  <th>Quotas (Seats / Leads / Branches / Storage)</th>
+                  <th>Suites Limit</th>
+                  <th>Status</th>
+                  <th>Action</th>
+                </tr>
+              </thead>
+              <tbody>
+                {managePlans.map((pl) => (
+                  <tr key={pl._id || pl.slug}>
+                    <td>
+                      <div style={{ fontWeight: 700 }}>{pl.name}</div>
+                      <small style={{ color: '#64748b' }}>slug: {pl.slug}</small>
+                    </td>
+                    <td>
+                      <strong>₹{Number(pl.priceMonthly || 0).toLocaleString('en-IN')}/mo</strong>
+                      <div style={{ fontSize: '12px', color: '#64748b' }}>
+                        ₹{Number(pl.priceYearly || 0).toLocaleString('en-IN')}/yr
+                      </div>
+                    </td>
+                    <td style={{ fontSize: '12.5px' }}>
+                      {pl.limits?.maxEmployees || 0} Staff · {Number(pl.limits?.maxLeads || 0).toLocaleString()} Leads · {pl.limits?.maxBranches || 1} Branches · {pl.limits?.maxStorageGB || 5} GB
+                    </td>
+                    <td>{pl.maxSuites || 1} / 11 Suites</td>
+                    <td>
+                      <span className={`ep-status-badge status-${pl.isActive !== false ? 'active' : 'pending'}`}>
+                        {pl.isActive !== false ? 'ACTIVE' : 'HIDDEN'}
+                      </span>
+                    </td>
+                    <td>
+                      <button
+                        type="button"
+                        className="btn-action-view"
+                        onClick={() => handleOpenPlanModal(pl)}
+                      >
+                        <FiEdit2 /> Edit Plan
+                      </button>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
+
+      {/* TAB 4: SUPERADMIN PROMO COUPONS */}
+      {isSuperAdmin && activeTab === 'coupons' && (
+        <div className="saas-tenants-manager">
+          <div className="tenants-header-panel">
+            <div className="th-info">
+              <h2>Promo Codes &amp; Discount Campaigns</h2>
+              <p>Create percentage or flat discount codes that automatically apply at Razorpay checkout.</p>
+            </div>
+            <button
+              type="button"
+              className="btn btn-primary onboard-btn"
+              onClick={() => setShowCouponModal(true)}
+            >
+              <FiPlus /> Create Promo Code
+            </button>
+          </div>
+
+          <div className="tenants-table-wrapper">
+            <table className="ep-table tenants-table">
+              <thead>
+                <tr>
+                  <th>Code</th>
+                  <th>Discount</th>
+                  <th>Usage</th>
+                  <th>Valid Until</th>
+                  <th>Status</th>
+                  <th>Actions</th>
+                </tr>
+              </thead>
+              <tbody>
+                {coupons.length === 0 ? (
+                  <tr>
+                    <td colSpan="6" style={{ textAlign: 'center', padding: '28px', color: '#64748b' }}>
+                      No promo coupons yet. Click &quot;Create Promo Code&quot; to launch a discount campaign.
+                    </td>
+                  </tr>
+                ) : (
+                  coupons.map((c) => (
+                    <tr key={c._id}>
+                      <td>
+                        <strong style={{ fontFamily: 'monospace', fontSize: '14px' }}>{c.code}</strong>
+                        {c.description && <div style={{ fontSize: '11.5px', color: '#64748b' }}>{c.description}</div>}
+                      </td>
+                      <td style={{ fontWeight: 700 }}>
+                        {c.discountType === 'flat' ? `₹${c.discountValue} OFF` : `${c.discountValue}% OFF`}
+                        {c.maxDiscountAmount > 0 && c.discountType === 'percent' && (
+                          <div style={{ fontSize: '11px', color: '#64748b' }}>Max ₹{c.maxDiscountAmount}</div>
+                        )}
+                      </td>
+                      <td>
+                        {c.usedCount || 0} / {c.maxUses > 0 ? c.maxUses : '∞'}
+                      </td>
+                      <td>{c.validUntil ? new Date(c.validUntil).toLocaleDateString('en-IN') : 'No Expiry'}</td>
+                      <td>
+                        <span className={`ep-status-badge status-${c.isActive ? 'active' : 'pending'}`}>
+                          {c.isActive ? 'ACTIVE' : 'PAUSED'}
+                        </span>
+                      </td>
+                      <td>
+                        <div className="tenant-actions-cell">
+                          <button
+                            type="button"
+                            className="btn-action-view"
+                            onClick={() => handleToggleCoupon(c)}
+                          >
+                            {c.isActive ? <FiPauseCircle /> : <FiPlayCircle />} {c.isActive ? 'Pause' : 'Resume'}
+                          </button>
+                          <button
+                            type="button"
+                            className="btn-action-suspend"
+                            onClick={() => handleDeleteCoupon(c)}
+                          >
+                            <FiTrash2 />
+                          </button>
+                        </div>
+                      </td>
+                    </tr>
+                  ))
                 )}
               </tbody>
             </table>
@@ -995,31 +1476,23 @@ const MySubscription = () => {
                   fontSize: '18px',
                   fontWeight: 700,
                 }}>
-                  RS
+                  <FiShield />
                 </div>
                 <div>
-                  <div style={{ fontSize: '15px', fontWeight: 800, color: '#ffffff' }}>Rohan Sharma</div>
-                  <div style={{ fontSize: '12px', color: '#a5b4fc' }}>Enterprise Account Lead</div>
-                  <div style={{ display: 'flex', gap: '12px', marginTop: '6px' }}>
+                  <div style={{ fontSize: '15px', fontWeight: 800, color: '#ffffff' }}>Enterprise Priority Desk</div>
+                  <div style={{ fontSize: '12px', color: '#a5b4fc' }}>Dedicated Onboarding &amp; SLA Support</div>
+                  <div style={{ display: 'flex', gap: '12px', marginTop: '6px', flexWrap: 'wrap' }}>
                     <a
-                      href="https://wa.me/919876543210?text=Hello%20Rohan,%20I%20am%20contacting%20you%20from%20my%20Radhix%20Enterprise%20CRM%20account"
-                      target="_blank"
-                      rel="noopener noreferrer"
+                      href="/support"
                       style={{ color: '#4ade80', fontSize: '12px', fontWeight: 700, textDecoration: 'none' }}
                     >
-                      💬 WhatsApp
+                      Open Priority Ticket →
                     </a>
                     <a
-                      href="tel:+919876543210"
-                      style={{ color: '#93c5fd', fontSize: '12px', fontWeight: 600, textDecoration: 'none' }}
-                    >
-                      <FiPhone /> Call Direct
-                    </a>
-                    <a
-                      href="mailto:vip-desk@radhix.com"
+                      href="mailto:support@radhix.com"
                       style={{ color: '#fbcfe8', fontSize: '12px', fontWeight: 600, textDecoration: 'none' }}
                     >
-                      <FiMail /> vip-desk@radhix.com
+                      <FiMail /> support@radhix.com
                     </a>
                   </div>
                 </div>
@@ -1080,11 +1553,47 @@ const MySubscription = () => {
             <p>Secure payment through Razorpay. Paid access starts only after payment verification.</p>
           </div>
 
+          <div className="promo-apply-bar">
+            <div className="promo-apply-inputs">
+              <FiTag className="promo-icon" />
+              <input
+                type="text"
+                placeholder="Have a promo code? (e.g. LAUNCH20)"
+                value={couponInput}
+                onChange={(e) => setCouponInput(e.target.value.toUpperCase())}
+              />
+              <button type="button" className="btn btn-secondary" onClick={handleApplyCoupon}>
+                Apply Code
+              </button>
+              {appliedCoupon && (
+                <button
+                  type="button"
+                  className="btn btn-secondary"
+                  onClick={() => {
+                    setAppliedCoupon(null);
+                    setCouponInput('');
+                    setCouponMsg('');
+                  }}
+                >
+                  Remove
+                </button>
+              )}
+            </div>
+            {couponMsg && <span className="promo-success-note">{couponMsg}</span>}
+          </div>
+
           <div className="pricing-cards-grid">
             {plans.map((p) => {
               const isCurrent = currentPlanSlug === p.slug;
               const price = billingCycle === 'yearly' ? p.priceYearly : p.priceMonthly;
               const billingSuffix = billingCycle === 'yearly' ? '/year' : '/month';
+              let finalDisplayPrice = price;
+              if (appliedCoupon) {
+                const rawDiscount = appliedCoupon.discountType === 'flat'
+                  ? appliedCoupon.discountValue
+                  : Math.round((price * Math.min(100, appliedCoupon.discountValue)) / 100);
+                finalDisplayPrice = Math.max(1, price - rawDiscount);
+              }
 
               return (
                 <div
@@ -1099,9 +1608,17 @@ const MySubscription = () => {
                     <p className="plan-tagline">{p.tagline}</p>
                     <div className="plan-price-row">
                       <span className="currency">₹</span>
-                      <span className="amount">{price.toLocaleString()}</span>
+                      <span className="amount">{finalDisplayPrice.toLocaleString()}</span>
                       <span className="period">{billingSuffix}</span>
                     </div>
+                    {appliedCoupon && finalDisplayPrice < price && (
+                      <div style={{ fontSize: '12px', color: '#10b981', fontWeight: 700, marginTop: '4px' }}>
+                        <span style={{ textDecoration: 'line-through', color: '#94a3b8', marginRight: '6px' }}>
+                          ₹{price.toLocaleString()}
+                        </span>
+                        Code {appliedCoupon.code} applied!
+                      </div>
+                    )}
                   </div>
 
                   <div className="plan-features">
@@ -1126,6 +1643,56 @@ const MySubscription = () => {
               );
             })}
           </div>
+
+          {/* SIDE-BY-SIDE PLAN COMPARISON MATRIX */}
+          {plans.length > 0 && (
+            <div className="company-billing-settings plan-compare-box" style={{ marginBottom: '28px' }}>
+              <div className="settings-header" style={{ marginBottom: '14px' }}>
+                <FiSliders className="settings-icon" />
+                <div>
+                  <h3>Side-by-Side Plan Capabilities Comparison</h3>
+                  <p>Compare resource quotas, modules, and SaaS tools across all active plans.</p>
+                </div>
+              </div>
+              <div className="tenants-table-wrapper">
+                <table className="ep-table plan-compare-table">
+                  <thead>
+                    <tr>
+                      <th>Capability / Resource</th>
+                      {plans.map((pl) => (
+                        <th key={pl.slug} className={pl.isPopular ? 'compare-popular-col' : ''}>
+                          {pl.name}
+                        </th>
+                      ))}
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {[
+                      { label: 'Active Team Members Quota', render: (pl) => (pl.limits?.maxEmployees >= 10000 ? 'Unlimited' : `${pl.limits?.maxEmployees || 5} Users`) },
+                      { label: 'Active Leads & Contacts', render: (pl) => (pl.limits?.maxLeads >= 1000000 ? 'Unlimited' : Number(pl.limits?.maxLeads || 1000).toLocaleString()) },
+                      { label: 'Branch Hubs', render: (pl) => (pl.limits?.maxBranches >= 50 ? 'Up to 100 Hubs' : `${pl.limits?.maxBranches || 1} Branch`) },
+                      { label: 'Workspace Storage', render: (pl) => `${pl.limits?.maxStorageGB || 5} GB` },
+                      { label: 'Industry Suites Unlocked', render: (pl) => (pl.maxSuites >= 11 ? 'All 11 Suites' : `${pl.maxSuites || 1} Suite(s)`) },
+                      { label: 'Daily Sales Tracker & Follow-ups', render: () => 'Included' },
+                      { label: 'GST Invoices & UPI Dynamic QR', render: () => 'Included' },
+                      { label: 'Custom Workspace SMTP & API Keys', render: () => 'Included' },
+                      { label: 'Full JSON Workspace Export', render: () => 'Included' },
+                      { label: 'Support & SLA Tier', render: (pl) => (pl.slug === 'enterprise' ? '99.9% SLA + VIP Desk' : pl.slug === 'pro' ? 'Priority Support' : 'Email Support') },
+                    ].map((row) => (
+                      <tr key={row.label}>
+                        <td className="compare-row-label">{row.label}</td>
+                        {plans.map((pl) => (
+                          <td key={`${row.label}-${pl.slug}`} className={pl.isPopular ? 'compare-popular-col' : ''}>
+                            {row.render(pl)}
+                          </td>
+                        ))}
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          )}
 
           {/* COMPANY INVOICE & UPI SETTINGS */}
           <div className="company-billing-settings">
@@ -1226,6 +1793,76 @@ const MySubscription = () => {
                 </button>
               </div>
             </form>
+          </div>
+
+          {/* BILLING HISTORY & GST SUBSCRIPTION INVOICES */}
+          <div className="company-billing-settings" style={{ marginTop: '24px' }}>
+            <div className="settings-header">
+              <FiFileText className="settings-icon" />
+              <div>
+                <h3>Billing History &amp; GST Subscription Invoices</h3>
+                <p>
+                  Download official tax receipts with 18% GST breakdown for your verified subscription payments.
+                </p>
+              </div>
+            </div>
+
+            <div className="tenants-table-wrapper">
+              <table className="ep-table tenants-table">
+                <thead>
+                  <tr>
+                    <th>Invoice #</th>
+                    <th>Date</th>
+                    <th>Plan &amp; Cycle</th>
+                    <th>Amount</th>
+                    <th>Payment / Order ID</th>
+                    <th>Status</th>
+                    <th>Receipt</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {payments.length === 0 ? (
+                    <tr>
+                      <td colSpan="7" style={{ textAlign: 'center', padding: '24px', color: '#64748b' }}>
+                        No subscription payments recorded yet.
+                      </td>
+                    </tr>
+                  ) : (
+                    payments.map((pay) => (
+                      <tr key={pay._id}>
+                        <td style={{ fontWeight: 700 }}>{pay.invoiceNumber}</td>
+                        <td>{new Date(pay.paidAt || pay.createdAt).toLocaleDateString('en-IN')}</td>
+                        <td>
+                          <span className={`plan-chip ${pay.planSlug || 'starter'}`} style={{ marginRight: '6px' }}>
+                            {pay.plan?.name || pay.planSlug?.toUpperCase()}
+                          </span>
+                          <small style={{ color: '#64748b', textTransform: 'capitalize' }}>({pay.billingCycle})</small>
+                        </td>
+                        <td style={{ fontWeight: 700 }}>₹{Number(pay.amount || 0).toLocaleString('en-IN')}</td>
+                        <td style={{ fontSize: '12px', fontFamily: 'monospace' }}>
+                          {pay.paymentId || pay.orderId}
+                        </td>
+                        <td>
+                          <span className={`ep-status-badge status-${pay.status === 'paid' ? 'active' : 'pending'}`}>
+                            {pay.status?.toUpperCase()}
+                          </span>
+                        </td>
+                        <td>
+                          <button
+                            type="button"
+                            className="btn-action-view"
+                            onClick={() => handleDownloadInvoice(pay)}
+                            title="Download Subscription GST Invoice PDF"
+                          >
+                            <FiDownload /> PDF Invoice
+                          </button>
+                        </td>
+                      </tr>
+                    ))
+                  )}
+                </tbody>
+              </table>
+            </div>
           </div>
         </>
       )}
@@ -2056,6 +2693,273 @@ const MySubscription = () => {
                 </div>
               </form>
             )}
+          </div>
+        </div>
+      )}
+
+      {/* MODAL: SUPERADMIN CREATE / EDIT PLAN */}
+      {showPlanModal && (
+        <div className="onboard-modal-overlay" onClick={() => setShowPlanModal(false)}>
+          <div className="onboard-modal-box" onClick={(e) => e.stopPropagation()}>
+            <div className="onboard-modal-header">
+              <div>
+                <h3>{editingPlanId ? 'Edit SaaS Subscription Plan' : 'Create Custom SaaS Plan'}</h3>
+                <p>Configure pricing, limits, and bullet features synced across CRM &amp; billing.</p>
+              </div>
+              <button type="button" className="close-modal-btn" onClick={() => setShowPlanModal(false)}>
+                ✕
+              </button>
+            </div>
+
+            <form onSubmit={handleSavePlan} className="ep-form">
+              <div className="form-row two-col" style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px' }}>
+                <div className="form-group">
+                  <label>Plan Name *</label>
+                  <input
+                    type="text"
+                    required
+                    value={planForm.name}
+                    onChange={(e) => setPlanForm({ ...planForm, name: e.target.value })}
+                  />
+                </div>
+                <div className="form-group">
+                  <label>Plan Slug {editingPlanId ? '(Locked)' : '*'}</label>
+                  <input
+                    type="text"
+                    required
+                    disabled={Boolean(editingPlanId)}
+                    placeholder="e.g. growth"
+                    value={planForm.slug}
+                    onChange={(e) => setPlanForm({ ...planForm, slug: e.target.value })}
+                  />
+                </div>
+              </div>
+
+              <div className="form-group" style={{ marginTop: '10px' }}>
+                <label>Tagline</label>
+                <input
+                  type="text"
+                  value={planForm.tagline}
+                  onChange={(e) => setPlanForm({ ...planForm, tagline: e.target.value })}
+                />
+              </div>
+
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, 1fr)', gap: '12px', marginTop: '10px' }}>
+                <div className="form-group">
+                  <label>Monthly Price (INR)</label>
+                  <input
+                    type="number"
+                    min="0"
+                    required
+                    value={planForm.priceMonthly}
+                    onChange={(e) => setPlanForm({ ...planForm, priceMonthly: e.target.value })}
+                  />
+                </div>
+                <div className="form-group">
+                  <label>Yearly Price (INR)</label>
+                  <input
+                    type="number"
+                    min="0"
+                    required
+                    value={planForm.priceYearly}
+                    onChange={(e) => setPlanForm({ ...planForm, priceYearly: e.target.value })}
+                  />
+                </div>
+              </div>
+
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: '10px', marginTop: '10px' }}>
+                <div className="form-group">
+                  <label>Max Employees</label>
+                  <input
+                    type="number"
+                    min="1"
+                    value={planForm.maxEmployees}
+                    onChange={(e) => setPlanForm({ ...planForm, maxEmployees: e.target.value })}
+                  />
+                </div>
+                <div className="form-group">
+                  <label>Max Leads</label>
+                  <input
+                    type="number"
+                    min="10"
+                    value={planForm.maxLeads}
+                    onChange={(e) => setPlanForm({ ...planForm, maxLeads: e.target.value })}
+                  />
+                </div>
+                <div className="form-group">
+                  <label>Max Branches</label>
+                  <input
+                    type="number"
+                    min="1"
+                    value={planForm.maxBranches}
+                    onChange={(e) => setPlanForm({ ...planForm, maxBranches: e.target.value })}
+                  />
+                </div>
+              </div>
+
+              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px', marginTop: '10px' }}>
+                <div className="form-group">
+                  <label>Storage Limit (GB)</label>
+                  <input
+                    type="number"
+                    min="1"
+                    value={planForm.maxStorageGB}
+                    onChange={(e) => setPlanForm({ ...planForm, maxStorageGB: e.target.value })}
+                  />
+                </div>
+                <div className="form-group">
+                  <label>Industry Suites (1-11)</label>
+                  <input
+                    type="number"
+                    min="1"
+                    max="11"
+                    value={planForm.maxSuites}
+                    onChange={(e) => setPlanForm({ ...planForm, maxSuites: e.target.value })}
+                  />
+                </div>
+              </div>
+
+              <div className="form-group" style={{ marginTop: '10px' }}>
+                <label>Feature Bullets (one per line)</label>
+                <textarea
+                  rows="4"
+                  value={planForm.featuresText}
+                  onChange={(e) => setPlanForm({ ...planForm, featuresText: e.target.value })}
+                  style={{ width: '100%', padding: '10px', borderRadius: '8px', border: '1px solid var(--border, #cbd5e1)' }}
+                />
+              </div>
+
+              <div style={{ display: 'flex', gap: '20px', marginTop: '12px' }}>
+                <label style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '13px', fontWeight: 600 }}>
+                  <input
+                    type="checkbox"
+                    checked={planForm.isPopular}
+                    onChange={(e) => setPlanForm({ ...planForm, isPopular: e.target.checked })}
+                  />
+                  Mark as Popular
+                </label>
+                <label style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '13px', fontWeight: 600 }}>
+                  <input
+                    type="checkbox"
+                    checked={planForm.isActive}
+                    onChange={(e) => setPlanForm({ ...planForm, isActive: e.target.checked })}
+                  />
+                  Visible in Pricing Catalog
+                </label>
+              </div>
+
+              <div className="modal-actions-bar">
+                <button type="button" className="btn btn-secondary" onClick={() => setShowPlanModal(false)}>
+                  Cancel
+                </button>
+                <button type="submit" className="btn btn-primary" disabled={saving}>
+                  {saving ? 'Saving...' : 'Save Plan'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* MODAL: SUPERADMIN CREATE PROMO COUPON */}
+      {showCouponModal && (
+        <div className="onboard-modal-overlay" onClick={() => setShowCouponModal(false)}>
+          <div className="onboard-modal-box" onClick={(e) => e.stopPropagation()}>
+            <div className="onboard-modal-header">
+              <div>
+                <h3>Create Promo Coupon Code</h3>
+                <p>Customers can apply this code before Razorpay checkout.</p>
+              </div>
+              <button type="button" className="close-modal-btn" onClick={() => setShowCouponModal(false)}>
+                ✕
+              </button>
+            </div>
+
+            <form onSubmit={handleCreateCoupon} className="ep-form">
+              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px' }}>
+                <div className="form-group">
+                  <label>Promo Code *</label>
+                  <input
+                    type="text"
+                    required
+                    placeholder="LAUNCH20"
+                    value={couponForm.code}
+                    onChange={(e) => setCouponForm({ ...couponForm, code: e.target.value.toUpperCase() })}
+                  />
+                </div>
+                <div className="form-group">
+                  <label>Discount Type</label>
+                  <select
+                    value={couponForm.discountType}
+                    onChange={(e) => setCouponForm({ ...couponForm, discountType: e.target.value })}
+                  >
+                    <option value="percent">Percentage (%)</option>
+                    <option value="flat">Flat Amount (₹)</option>
+                  </select>
+                </div>
+              </div>
+
+              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px', marginTop: '10px' }}>
+                <div className="form-group">
+                  <label>Discount Value *</label>
+                  <input
+                    type="number"
+                    min="1"
+                    required
+                    value={couponForm.discountValue}
+                    onChange={(e) => setCouponForm({ ...couponForm, discountValue: e.target.value })}
+                  />
+                </div>
+                <div className="form-group">
+                  <label>Max Discount Cap (₹, 0 = none)</label>
+                  <input
+                    type="number"
+                    min="0"
+                    value={couponForm.maxDiscountAmount}
+                    onChange={(e) => setCouponForm({ ...couponForm, maxDiscountAmount: e.target.value })}
+                  />
+                </div>
+              </div>
+
+              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px', marginTop: '10px' }}>
+                <div className="form-group">
+                  <label>Max Redemptions (0 = unlimited)</label>
+                  <input
+                    type="number"
+                    min="0"
+                    value={couponForm.maxUses}
+                    onChange={(e) => setCouponForm({ ...couponForm, maxUses: e.target.value })}
+                  />
+                </div>
+                <div className="form-group">
+                  <label>Valid Until (Optional)</label>
+                  <input
+                    type="date"
+                    value={couponForm.validUntil}
+                    onChange={(e) => setCouponForm({ ...couponForm, validUntil: e.target.value })}
+                  />
+                </div>
+              </div>
+
+              <div className="form-group" style={{ marginTop: '10px' }}>
+                <label>Campaign Note</label>
+                <input
+                  type="text"
+                  placeholder="New Year Launch Offer"
+                  value={couponForm.description}
+                  onChange={(e) => setCouponForm({ ...couponForm, description: e.target.value })}
+                />
+              </div>
+
+              <div className="modal-actions-bar">
+                <button type="button" className="btn btn-secondary" onClick={() => setShowCouponModal(false)}>
+                  Cancel
+                </button>
+                <button type="submit" className="btn btn-primary" disabled={saving}>
+                  {saving ? 'Creating...' : 'Create Coupon'}
+                </button>
+              </div>
+            </form>
           </div>
         </div>
       )}

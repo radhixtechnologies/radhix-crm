@@ -7,6 +7,8 @@ const {
   getAllGoals,
   createGoal,
   updateGoal,
+  deleteGoal,
+  updateReview,
   submitSelfReview,
   submitManagerReview,
   getReviews,
@@ -25,10 +27,12 @@ router.get('/goals', authorize('super_admin', 'admin'), getAllGoals);
 router.get('/goals/:employeeId', getGoals);
 router.post('/goals', authorize('super_admin', 'admin'), createGoal);
 router.put('/goals/:id', authorize('super_admin', 'admin'), updateGoal);
+router.delete('/goals/:id', authorize('super_admin', 'admin'), deleteGoal);
 
 // Review routes
 router.get('/reviews', authorize('super_admin', 'admin'), getAllReviews);
 router.get('/reviews/:employeeId', getReviews);
+router.put('/reviews/:id', authorize('super_admin', 'admin'), updateReview);
 router.post('/self-review', submitSelfReview);
 router.post('/self-review/:id', submitSelfReview);
 router.post('/manager-review', authorize('super_admin', 'admin'), submitManagerReview);

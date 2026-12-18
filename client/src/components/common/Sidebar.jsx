@@ -1,3 +1,5 @@
+import { useLanguage } from '../../utils/language';
+import QuickAccess from './QuickAccess';
 import { useState, useEffect, useMemo } from 'react';
 import { NavLink, useLocation, useNavigate } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext';
@@ -39,11 +41,13 @@ import {
   FiCpu,
   FiRepeat,
   FiShield,
+  FiKey,
 } from 'react-icons/fi';
 import { FaWhatsapp } from 'react-icons/fa';
 import './Sidebar.css';
 
-const Sidebar = () => {
+const Sidebar = ({ shortcutSlot }) => {
+  const { t } = useLanguage();
   const { user, hasModuleAccess, isAdmin, isSuperAdmin, roleSlug } = useAuth();
   const { currentSuite, activeSuiteId, isAllSuites, availableSuites } = useIndustrySuite();
   const { branding } = useBranding();
@@ -216,7 +220,7 @@ const Sidebar = () => {
 
   // Define Groups / Modules for Primary Rail
   // Dynamically configured according to the active SaaS industry suite & user permissions
-  const primaryModules = useMemo(() => {
+  const navigation = useMemo(() => {
     const isCompanyAdmin = isSuperAdmin || roleSlug === 'admin';
     const isManagerOrAdmin = isAdmin || isSuperAdmin || roleSlug?.endsWith('_manager');
     const canManageSalesAutomation = isCompanyAdmin || roleSlug === 'sales_manager';
@@ -271,6 +275,7 @@ const Sidebar = () => {
             { path: '/branches', label: 'Branch Hub', icon: FiMapPin },
             { path: '/automation/workflows', label: 'Workflow Automations', icon: FiZap },
             { path: '/settings/branding', label: 'Brand & Theme', icon: FiLayers },
+            { path: '/settings/integrations', label: 'SMTP, API & Backups', icon: FiKey },
           ] : []),
           ...(canManageSalesAutomation ? [
             { path: '/industry/automation', label: 'Booking & Retention', icon: FiCalendar },
@@ -308,6 +313,7 @@ const Sidebar = () => {
         access: hasModuleAccess('sales'),
         subItems: [
           { path: '/sales', label: 'Dashboard', icon: FiLayout },
+          { path: '/sales/planner', label: 'Sales planner', icon: FiTrendingUp },
           { path: '/sales/leads', label: 'Leads', icon: FiUsers },
           { path: '/sales/leads/tracking', label: 'Tracking', icon: FiTrendingUp },
           { path: '/sales/followups', label: 'Follow-ups', icon: FiClock },
@@ -460,11 +466,17 @@ const Sidebar = () => {
         path: isSuperAdmin ? '/settings' : '/settings/audit-logs',
         subItems: [
           ...(isSuperAdmin ? [{ path: '/settings', label: 'System Settings', icon: FiSettings }] : []),
+          ...(isCompanyAdmin ? [{ path: '/settings/integrations', label: 'SMTP, API & Backups', icon: FiKey }] : []),
           { path: '/settings/audit-logs', label: 'Audit Trail', icon: FiShield },
         ],
       },
     ];
   }, [isAllSuites, activeSuiteId, currentSuite, availableSuites, activeModule, hasModuleAccess, isAdmin, isSuperAdmin, roleSlug, user]);
+
+  const primaryModules = navigation.map(group => ({
+    ...group, label: t(group.label), english: group.label,
+    subItems: group.subItems?.map(item => ({ ...item, label: t(item.label), english: item.label })),
+  }));
 
   // Toggle function for mobile menus
   const toggleMobileMenu = (key) => {
@@ -486,7 +498,7 @@ const Sidebar = () => {
     if (hasSubItems) {
       return (
         <div key={module.key} className="mobile-nav-group">
-          <div
+          <button type="button" aria-expanded={isExpanded}
             className={`mobile-nav-item parent ${activeModule === module.key ? 'active' : ''}`}
             onClick={() => toggleMobileMenu(module.key)}
           >
@@ -497,8 +509,8 @@ const Sidebar = () => {
             <span className={`mobile-expand-icon ${isExpanded ? 'rotated' : ''}`}>
               <FiChevronRight />
             </span>
-          </div>
-          <div className={`mobile-subitems ${isExpanded ? 'expanded' : ''}`}>
+          </button>
+          <div inert={!isExpanded} className={`mobile-subitems ${isExpanded ? 'expanded' : ''}`}>
             {module.subItems.map((sub, idx) => (
               <NavLink
                 key={idx}
@@ -530,6 +542,8 @@ const Sidebar = () => {
     }
   };
 
+  const tools = <QuickAccess shortcutSlot={shortcutSlot} key={user?._id || user?.id} accountId={user?._id || user?.id} modules={primaryModules} closeSidebar={closeSidebar} />;
+
   if (isMobile) {
     return (
       <>
@@ -537,7 +551,8 @@ const Sidebar = () => {
           className={`sidebar-overlay ${isOpen ? 'active' : ''}`}
           onClick={closeSidebar}
         />
-        <aside className={`sidebar-mobile-drawer ${isOpen ? 'open' : ''}`}>
+        {tools}
+        <aside inert={!isOpen} className={`sidebar-mobile-drawer ${isOpen ? 'open' : ''}`}>
           <div className="mobile-logo">
             {branding?.logo ? (
               <img src={branding.logo} alt={branding.companyDisplayName || 'Logo'} style={{ height: 34, width: 'auto', objectFit: 'contain' }} />
@@ -557,6 +572,7 @@ const Sidebar = () => {
     <>
       <div className={`sidebar-overlay ${isOpen && isMobile ? 'active' : ''}`} onClick={closeSidebar} />
 
+      {tools}
       {/* PRIMARY RAIL */}
       <aside className="sidebar-primary">
         <div
@@ -576,15 +592,15 @@ const Sidebar = () => {
         </div>
         <nav className="primary-nav">
           {primaryModules.filter(m => m.access).map(module => (
-            <div
+            <button type="button"
               key={module.key}
               className={`primary-item ${activeModule === module.key ? 'active' : ''}`}
               onClick={() => handlePrimaryClick(module.key, !!(module.subItems && module.subItems.length > 0), module.path)}
               title={module.label}
             >
               <module.icon className="primary-icon" />
-              <span className="primary-label">{module.label}</span>
-            </div>
+              <span className="primary-label">{t({ 'My Workspace': 'My work', 'Plans & Quotas': 'Plans', 'Brand & Theme': 'Brand', 'Automations': 'Automate' }[module.english] || module.label)}</span>
+            </button>
           ))}
         </nav>
         <div className="primary-footer">
@@ -601,7 +617,7 @@ const Sidebar = () => {
       </aside>
 
       {/* SECONDARY PANEL */}
-      <aside className={`sidebar-secondary ${isOpen && currentSubItems.length > 0 ? 'open' : ''}`}>
+      <aside inert={!isOpen || !currentSubItems.length} className={`sidebar-secondary ${isOpen && currentSubItems.length > 0 ? 'open' : ''}`}>
         <div className="secondary-header">
           <h3>{getSecondaryTitle()}</h3>
           <button

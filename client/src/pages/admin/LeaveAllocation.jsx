@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react';
+import { useCallback, useState, useEffect } from 'react';
 import { useAuth } from '../../context/AuthContext';
 import { employeeService } from '../../services/employeeService';
 import { FiUsers, FiCalendar, FiPlus, FiRefreshCw, FiCheckCircle, FiAlertCircle } from 'react-icons/fi';
@@ -37,11 +37,6 @@ const LeaveAllocation = () => {
 
   const departments = ['IT', 'HR', 'Finance', 'Sales', 'Management', 'Operations', 'Engineering', 'Marketing', 'Customer Support'];
 
-  useEffect(() => {
-    fetchEmployees();
-    fetchCurrentAllocations();
-  }, [selectedYear]);
-
   const fetchEmployees = async () => {
     try {
       const response = await employeeService.getEmployees();
@@ -53,7 +48,7 @@ const LeaveAllocation = () => {
     }
   };
 
-  const fetchCurrentAllocations = async () => {
+  const fetchCurrentAllocations = useCallback(async () => {
     try {
       setLoading(true);
       // Fetch leave balances for current year to show in table
@@ -74,13 +69,17 @@ const LeaveAllocation = () => {
     } finally {
       setLoading(false);
     }
-  };
+  }, [employees, selectedYear]);
+
+  useEffect(() => {
+    fetchEmployees();
+  }, []);
 
   useEffect(() => {
     if (employees.length > 0) {
       fetchCurrentAllocations();
     }
-  }, [selectedYear, employees.length]);
+  }, [selectedYear, employees.length, fetchCurrentAllocations]);
 
   const handleInputChange = (e) => {
     const { name, value } = e.target;
@@ -150,7 +149,7 @@ const LeaveAllocation = () => {
         });
         setSelectedEmployee('');
         setSelectedDepartment('');
-        
+
         // Refresh allocations
         setTimeout(() => {
           fetchCurrentAllocations();

@@ -7,10 +7,11 @@ import '../models/user_model.dart';
 class AuthService {
   final ApiClient _client = ApiClient();
 
-  Future<UserModel> login(String email, String password) async {
+  Future<UserModel> login(String email, String password, {String? verificationCode}) async {
     final response = await _client.post('/auth/login', body: {
       'email': email.trim(),
       'password': password,
+      if (verificationCode != null) 'verificationCode': verificationCode,
     });
 
     if (response is Map && response['success'] == true) {

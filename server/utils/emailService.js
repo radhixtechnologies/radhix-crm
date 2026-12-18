@@ -62,16 +62,46 @@ const createTransporter = () => {
  * @param {Array} options.attachments - Attachments (optional)
  */
 exports.sendEmail = async (options) => {
-  const transporter = createTransporter();
+  let transporter = null;
+  let fromUser = process.env.EMAIL_USER || 'support@radhix.com';
+  let fromName = process.env.COMPANY_NAME || 'Radhix CRM';
+
+  if (options.companyId) {
+    try {
+      const Company = require('../models/Company');
+      const { decryptSecret } = require('./secretCipher');
+      const company = await Company.findById(options.companyId).select('+smtpConfig.passEncrypted name branding smtpConfig').lean();
+      if (company?.smtpConfig?.enabled && company.smtpConfig.host && company.smtpConfig.user) {
+        const tenantPass = decryptSecret(company.smtpConfig.passEncrypted);
+        if (tenantPass) {
+          const port = Number(company.smtpConfig.port) || 587;
+          transporter = nodemailer.createTransport({
+            host: company.smtpConfig.host,
+            port,
+            secure: typeof company.smtpConfig.secure === 'boolean' ? company.smtpConfig.secure : port === 465,
+            auth: { user: company.smtpConfig.user, pass: tenantPass },
+            tls: { rejectUnauthorized: false },
+            connectionTimeout: 30000,
+            greetingTimeout: 20000,
+          });
+          fromUser = company.smtpConfig.fromEmail || company.smtpConfig.user;
+          fromName = company.smtpConfig.fromName || company.branding?.companyDisplayName || company.name || fromName;
+        }
+      }
+    } catch (tenantErr) {
+      console.warn('[Email Service] Tenant SMTP fallback to platform SMTP:', tenantErr.message);
+    }
+  }
+
+  if (!transporter) {
+    transporter = createTransporter();
+  }
   if (!transporter) {
     throw new Error('Email service not configured');
   }
 
-  const emailUser = process.env.EMAIL_USER || 'info@zynextro.com';
-  const companyName = process.env.COMPANY_NAME || 'Zynextro CRM';
-
   const mailOptions = {
-    from: `"${companyName}" <${emailUser}>`,
+    from: `"${fromName}" <${fromUser}>`,
     to: options.to,
     subject: options.subject,
     html: options.html,
@@ -133,7 +163,7 @@ exports.sendInvoiceEmail = async (invoice, client, pdfPath = null) => {
     }
   }
 
-  const emailUser = process.env.EMAIL_USER || 'info@zynextro.com';
+  const emailUser = process.env.EMAIL_USER || 'support@radhix.com';
   const invoiceNumber = invoice.invoiceNumber || 'N/A';
   const issueDate = invoice.issueDate ? new Date(invoice.issueDate).toLocaleDateString() : 'N/A';
   const dueDate = invoice.dueDate ? new Date(invoice.dueDate).toLocaleDateString() : 'N/A';
@@ -142,7 +172,7 @@ exports.sendInvoiceEmail = async (invoice, client, pdfPath = null) => {
   const notes = invoice.notes || invoice.customerNotes || '';
 
   const mailOptions = {
-    from: `"Zynextro CRM" <${emailUser}>`,
+    from: `"${process.env.COMPANY_NAME || 'Radhix CRM'}" <${emailUser}>`,
     to: clientEmail,
     subject: `Invoice ${invoiceNumber} - Payment Due`,
     html: `
@@ -165,7 +195,7 @@ exports.sendInvoiceEmail = async (invoice, client, pdfPath = null) => {
         <p>If you have already made the payment, please ignore this email.</p>
         
         <p>Thank you for your business!</p>
-        <p>Best regards,<br>Zynextro Team</p>
+        <p>Best regards,<br>${process.env.COMPANY_NAME || 'Radhix CRM'} Team</p>
       </div>
     `,
     attachments,
@@ -225,7 +255,7 @@ exports.sendProposalEmail = async (proposal, recipient, pdfPath = null) => {
     }
   }
 
-  const emailUser = process.env.EMAIL_USER || 'info@zynextro.com';
+  const emailUser = process.env.EMAIL_USER || 'support@radhix.com';
   const proposalNumber = proposal.proposalNumber || 'N/A';
 
   // Safe date formatting
@@ -238,7 +268,7 @@ exports.sendProposalEmail = async (proposal, recipient, pdfPath = null) => {
   const title = proposal.title || 'Proposal';
 
   const mailOptions = {
-    from: `"Zynextro CRM" <${emailUser}>`,
+    from: `"${process.env.COMPANY_NAME || 'Radhix CRM'}" <${emailUser}>`,
     to: recipientEmail,
     subject: `Proposal ${proposalNumber}: ${title}`,
     html: `
@@ -256,7 +286,7 @@ exports.sendProposalEmail = async (proposal, recipient, pdfPath = null) => {
 
         <p>We look forward to your feedback.</p>
         
-        <p>Best regards,<br>Zynextro Team</p>
+        <p>Best regards,<br>${process.env.COMPANY_NAME || 'Radhix CRM'} Team</p>
       </div>
     `,
     attachments,
@@ -312,7 +342,7 @@ exports.sendQuotationEmail = async (quotation, recipient, pdfPath = null) => {
     }
   }
 
-  const emailUser = process.env.EMAIL_USER || 'info@zynextro.com';
+  const emailUser = process.env.EMAIL_USER || 'support@radhix.com';
   const quotationNumber = quotation.quotationNumber || 'N/A';
   const title = quotation.quotationName || 'Quotation';
   const validUntil = quotation.priceValidUntil ? new Date(quotation.priceValidUntil).toLocaleDateString() : 'N/A';
@@ -320,7 +350,7 @@ exports.sendQuotationEmail = async (quotation, recipient, pdfPath = null) => {
   const currency = quotation.currencySymbol || '₹';
 
   const mailOptions = {
-    from: `"Zynextro CRM" <${emailUser}>`,
+    from: `"${process.env.COMPANY_NAME || 'Radhix CRM'}" <${emailUser}>`,
     to: recipientEmail,
     subject: `Quotation ${quotationNumber}: ${title}`,
     html: `
@@ -338,7 +368,7 @@ exports.sendQuotationEmail = async (quotation, recipient, pdfPath = null) => {
 
         <p>If you have any questions or would like to proceed, please let us know.</p>
         
-        <p>Best regards,<br>Zynextro Team</p>
+        <p>Best regards,<br>${process.env.COMPANY_NAME || 'Radhix CRM'} Team</p>
       </div>
     `,
     attachments,
@@ -390,7 +420,7 @@ exports.sendPaymentReminder = async (invoice, client, reminderType = 'due_date')
   }
 
   const mailOptions = {
-    from: `"Zynextro CRM" <${process.env.EMAIL_USER}>`,
+    from: `"${process.env.COMPANY_NAME || 'Radhix CRM'}" <${process.env.EMAIL_USER || 'support@radhix.com'}>`,
     to: client.email,
     subject,
     html: `
@@ -408,7 +438,7 @@ exports.sendPaymentReminder = async (invoice, client, reminderType = 'due_date')
         <p>Please make the payment at your earliest convenience. If you have any questions or concerns, please don't hesitate to contact us.</p>
         
         <p>Thank you!</p>
-        <p>Best regards,<br>Zynextro Team</p>
+        <p>Best regards,<br>${process.env.COMPANY_NAME || 'Radhix CRM'} Team</p>
       </div>
     `,
   };
@@ -434,10 +464,13 @@ exports.sendPasswordResetEmail = async (email, name, resetUrl) => {
   // Clean reset URL (remove any whitespace or extra characters)
   const cleanResetUrl = resetUrl.trim();
 
+  const brandName = process.env.COMPANY_NAME || 'Radhix CRM';
+  const emailUser = process.env.EMAIL_USER || 'support@radhix.com';
+
   const mailOptions = {
-    from: 'Zynextro CRM <info@zynextro.com>',
+    from: `${brandName} <${emailUser}>`,
     to: email,
-    subject: 'Password Reset Request - Zynextro CRM',
+    subject: `Password Reset Request - ${brandName}`,
     html: `
       <!DOCTYPE html>
       <html>
@@ -458,7 +491,7 @@ exports.sendPasswordResetEmail = async (email, name, resetUrl) => {
                 <tr>
                   <td style="padding: 40px 30px;">
                     <p style="margin: 0 0 20px 0; color: #333333; font-size: 16px; line-height: 1.6;">Dear ${name || 'User'},</p>
-                    <p style="margin: 0 0 20px 0; color: #333333; font-size: 16px; line-height: 1.6;">You have requested to reset your password for your Zynextro CRM account.</p>
+                    <p style="margin: 0 0 20px 0; color: #333333; font-size: 16px; line-height: 1.6;">You have requested to reset your password for your ${brandName} account.</p>
                     <p style="margin: 0 0 30px 0; color: #333333; font-size: 16px; line-height: 1.6;">Please click on the button below to reset your password:</p>
         
                     <table role="presentation" style="width: 100%; margin: 30px 0;">
@@ -484,7 +517,7 @@ exports.sendPasswordResetEmail = async (email, name, resetUrl) => {
                     <p style="margin: 30px 0 0 0; color: #666666; font-size: 14px; line-height: 1.6;">If you have any questions or concerns, please contact our support team.</p>
                     
                     <p style="margin: 30px 0 0 0; color: #333333; font-size: 14px; line-height: 1.6;">Thank you!</p>
-                    <p style="margin: 10px 0 0 0; color: #333333; font-size: 14px; line-height: 1.6;">Best regards,<br><strong>Zynextro Team</strong></p>
+                    <p style="margin: 10px 0 0 0; color: #333333; font-size: 14px; line-height: 1.6;">Best regards,<br><strong>${brandName} Team</strong></p>
                   </td>
                 </tr>
                 <tr>
@@ -558,7 +591,7 @@ exports.sendPasswordResetEmail = async (email, name, resetUrl) => {
       });
 
       console.error('\n--- Troubleshooting Steps ---');
-      console.error('1. Verify email address: info@zynextro.com');
+      console.error(`1. Verify email address: ${process.env.EMAIL_USER || 'support@radhix.com'}`);
       console.error('2. Verify password is correct (case-sensitive, no spaces)');
       console.error('3. Check Hostinger email account is active');
       console.error('4. Ensure SMTP is enabled in Hostinger control panel');
@@ -568,8 +601,8 @@ exports.sendPasswordResetEmail = async (email, name, resetUrl) => {
 
       const authError = new Error(
         `Email authentication failed (535). SMTP Response: ${error.response || error.message}. ` +
-        `Please verify Hostinger email credentials (info@zynextro.com). ` +
-        `If authentication still fails, generate a Hostinger SMTP App Password and use it instead of the regular password.`
+        `Please verify SMTP email credentials (${process.env.EMAIL_USER || 'support@radhix.com'}). ` +
+        `If authentication still fails, generate an SMTP App Password and use it instead of the regular password.`
       );
       authError.code = 'EAUTH';
       authError.response = error.response;
@@ -664,7 +697,7 @@ exports.sendSalarySlipEmail = async (salarySlip, employee, pdfPath = null) => {
     }
   }
 
-  const emailUser = process.env.EMAIL_USER || 'info@zynextro.com';
+  const emailUser = process.env.EMAIL_USER || 'support@radhix.com';
   const monthNames = ['January', 'February', 'March', 'April', 'May', 'June',
     'July', 'August', 'September', 'October', 'November', 'December'];
   const monthName = monthNames[salarySlip.month - 1] || `Month ${salarySlip.month}`;
@@ -795,8 +828,9 @@ exports.sendOfferEmail = async (offer, token) => {
   }
 
   // Construct public link
+  if (!process.env.FRONTEND_URL && process.env.NODE_ENV === 'production') throw new Error('FRONTEND_URL required');
   const frontendUrl = process.env.FRONTEND_URL || 'http://localhost:5173';
-  const acceptLink = `${frontendUrl}/offers/public/${token}`;
+  const acceptLink = `${frontendUrl}/offer/${token}`;
 
   // Attachments
   const attachments = [];
@@ -842,12 +876,12 @@ exports.sendOfferEmail = async (offer, token) => {
     }
   }
 
-  const emailUser = process.env.EMAIL_USER || 'info@zynextro.com';
+  const emailUser = process.env.EMAIL_USER || 'support@radhix.com';
 
   const mailOptions = {
-    from: `"Zynextro HR" <${emailUser}>`,
+    from: `"HR Team" <${emailUser}>`,
     to: candidateEmail,
-    subject: `Offer of Employment - ${offer.designation || 'Zynextro'}`,
+    subject: `Offer of Employment - ${offer.designation || 'New position'}`,
     html: `
       <div style="font-family: Arial, sans-serif; max-width: 600px; margin: 0 auto; color: #333;">
         <div style="background: linear-gradient(135deg, #2563eb 0%, #1e40af 100%); padding: 30px; border-radius: 8px 8px 0 0; text-align: center;">
@@ -857,7 +891,7 @@ exports.sendOfferEmail = async (offer, token) => {
         <div style="padding: 30px; background-color: #f9fafb; border: 1px solid #e5e7eb; border-radius: 0 0 8px 8px;">
             <p>Dear <strong>${candidateName}</strong>,</p>
             
-            <p>We are pleased to offer you the position of <strong>${offer.designation}</strong> at Zynextro Technology Consulting.</p>
+            <p>We are pleased to offer you the position of <strong>${offer.designation}</strong>.</p>
             
             <p>We were impressed by your skills and experience, and we believe you will be a valuable asset to our team.</p>
             
@@ -879,7 +913,7 @@ exports.sendOfferEmail = async (offer, token) => {
 
             <p>If you have any questions, please feel free to reach out to us.</p>
             
-            <p style="margin-top: 30px;">Best regards,<br><strong>HR Team</strong><br>Zynextro Technology Consulting</p>
+            <p style="margin-top: 30px;">Best regards,<br><strong>HR Team</strong></p>
         </div>
         
         <div style="text-align: center; margin-top: 20px; font-size: 12px; color: #9ca3af;">
@@ -921,8 +955,8 @@ exports.sendExitDocumentsEmail = async (employee, exitRequest, attachments = [])
 
   console.log(`[Email Service] Sending exit documents to: ${employeeEmail}`);
 
-  const emailUser = process.env.EMAIL_USER || 'info@zynextro.com';
-  const companyName = process.env.COMPANY_NAME || 'Zynextro CRM';
+  const emailUser = process.env.EMAIL_USER || 'support@radhix.com';
+  const companyName = process.env.COMPANY_NAME || 'Radhix CRM';
 
   // Build document list for email
   const documentTypes = [];

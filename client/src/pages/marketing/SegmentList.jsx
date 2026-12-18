@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react';
+import { useCallback, useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { marketingService } from '../../services/marketingService';
 import Loader from '../../components/common/Loader';
@@ -12,11 +12,7 @@ const SegmentList = () => {
     const [search, setSearch] = useState('');
     const [typeFilter, setTypeFilter] = useState('');
 
-    useEffect(() => {
-        fetchSegments();
-    }, [search, typeFilter]);
-
-    const fetchSegments = async () => {
+    const fetchSegments = useCallback(async () => {
         try {
             setLoading(true);
             const params = {};
@@ -32,7 +28,11 @@ const SegmentList = () => {
         } finally {
             setLoading(false);
         }
-    };
+    }, [search, typeFilter]);
+
+    useEffect(() => {
+        fetchSegments();
+    }, [fetchSegments, search, typeFilter]);
 
     const getTypeBadgeClass = (type) => {
         return type === 'dynamic' ? 'type-dynamic' : 'type-static';
@@ -93,7 +93,7 @@ const SegmentList = () => {
             </div>
 
             {/* Stats Cards */}
-            <div style={{
+            <div className="workspace-metrics" style={{
                 display: 'grid',
                 gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))',
                 gap: '16px',

@@ -27,6 +27,7 @@ export const normalizeSalesListResponse = (response) => {
 
 export const salesService = {
   // Lead services
+  draftMessage: options => api.post('/sales/assistant/draft', options),
   getLeads: (params) => api.get('/sales/leads', { params }),
   getLead: (id) => api.get(`/sales/leads/${id}`),
   getLeadOwners: () => api.get('/sales/lead-owners'),
@@ -35,7 +36,7 @@ export const salesService = {
   deleteLead: (id) => api.delete(`/sales/leads/${id}`),
   assignLead: (id, employeeId) => api.put(`/sales/leads/${id}/assign`, { employeeId }),
   addLeadNote: (id, data) => api.post(`/sales/leads/${id}/notes`, typeof data === 'string' ? { content: data } : data),
-  changeLeadStatus: (id, status) => api.put(`/sales/leads/${id}/status`, { status }),
+  changeLeadStatus: (id, status, previousStatus) => api.put(`/sales/leads/${id}/status`, { status, previousStatus }),
   addCommunication: (id, data) => api.post(`/sales/leads/${id}/communication`, data),
   convertLead: (id, data) => api.post(`/sales/leads/${id}/convert`, data),
   enrollLeadStudent: (id, data) => api.post(`/sales/leads/${id}/enroll`, data),
@@ -118,6 +119,7 @@ export const salesService = {
   deleteFollowUp: (id) => api.delete(`/sales/followups/${id}`),
 
   // Dashboard services
+  getSalesPlan: (days, signal) => api.get('/sales/dashboard/plan', { params: { days }, signal }),
   getDashboardStats: (params) => api.get('/sales/dashboard/stats', { params }),
   getDailySalesActivity: (params) => api.get('/sales/daily-activity', { params }),
   exportDailySalesActivityCsv: (params) => api.get('/sales/daily-activity/export/csv', { params, responseType: 'blob' }),

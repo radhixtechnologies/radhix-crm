@@ -1,93 +1,100 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
+import { CRM_API_URL, getSignupUrl } from "../config/crmLinks";
+
+const FALLBACK_PLANS = [
+    {
+        slug: "starter",
+        name: "Starter Plan",
+        tagline: "Ideal for small agencies, clinics, institutes and startups getting started",
+        priceMonthly: 999,
+        priceYearly: 9990,
+        isPopular: false,
+        features: [
+            "Up to 5 Team Members",
+            "Up to 1,000 Active Leads",
+            "1 Specialized Industry Suite (e.g. Real Estate or Coaching)",
+            "Core Sales CRM & Attendance Tracking",
+            "Standard Quotation & Invoicing",
+            "Community & Email Support",
+        ],
+    },
+    {
+        slug: "pro",
+        name: "Professional Suite",
+        tagline: "Best for growing multi-department businesses that need full automation",
+        priceMonthly: 2999,
+        priceYearly: 29990,
+        isPopular: true,
+        features: [
+            "Up to 25 Team Members",
+            "Up to 10,000 Active Leads",
+            "Up to 3 Specialized Industry Suites",
+            "Full HRM (Recruitment, Policies, Appraisals)",
+            "Complete Finance & Payroll Processing",
+            "WhatsApp Click-to-Chat & Template Engine",
+            "Dynamic UPI QR Codes on Invoices",
+            "Priority Support",
+        ],
+    },
+    {
+        slug: "enterprise",
+        name: "Enterprise Scale",
+        tagline: "For established firms, hospital chains, real estate developers and conglomerates",
+        priceMonthly: 7999,
+        priceYearly: 79990,
+        isPopular: false,
+        features: [
+            "Unlimited Team Members",
+            "Unlimited Leads & Contacts",
+            "All 11 Industry Suites Unlocked",
+            "AI Lead Scoring & Automated Workflows",
+            "Public Embeddable Lead Capture Widgets",
+            "Custom Role Permissions & Multi-Branch Hub",
+            "99.9% Uptime SLA & Priority Support",
+            "Custom Domain & Brand Whitelabeling",
+        ],
+    },
+];
 
 function Pricing() {
     const [billingCycle, setBillingCycle] = useState("monthly"); // monthly or annual
     const [openFaqIndex, setOpenFaqIndex] = useState(null);
+    const [plans, setPlans] = useState(FALLBACK_PLANS);
 
-    const pricingPlans = [
-        {
-            id: "basic",
-            name: "Basic",
-            description: "Perfect for small teams getting started",
-            monthlyPrice: 99,
-            annualPrice: 990, // 17% discount (approx 2 months free)
-            features: [
-                "Up to 500 leads",
-                "3 team members",
-                "Basic pipeline management",
-                "Basic quote generation",
-                "10 dashboard metrics",
-                "Email support",
-                "Mobile app access",
-            ],
-            cta: "Start Free Trial",
-            highlighted: false,
-        },
-        {
-            id: "standard",
-            name: "Standard",
-            description: "For growing businesses",
-            monthlyPrice: 149,
-            annualPrice: 1490, // 17% discount
-            features: [
-                "Up to 5,000 leads",
-                "15 team members",
-                "Advanced pipeline management",
-                "Smart quote generation with templates",
-                "20+ dashboard metrics",
-                "AI-powered lead scoring",
-                "Advanced automation workflows",
-                "Priority support",
-                "API access",
-                "Custom reports",
-            ],
-            cta: "Start Free Trial",
-            highlighted: true,
-            badge: "Most Popular",
-        },
-        {
-            id: "premium",
-            name: "Premium",
-            description: "For large organizations",
-            monthlyPrice: 249,
-            annualPrice: 2490, // 17% discount
-            customPricing: false,
-            features: [
-                "Unlimited leads",
-                "Unlimited team members",
-                "Custom pipeline stages",
-                "Industry-specific templates",
-                "Custom dashboard metrics",
-                "Advanced AI analytics",
-                "Full workflow automation",
-                "Dedicated account manager",
-                "Custom integrations",
-                "SLA guarantee",
-                "On-premise deployment option",
-                "White-label solution",
-            ],
-            cta: "Start Free Trial",
-            highlighted: false,
-        },
-    ];
+    useEffect(() => {
+        let active = true;
+        fetch(`${CRM_API_URL}/subscription/plans`)
+            .then((res) => (res.ok ? res.json() : null))
+            .then((json) => {
+                if (active && json?.success && Array.isArray(json.data) && json.data.length > 0) {
+                    setPlans(json.data);
+                }
+            })
+            .catch(() => {
+                // Keep synced fallback plans when marketing site runs offline from API
+            });
+        return () => {
+            active = false;
+        };
+    }, []);
 
     const faqs = [
         {
             question: "Can I change plans later?",
-            answer: "Yes! You can upgrade or downgrade your plan at any time. Changes will be reflected in your next billing cycle.",
+            answer: "Yes! You can upgrade or switch your workspace plan anytime from My Subscription inside your CRM.",
         },
         {
             question: "What payment methods do you accept?",
-            answer: "We accept all major credit cards, debit cards, UPI, net banking, and also offer invoicing for annual plans.",
+            answer: "We process payments securely through Razorpay (UPI, Credit/Debit Cards, Net Banking, Wallets) and issue GST tax invoices automatically.",
         },
         {
             question: "Is there a free trial?",
-            answer: "Yes! All plans come with a 7-day free trial. No credit card required to start.",
+            answer: "Yes! Every workspace starts with a 14-day free trial. No credit card is required to sign up.",
         },
         {
-            question: "What happens when I exceed my lead limit?",
-            answer: "We'll notify you when you're approaching your limit. You can upgrade your plan or archive old leads to stay within your limit.",
+            question: "What happens when I exceed my lead or seat limit?",
+            answer: "Your existing data stays completely safe. You can upgrade your tier instantly with Razorpay to unlock higher team seat, lead, branch, and storage quotas.",
         },
     ];
 
@@ -99,13 +106,11 @@ function Pricing() {
         }).format(price);
     };
 
-    const scrollToTop = () => {
-        window.scrollTo({ top: 0, behavior: 'smooth' });
-    };
-
     const toggleFaq = (index) => {
         setOpenFaqIndex(openFaqIndex === index ? null : index);
     };
+
+    const apiCycle = billingCycle === "annual" ? "yearly" : "monthly";
 
     return (
         <div className="bg-gradient-to-b from-white to-slate-50">
@@ -114,10 +119,10 @@ function Pricing() {
                 <div className="mx-auto max-w-[1400px] px-4 sm:px-6">
                     <div className="text-center">
                         <h1 className="text-3xl sm:text-4xl md:text-5xl lg:text-6xl font-bold text-slate-900">
-                            Simple, Transparent Pricing
+                            Simple, Transparent SaaS Pricing
                         </h1>
                         <p className="mt-4 text-base sm:text-lg text-slate-600 max-w-2xl mx-auto">
-                            Choose the perfect plan for your business. All plans include a 7-day free trial.
+                            Choose the perfect workspace tier for your business. Every plan starts with a 14-day free trial.
                         </p>
 
                         {/* Billing Toggle */}
@@ -139,101 +144,96 @@ function Pricing() {
                                     }`}
                             >
                                 Annual
-                                <span className="ml-2 text-xs text-green-600 font-bold">Save 17%</span>
+                                <span className="ml-2 text-xs text-green-600 font-bold">2 Months Free</span>
                             </button>
                         </div>
                     </div>
 
                     {/* Pricing Cards */}
                     <div className="mt-12 sm:mt-16 grid grid-cols-1 md:grid-cols-3 gap-6 lg:gap-8">
-                        {pricingPlans.map((plan) => (
-                            <div
-                                key={plan.id}
-                                className={`relative rounded-2xl bg-white p-6 sm:p-8 shadow-lg transition-all hover:shadow-xl ${plan.highlighted
-                                    ? "ring-2 ring-[#4f46e5] scale-105 md:scale-110"
-                                    : "ring-1 ring-slate-200"
-                                    }`}
-                            >
-                                {/* Badge */}
-                                {plan.badge && (
-                                    <div className="absolute -top-4 left-1/2 -translate-x-1/2">
-                                        <span className="inline-flex items-center rounded-full bg-gradient-to-r from-[#4f46e5] to-[#818cf8] px-4 py-1.5 text-xs font-bold text-white shadow-lg">
-                                            {plan.badge}
-                                        </span>
-                                    </div>
-                                )}
+                        {plans.map((plan) => {
+                            const monthlyPrice = Number(plan.priceMonthly || 0);
+                            const annualPrice = Number(plan.priceYearly || monthlyPrice * 10);
+                            const displayedPrice = billingCycle === "monthly" ? monthlyPrice : annualPrice;
 
-                                {/* Plan Header */}
-                                <div className="text-center">
-                                    <h3 className="text-xl font-bold text-slate-900">{plan.name}</h3>
-                                    <p className="mt-2 text-sm text-slate-600">{plan.description}</p>
-
-                                    {/* Price */}
-                                    <div className="mt-6">
-                                        {plan.customPricing ? (
-                                            <div>
-                                                <p className="text-4xl font-bold text-slate-900">Custom</p>
-                                                <p className="mt-2 text-sm text-slate-600">Contact us for pricing</p>
-                                            </div>
-                                        ) : (
-                                            <div>
-                                                <div className="flex items-baseline justify-center gap-2">
-                                                    <span className="text-4xl font-bold text-slate-900">
-                                                        {formatPrice(
-                                                            billingCycle === "monthly" ? plan.monthlyPrice : plan.annualPrice
-                                                        )}
-                                                    </span>
-                                                    <span className="text-slate-600">
-                                                        per user / {billingCycle === "monthly" ? "month" : "year"}
-                                                    </span>
-                                                </div>
-                                                {billingCycle === "annual" && (
-                                                    <p className="mt-1 text-sm text-green-600 font-semibold">
-                                                        Save {formatPrice(plan.monthlyPrice * 12 - plan.annualPrice)} per year
-                                                    </p>
-                                                )}
-                                            </div>
-                                        )}
-                                    </div>
-                                </div>
-
-                                {/* CTA Button */}
-                                <button
-                                    onClick={scrollToTop}
-                                    className={`mt-6 w-full rounded-lg px-6 py-3.5 text-base font-semibold transition-all ${plan.highlighted
-                                        ? "bg-gradient-to-r from-[#4f46e5] to-[#818cf8] text-white hover:shadow-lg hover:shadow-indigo-300 hover:-translate-y-0.5"
-                                        : "bg-slate-100 text-slate-900 hover:bg-slate-200"
+                            return (
+                                <div
+                                    key={plan.slug}
+                                    className={`relative rounded-2xl bg-white p-6 sm:p-8 shadow-lg transition-all hover:shadow-xl ${plan.isPopular
+                                        ? "ring-2 ring-[#4f46e5] md:scale-105"
+                                        : "ring-1 ring-slate-200"
                                         }`}
                                 >
-                                    {plan.cta}
-                                </button>
+                                    {/* Badge */}
+                                    {plan.isPopular && (
+                                        <div className="absolute -top-4 left-1/2 -translate-x-1/2">
+                                            <span className="inline-flex items-center rounded-full bg-gradient-to-r from-[#4f46e5] to-[#818cf8] px-4 py-1.5 text-xs font-bold text-white shadow-lg">
+                                                Most Popular
+                                            </span>
+                                        </div>
+                                    )}
 
-                                {/* Features */}
-                                <div className="mt-8 space-y-3">
-                                    <p className="text-sm font-semibold text-slate-900">What's included:</p>
-                                    <ul className="space-y-3">
-                                        {plan.features.map((feature, idx) => (
-                                            <li key={idx} className="flex items-start gap-3">
-                                                <svg
-                                                    className="h-5 w-5 shrink-0 text-[#4f46e5] mt-0.5"
-                                                    fill="none"
-                                                    stroke="currentColor"
-                                                    viewBox="0 0 24 24"
-                                                >
-                                                    <path
-                                                        strokeLinecap="round"
-                                                        strokeLinejoin="round"
-                                                        strokeWidth={2.5}
-                                                        d="M5 13l4 4L19 7"
-                                                    />
-                                                </svg>
-                                                <span className="text-sm text-slate-600">{feature}</span>
-                                            </li>
-                                        ))}
-                                    </ul>
+                                    {/* Plan Header */}
+                                    <div className="text-center">
+                                        <h3 className="text-xl font-bold text-slate-900">{plan.name}</h3>
+                                        <p className="mt-2 text-sm text-slate-600">{plan.tagline}</p>
+
+                                        {/* Price */}
+                                        <div className="mt-6">
+                                            <div className="flex items-baseline justify-center gap-2">
+                                                <span className="text-4xl font-bold text-slate-900">
+                                                    {formatPrice(displayedPrice)}
+                                                </span>
+                                                <span className="text-slate-600">
+                                                    / {billingCycle === "monthly" ? "month" : "year"}
+                                                </span>
+                                            </div>
+                                            {billingCycle === "annual" && monthlyPrice * 12 > annualPrice && (
+                                                <p className="mt-1 text-sm text-green-600 font-semibold">
+                                                    Save {formatPrice(monthlyPrice * 12 - annualPrice)} per year
+                                                </p>
+                                            )}
+                                        </div>
+                                    </div>
+
+                                    {/* CTA Button */}
+                                    <a
+                                        href={getSignupUrl(plan.slug, apiCycle)}
+                                        className={`mt-6 block text-center w-full rounded-lg px-6 py-3.5 text-base font-semibold transition-all ${plan.isPopular
+                                            ? "bg-gradient-to-r from-[#4f46e5] to-[#818cf8] text-white hover:shadow-lg hover:shadow-indigo-300 hover:-translate-y-0.5"
+                                            : "bg-slate-100 text-slate-900 hover:bg-slate-200"
+                                            }`}
+                                    >
+                                        Start 14-Day Free Trial
+                                    </a>
+
+                                    {/* Features */}
+                                    <div className="mt-8 space-y-3">
+                                        <p className="text-sm font-semibold text-slate-900">What&apos;s included:</p>
+                                        <ul className="space-y-3">
+                                            {(plan.features || []).map((feature, idx) => (
+                                                <li key={idx} className="flex items-start gap-3">
+                                                    <svg
+                                                        className="h-5 w-5 shrink-0 text-[#4f46e5] mt-0.5"
+                                                        fill="none"
+                                                        stroke="currentColor"
+                                                        viewBox="0 0 24 24"
+                                                    >
+                                                        <path
+                                                            strokeLinecap="round"
+                                                            strokeLinejoin="round"
+                                                            strokeWidth={2.5}
+                                                            d="M5 13l4 4L19 7"
+                                                        />
+                                                    </svg>
+                                                    <span className="text-sm text-slate-600">{feature}</span>
+                                                </li>
+                                            ))}
+                                        </ul>
+                                    </div>
                                 </div>
-                            </div>
-                        ))}
+                            );
+                        })}
                     </div>
                 </div>
             </section>
@@ -285,15 +285,15 @@ function Pricing() {
                         Ready to supercharge your sales?
                     </h2>
                     <p className="mt-4 text-lg text-indigo-100 max-w-2xl mx-auto">
-                        Start your 7-day free trial today. No credit card required.
+                        Start your 14-day free trial today. No credit card required.
                     </p>
                     <div className="mt-8 flex flex-col sm:flex-row gap-4 justify-center">
-                        <button
-                            onClick={scrollToTop}
+                        <a
+                            href={getSignupUrl("pro", apiCycle)}
                             className="rounded-lg bg-white px-8 py-4 text-base font-bold text-[#4f46e5] transition hover:shadow-xl hover:-translate-y-0.5"
                         >
-                            Start Free Trial
-                        </button>
+                            Start 14-Day Free Trial
+                        </a>
                         <Link
                             to="/contact-us"
                             onClick={() => window.scrollTo({ top: 0, behavior: 'smooth' })}

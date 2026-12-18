@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react';
+import { useCallback, useState, useEffect } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import { FiMail, FiPhone, FiFileText, FiCalendar, FiCheck, FiX, FiUpload, FiEdit2, FiStar, FiUser, FiLinkedin, FiClock, FiDownload, FiMessageSquare, FiBriefcase, FiMapPin } from 'react-icons/fi';
 import { hrmService } from '../../../services/hrmService';
@@ -24,10 +24,6 @@ const ApplicantDetails = () => {
   const [documentForm, setDocumentForm] = useState({ name: '', type: '', url: '' });
 
   useEffect(() => {
-    fetchApplicant();
-  }, [id]);
-
-  useEffect(() => {
     if (applicant) {
       setNotes({ notes: applicant.notes || '', internalNotes: applicant.internalNotes || '' });
       if (applicant.evaluation) {
@@ -42,7 +38,7 @@ const ApplicantDetails = () => {
     }
   }, [applicant]);
 
-  const fetchApplicant = async () => {
+  const fetchApplicant = useCallback(async () => {
     try {
       const res = await hrmService.getApplicant(id);
       if (res.data.success) {
@@ -53,9 +49,11 @@ const ApplicantDetails = () => {
     } finally {
       setLoading(false);
     }
-  };
+  }, [id]);
 
-  
+  useEffect(() => {
+    fetchApplicant();
+  }, [fetchApplicant, id]);
 
   const handleATSStageChange = async (atsStage) => {
     try {

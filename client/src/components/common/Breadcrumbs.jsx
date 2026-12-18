@@ -64,8 +64,8 @@ const Breadcrumbs = () => {
     };
 
     return (
-        <div className="breadcrumbs">
-            <Link to="/dashboard" className="breadcrumb-item">
+        <nav aria-label="Breadcrumb" className="breadcrumbs">
+            <Link to="/dashboard" aria-label="Dashboard" className="breadcrumb-item">
                 <FiHome />
             </Link>
             {pathnames.map((value, index) => {
@@ -77,14 +77,14 @@ const Breadcrumbs = () => {
                     <div key={to} className="breadcrumb-item">
                         <FiChevronRight className="breadcrumb-separator" />
                         {last ? (
-                            <span className="breadcrumb-current">{name}</span>
+                            <span aria-current="page" className="breadcrumb-current">{name}</span>
                         ) : (
                             <Link to={to}>{name}</Link>
                         )}
                     </div>
                 );
             })}
-        </div>
+        </nav>
     );
 };
 

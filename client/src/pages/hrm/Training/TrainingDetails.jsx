@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react';
+import { useCallback, useState, useEffect } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import { hrmService } from '../../../services/hrmService';
 import { useAuth } from '../../../context/AuthContext'; // Assuming context exists
@@ -23,11 +23,7 @@ const TrainingDetails = () => {
     // Draft states for editing
     const [draftTraining, setDraftTraining] = useState(null);
 
-    useEffect(() => {
-        fetchTraining();
-    }, [id]);
-
-    const fetchTraining = async () => {
+    const fetchTraining = useCallback(async () => {
         try {
             setLoading(true);
             const res = await hrmService.getTraining(id);
@@ -40,7 +36,11 @@ const TrainingDetails = () => {
         } finally {
             setLoading(false);
         }
-    };
+    }, [id]);
+
+    useEffect(() => {
+        fetchTraining();
+    }, [fetchTraining, id]);
 
     const handleStatusChange = async (enrollmentId, newStatus) => {
         try {

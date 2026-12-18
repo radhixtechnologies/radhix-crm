@@ -16,6 +16,14 @@ const syncEmployeeUserRole = async (userId, department, requestedRole) => {
   const user = await User.findById(userId);
   if (!user) throw new AppError('Employee user account not found', 404);
 
+  const updates = await resolveEmployeeRole(user, department, requestedRole);
+  if (Object.keys(updates).length) {
+    return User.findByIdAndUpdate(userId, updates, { new: true });
+  }
+  return user;
+};
+
+async function resolveEmployeeRole(user, department, requestedRole) {
   const updates = {};
   if (department) updates.department = department;
 
@@ -36,10 +44,8 @@ const syncEmployeeUserRole = async (userId, department, requestedRole) => {
   }
 
   if (role) updates.role = role.slug;
-  if (Object.keys(updates).length) {
-    return User.findByIdAndUpdate(userId, updates, { new: true });
-  }
-  return user;
-};
+  return updates;
+}
 
 module.exports = syncEmployeeUserRole;
+module.exports.resolveEmployeeRole = resolveEmployeeRole;

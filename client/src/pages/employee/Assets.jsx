@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react';
+import { useCallback, useState, useEffect } from 'react';
 import { useAuth } from '../../context/AuthContext';
 import { employeeService } from '../../services/employeeService';
 import { FiPlus, FiEdit, FiTrash2, FiHardDrive, FiUser, FiTool, FiCheck, FiX } from 'react-icons/fi';
@@ -61,14 +61,7 @@ const Assets = () => {
     clearSelection,
   } = useBulkSelect(assets);
 
-  useEffect(() => {
-    fetchAssets();
-    if ((isAdmin || isSuperAdmin)) {
-      fetchEmployees();
-    }
-  }, [statusFilter, typeFilter]);
-
-  const fetchAssets = async () => {
+  const fetchAssets = useCallback(async () => {
     try {
       setLoading(true);
       const params = {};
@@ -83,7 +76,14 @@ const Assets = () => {
     } finally {
       setLoading(false);
     }
-  };
+  }, [statusFilter, typeFilter]);
+
+  useEffect(() => {
+    fetchAssets();
+    if ((isAdmin || isSuperAdmin)) {
+      fetchEmployees();
+    }
+  }, [fetchAssets, isAdmin, isSuperAdmin, statusFilter, typeFilter]);
 
   const fetchEmployees = async () => {
     try {

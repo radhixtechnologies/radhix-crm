@@ -7,6 +7,7 @@ import '../../styles/sales/lead-form.css';
 
 const AddLead = () => {
   const navigate = useNavigate();
+  const [matched, setMatched] = useState(false);
   const { id } = useParams();
   const { isAdmin } = useAuth();
   const [loadingExisting, setLoadingExisting] = useState(Boolean(id));
@@ -78,7 +79,11 @@ const AddLead = () => {
       if (id) {
         await salesService.updateLead(id, payload);
       } else {
-        await salesService.createLead(payload);
+        const response = await salesService.createLead(payload);
+        if (response.data?.isDuplicate) {
+          setMatched(true);
+          return;
+        }
       }
       navigate('/sales/leads');
     } catch (requestError) {
@@ -87,6 +92,15 @@ const AddLead = () => {
       setIsSubmitting(false);
     }
   };
+
+  if (matched) return (
+    <section className="lb-match" role="status">
+      <h2>Existing lead matched</h2>
+      <p>We logged this as a new inquiry on the existing lead. No duplicate was created.</p>
+      <button className="btn btn-primary" onClick={() => navigate('/sales/leads')}>Back to leads</button>
+      <button className="btn btn-secondary" onClick={() => { setMatched(false); setForm(prev => ({ ...prev, name: '', phone: '', email: '', company: '', initialRemark: '', followUpDate: '', followUpTime: '' })); }}>Add another lead</button>
+    </section>
+  );
 
   if (loadingExisting) {
     return <div className="loading-container">Loading lead...</div>;

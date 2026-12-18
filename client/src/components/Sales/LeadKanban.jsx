@@ -1,7 +1,10 @@
+import { stages, useStages } from '../../services/stageSync';
 import { useState } from 'react';
-import { useNavigate } from 'react-router-dom';
-import { FiMail, FiPhone, FiBriefcase, FiUser, FiClock } from 'react-icons/fi';
-import { formatCurrency, formatDate } from '../../utils/format';
+import { Link } from 'react-router-dom';
+import { FiCalendar, FiPhone, FiUser } from 'react-icons/fi';
+import { formatCurrency } from '../../utils/format';
+import { totals, nextCall } from '../../utils/salesBoard.mjs';
+import { salesService } from '../../services/salesService';
 import './LeadKanban.css';
 
 const STATUSES = [
@@ -12,181 +15,81 @@ const STATUSES = [
     { value: 'lost', label: 'Lost', color: '#ef4444' }
 ];
 
-const LeadKanban = ({ leads, onUpdate, loading }) => {
-    const navigate = useNavigate();
-    const [draggedLead, setDraggedLead] = useState(null);
+export default function LeadKanban({ leads, onUpdate, loading, schedule }) {
+  const [drag, setDrag] = useState('');
+  const [moving, setMoving] = useState('');
+  const [error, setError] = useState('');
+  const { rows: queued, busy } = useStages();
+  const disabled = loading || !!moving || busy;
+  const rows = leads.map(lead => ({ lead, call: nextCall(lead) }))
+    .sort((a, b) => (a.call?.rank ?? 4) - (b.call?.rank ?? 4));
 
-    const getLeadsByStatus = (status) => {
-        return leads.filter(lead => lead.status === status);
-    };
+  async function move(lead, status) {
+    setDrag('');
+    if (!lead || disabled || lead.status === status) return;
+    setError('');
+    if (queued.some(row => row.id === lead._id)) return;
+    if (!navigator.onLine) {
+      try { stages.enqueue(lead, status); }
+      catch (issue) { setError(issue.message || 'Unable to queue this change.'); }
+      return;
+    }
+    setMoving(lead._id);
+    try {
+      await salesService.changeLeadStatus(lead._id, status, lead.status);
+      await onUpdate(false);
+    } catch (err) {
+      setError(err.response?.data?.message || 'Could not confirm this change. Refresh before trying again.');
+      if (err.response?.status === 409) await onUpdate(false);
+    } finally {
+      setMoving('');
+    }
+  }
 
-    const getTotalValue = (status) => {
-        const statusLeads = getLeadsByStatus(status);
-        return statusLeads.reduce((sum, lead) => sum + (lead.value || 0), 0);
-    };
-
-    const handleDragStart = (e, lead) => {
-        setDraggedLead(lead);
-        e.dataTransfer.effectAllowed = 'move';
-    };
-
-    const handleDragOver = (e) => {
-        e.preventDefault();
-        e.dataTransfer.dropEffect = 'move';
-    };
-
-    const handleDrop = async (e, newStatus) => {
-        e.preventDefault();
-
-        if (!draggedLead || draggedLead.status === newStatus) {
-            setDraggedLead(null);
-            return;
-        }
-
-        // Update lead status
-        try {
-            // Call API to update status
-            // await salesService.changeLeadStatus(draggedLead._id, newStatus);
-            console.log(`Moving lead ${draggedLead._id} to ${newStatus}`);
-            onUpdate();
-        } catch (error) {
-            console.error('Error updating lead status:', error);
-        }
-
-        setDraggedLead(null);
-    };
-
-    const handleDragEnd = () => {
-        setDraggedLead(null);
-    };
-
-    return (
-        <div className="lead-kanban">
-            {STATUSES.map((status) => {
-                const statusLeads = getLeadsByStatus(status.value);
-                const totalValue = getTotalValue(status.value);
-
-                return (
-                    <div
-                        key={status.value}
-                        className="kanban-column"
-                        onDragOver={handleDragOver}
-                        onDrop={(e) => handleDrop(e, status.value)}
-                    >
-                        {/* Column Header */}
-                        <div className="column-header" style={{ borderTopColor: status.color }}>
-                            <div className="column-title">
-                                <span className="status-dot" style={{ backgroundColor: status.color }}></span>
-                                <h3>{status.label}</h3>
-                                <span className="count">{statusLeads.length}</span>
-                            </div>
-                            {totalValue > 0 && (
-                                <div className="column-value">{formatCurrency(totalValue)}</div>
-                            )}
-                        </div>
-
-                        {/* Cards */}
-                        <div className="kanban-cards">
-                            {statusLeads.length === 0 ? (
-                                <div className="empty-column">
-                                    <p>No leads</p>
-                                </div>
-                            ) : (
-                                statusLeads.map((lead) => (
-                                    <div
-                                        key={lead._id}
-                                        className={`lead-card ${draggedLead?._id === lead._id ? 'dragging' : ''}`}
-                                        draggable
-                                        onDragStart={(e) => handleDragStart(e, lead)}
-                                        onDragEnd={handleDragEnd}
-                                        onClick={() => navigate(`/sales/leads/${lead._id}`)}
-                                    >
-                                        {/* Card Header */}
-                                        <div className="card-header">
-                                            <div className="lead-avatar">
-                                                {lead.name.charAt(0).toUpperCase()}
-                                            </div>
-                                            <div className="lead-info">
-                                                <h4>{lead.name}</h4>
-                                                {lead.company && (
-                                                    <p className="company">
-                                                        <FiBriefcase />
-                                                        {lead.company}
-                                                    </p>
-                                                )}
-                                            </div>
-                                        </div>
-
-                                        {/* Card Body */}
-                                        <div className="card-body">
-                                            {lead.email && (
-                                                <div className="info-row">
-                                                    <FiMail />
-                                                    <span>{lead.email}</span>
-                                                </div>
-                                            )}
-                                            {lead.phone && (
-                                                <div className="info-row">
-                                                    <FiPhone />
-                                                    <span>{lead.phone}</span>
-                                                </div>
-                                            )}
-                                            {lead.assignedTo && (
-                                                <div className="info-row">
-                                                    <FiUser />
-                                                    <span>{lead.assignedTo.user?.name || lead.assignedTo.employeeId || 'Assigned'}</span>
-                                                </div>
-                                            )}
-                                            {lead.followUpDate && (
-                                                <div className="info-row" style={{ color: '#2563eb', fontWeight: 600 }}>
-                                                    <FiClock />
-                                                    <span>
-                                                        Next Follow-up: {formatDate(lead.followUpDate)}
-                                                        {lead.followUpTime ? ` (${lead.followUpTime})` : ''}
-                                                    </span>
-                                                </div>
-                                            )}
-                                        </div>
-
-                                        {/* Card Footer */}
-                                        <div className="card-footer">
-                                            <div className="lead-meta">
-                                                <span className="source-badge">{lead.source}</span>
-                                                {lead.value > 0 && (
-                                                    <span className="value">{formatCurrency(lead.value)}</span>
-                                                )}
-                                            </div>
-                                            {lead.qualificationScore > 0 && (
-                                                <div className="score-indicator">
-                                                    <div className="score-bar">
-                                                        <div
-                                                            className="score-fill"
-                                                            style={{
-                                                                width: `${lead.qualificationScore}%`,
-                                                                backgroundColor: lead.qualificationScore > 70 ? '#10b981' :
-                                                                    lead.qualificationScore > 40 ? '#f59e0b' : '#ef4444'
-                                                            }}
-                                                        ></div>
-                                                    </div>
-                                                    <span className="score-text">{lead.qualificationScore}</span>
-                                                </div>
-                                            )}
-                                        </div>
-                                    </div>
-                                ))
-                            )}
-                        </div>
-                    </div>
-                );
-            })}
-
-            {loading && (
-                <div className="kanban-loading">
-                    <div className="spinner"></div>
-                </div>
-            )}
-        </div>
-    );
-};
-
-export default LeadKanban;
+  return (
+    <>
+      {error && <p className="lb-error" role="alert">{error}</p>}
+      <div className="lb-board" role="region" aria-label="Lead stages" tabIndex={0} aria-busy={disabled}>
+        {STATUSES.map(({ value, color, label }) => {
+          const cards = rows.filter(row => row.lead.status === value);
+          return (
+            <section key={value} style={{ '--stage': color }}
+              onDragOver={event => { if (drag) event.preventDefault(); }}
+              onDrop={event => {
+                event.preventDefault();
+                move(leads.find(item => item._id === drag), value);
+              }}>
+              <div className="lb-header"><strong>{label}</strong><span>{cards.length}</span></div>
+              <div className="lb-total">{totals(cards.map(row => row.lead)).map(([currency, amount]) =>
+                <span key={currency}>{formatCurrency(amount, currency)}</span>)}</div>
+              {!cards.length && <p className="lb-empty">No leads on this page</p>}
+              {cards.map(({ lead, call }) => (
+                <article key={lead._id} draggable={!disabled && !queued.some(row => row.id === lead._id)}
+                  data-active={drag === lead._id || moving === lead._id}
+                  onDragStart={event => {
+                    event.dataTransfer.setData('application/x-lead', lead._id);
+                    setDrag(lead._id);
+                  }} onDragEnd={() => setDrag('')}>
+                  <Link to={'/sales/leads/' + lead._id} draggable={false}>{lead.name}</Link>
+                  {lead.company && <small>{lead.company}</small>}
+                  {lead.phone && <a href={'tel:' + lead.phone}><FiPhone />{lead.phone}</a>}
+                  <small><FiUser />{lead.assignedTo?.user?.name || lead.assignedTo?.name || 'Unassigned'}</small>
+                  {call && <div className="lb-due" data-rank={call.rank}>
+                    <FiCalendar />{call.label}
+                    {call.suggestion && <button type="button" disabled={disabled}
+                      onClick={() => schedule({ ...lead, suggestion: call.suggestion })}>Schedule</button>}
+                  </div>}
+                  {queued.some(row => row.id === lead._id) && <strong>Pending &rarr; {queued.find(row => row.id === lead._id).to}</strong>}
+                  <select aria-label={'Stage for ' + lead.name} disabled={disabled || queued.some(row => row.id === lead._id)} value={value}
+                    onChange={event => move(lead, event.target.value)}>
+                    {STATUSES.map(stage => <option key={stage.value} value={stage.value}>{stage.label}</option>)}
+                  </select>
+                </article>
+              ))}
+            </section>
+          );
+        })}
+      </div>
+    </>
+  );
+}

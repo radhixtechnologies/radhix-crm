@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react';
+import { useCallback, useState, useEffect } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import { FiArrowLeft, FiPlus, FiTrash2, FiSave } from 'react-icons/fi';
 import { salesService } from '../../services/salesService';
@@ -21,11 +21,7 @@ const UpdateDeal = () => {
     const [expectedCloseDate, setExpectedCloseDate] = useState('');
     const [additionalNotes, setAdditionalNotes] = useState('');
 
-    useEffect(() => {
-        fetchDeal();
-    }, [id]);
-
-    const fetchDeal = async () => {
+    const fetchDeal = useCallback(async () => {
         try {
             setLoading(true);
             const response = await salesService.getDeal(id);
@@ -57,7 +53,11 @@ const UpdateDeal = () => {
         } finally {
             setLoading(false);
         }
-    };
+    }, [id]);
+
+    useEffect(() => {
+        fetchDeal();
+    }, [fetchDeal, id]);
 
     const addProduct = () => {
         setProducts([...products, {

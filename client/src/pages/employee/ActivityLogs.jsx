@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react';
+import { useCallback, useState, useEffect } from 'react';
 import { useParams } from 'react-router-dom';
 import { employeeService } from '../../services/employeeService';
 import { FiClock, FiUser, FiFileText, FiCheckCircle, FiCalendar, FiTrendingUp, FiActivity, FiXCircle } from 'react-icons/fi';
@@ -8,7 +8,7 @@ import '../../styles/forms.css';
 
 const ActivityLogs = () => {
   const { id } = useParams();
-  
+
   const [activeTab, setActiveTab] = useState('timeline');
   const [activityLogs, setActivityLogs] = useState([]);
   const [loginHistory, setLoginHistory] = useState([]);
@@ -22,11 +22,7 @@ const ActivityLogs = () => {
     endDate: '',
   });
 
-  useEffect(() => {
-    fetchData();
-  }, [activeTab, id, filters]);
-
-  const fetchData = async () => {
+  const fetchData = useCallback(async () => {
     try {
       setLoading(true);
       if (activeTab === 'timeline') {
@@ -60,7 +56,11 @@ const ActivityLogs = () => {
     } finally {
       setLoading(false);
     }
-  };
+  }, [activeTab, filters.action, filters.endDate, filters.module, filters.startDate, id]);
+
+  useEffect(() => {
+    fetchData();
+  }, [activeTab, id, filters, fetchData]);
 
   const getActionIcon = (action) => {
     switch (action) {

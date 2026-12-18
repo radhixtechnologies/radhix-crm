@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react';
+import { useCallback, useState, useEffect } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import { FiEdit, FiMail, FiFileText, FiDownload, FiDollarSign, FiPrinter, FiCalendar, FiUser, FiCheckCircle, FiXCircle, FiClock, FiTag } from 'react-icons/fi';
 import { salesService } from '../../services/salesService';
@@ -16,11 +16,7 @@ const ProposalDetails = () => {
     const [loading, setLoading] = useState(true);
     const [showSignModal, setShowSignModal] = useState(false);
 
-    useEffect(() => {
-        fetchProposal();
-    }, [id]);
-
-    const fetchProposal = async () => {
+    const fetchProposal = useCallback(async () => {
         try {
             setLoading(true);
             const res = await salesService.getProposal(id);
@@ -32,7 +28,11 @@ const ProposalDetails = () => {
         } finally {
             setLoading(false);
         }
-    };
+    }, [id]);
+
+    useEffect(() => {
+        fetchProposal();
+    }, [fetchProposal, id]);
 
     const handleGeneratePDF = async () => {
         try {
@@ -486,7 +486,6 @@ const ProposalDetails = () => {
                         </div>
                     </div>
                 )}
-
 
                 {/* Commercial & Legal Terms */}
                 {(hasValue(proposal.paymentTerms) || hasValue(proposal.executionTimeline) || hasValue(proposal.warrantyTerms) ||

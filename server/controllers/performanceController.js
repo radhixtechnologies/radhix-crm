@@ -88,6 +88,15 @@ exports.updateGoal = async (req, res) => {
 		result(res, goal);
 	} catch (e) { res.status(400).json({ success: false, message: e.message }); }
 };
+exports.deleteGoal = async (req, res) => {
+	try {
+		if (!mongoose.isValidObjectId(req.params.id)) return res.status(400).json({ success: false, message: 'Invalid goal id' });
+		const filter = await applyTenantScope({ _id: req.params.id }, req.user, 'goal');
+		const goal = await Goal.findOneAndDelete(filter);
+		if (!goal) return res.status(404).json({ success: false, message: 'Goal not found' });
+		res.json({ success: true, message: 'Goal deleted', data: { _id: goal._id } });
+	} catch (e) { res.status(500).json({ success: false, message: e.message }); }
+};
 exports.createReview = async (req, res) => {
 	try {
 		const payload = { ...(req.body || {}) };

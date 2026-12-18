@@ -1,4 +1,5 @@
-import { useState, useEffect, useRef } from 'react';
+import SavedFilters from '../../components/common/SavedFilters';
+import { useCallback, useState, useEffect, useRef } from 'react';
 import { useAuth } from '../../context/AuthContext';
 import { employeeService } from '../../services/employeeService';
 import { FiPlus, FiCheck, FiX, FiClock, FiFilter, FiSend, FiCheckCircle, FiXCircle, FiSearch, FiChevronDown, FiChevronUp, FiDownload, FiFileText, FiEye, FiAlertCircle } from 'react-icons/fi';
@@ -19,6 +20,7 @@ const Tasks = () => {
   const [initialLoading, setInitialLoading] = useState(true);
   const [loading, setLoading] = useState(false);
   const [loadError, setLoadError] = useState('');
+  const [editingTask, setEditingTask] = useState(null);
   const [showModal, setShowModal] = useState(false);
   const [showRejectModal, setShowRejectModal] = useState(false);
   const [selectedTask, setSelectedTask] = useState(null);
@@ -67,19 +69,10 @@ const Tasks = () => {
   }, [searchQuery]);
 
   // Initial load
-  useEffect(() => {
-    fetchTasks(true);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
 
   // Fetch when Debounced Search OR Active Filters OR View Mode change
-  useEffect(() => {
-    if (!initialLoading) {
-      fetchTasks(false);
-    }
-  }, [debouncedSearch, activeFilters, viewMode]);
 
-  const fetchTasks = async (isInitialLoad = false) => {
+  const fetchTasks = useCallback(async (isInitialLoad = false) => {
     try {
       if (isInitialLoad) setInitialLoading(true);
       else setLoading(true);
@@ -111,7 +104,11 @@ const Tasks = () => {
       if (isInitialLoad) setInitialLoading(false);
       else setLoading(false);
     }
-  };
+  }, [activeFilters, debouncedSearch, viewMode]);
+
+  useEffect(() => {
+    fetchTasks(true);
+  }, [fetchTasks]);
 
   const handleApplyFilters = () => {
     setActiveFilters(filterInputs);
@@ -220,6 +217,7 @@ const Tasks = () => {
   const getStatusColor = (status) => {
     switch (status) {
       case 'completed': return 'success';
+      case 'in_progress':
       case 'in-progress': return 'info';
       case 'cancelled': return 'error';
       case 'created': return 'secondary';
@@ -241,6 +239,7 @@ const Tasks = () => {
       'rejected_by_admin': 'Rejected by Admin',
       'rejected_by_superadmin': 'Rejected by Super Admin',
       'pending': 'Pending',
+      in_progress: 'In Progress',
       'in-progress': 'In Progress',
       'completed': 'Completed',
       'cancelled': 'Cancelled',
@@ -249,10 +248,8 @@ const Tasks = () => {
   };
 
   const canEditTask = (task) => {
-    if (task.createdBy?._id === user?._id || task.createdBy?._id === user?.id) {
-      return ['created', 'rejected_by_admin', 'rejected_by_superadmin'].includes(task.status);
-    }
-    return false;
+    const creator = task.createdBy?._id || task.createdBy;
+    return task.status === 'created' && Boolean(creator) && creator === (user?._id || user?.id);
   };
 
   const canSubmitTask = (task) => {
@@ -403,8 +400,20 @@ const Tasks = () => {
         </div>
       )}
 
+      <SavedFilters
+        screen="tasks"
+        filters={activeFilters}
+        onApply={next => {
+          setFilterInputs(next);
+          setActiveFilters(next);
+          setSearchQuery('');
+          setDebouncedSearch('');
+          setShowFilters(false);
+          clearSelection();
+        }}
+      />
       {/* Stats Cards */}
-      <div style={{
+      <div className="workspace-metrics" style={{
         display: 'grid',
         gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))',
         gap: '16px',
@@ -468,7 +477,7 @@ const Tasks = () => {
           </div>
           <div>
             <div style={{ fontSize: '24px', fontWeight: '700', color: '#111827' }}>
-              {tasks.filter(t => t.status === 'in-progress').length}
+              {tasks.filter(t => ['in_progress', 'in-progress'].includes(t.status)).length}
             </div>
             <div style={{ fontSize: '13px', color: '#6b7280', fontWeight: '500' }}>
               In Progress
@@ -659,7 +668,6 @@ const Tasks = () => {
                     <option value="pending">Pending</option>
                     <option value="in-progress">In Progress</option>
                     <option value="completed">Completed</option>
-                    <option value="cancelled">Cancelled</option>
                   </select>
                   <FiChevronDown style={{ position: 'absolute', right: '10px', top: '50%', transform: 'translateY(-50%)', color: '#9ca3af', pointerEvents: 'none' }} />
                 </div>
@@ -966,18 +974,16 @@ const Tasks = () => {
                           {canEditTask(task) && (
                             <button
                               className="btn btn-sm btn-info"
-                              onClick={() => {
-                                alert('Edit functionality coming soon');
-                              }}
+                              onClick={() => { setEditingTask(task); setShowModal(true); }}
                               title="Edit Task"
                             >
                               Edit
                             </button>
                           )}
 
-                          {['approved_by_admin', 'approved_by_superadmin'].includes(task.status) && (
+                          {['approved_by_admin', 'approved_by_superadmin', 'in_progress', 'in-progress'].includes(task.status) && (
                             <>
-                              {task.status !== 'in-progress' && task.status !== 'completed' && (
+                              {['approved_by_admin', 'approved_by_superadmin'].includes(task.status) && (
                                 <button
                                   className="btn btn-sm btn-info"
                                   onClick={() => handleUpdateStatus(task._id, 'in-progress')}
@@ -985,7 +991,7 @@ const Tasks = () => {
                                   Start
                                 </button>
                               )}
-                              {task.status === 'in-progress' && (
+                              {['in-progress', 'in_progress'].includes(task.status) && (
                                 <button
                                   className="btn btn-sm btn-success"
                                   onClick={() => handleUpdateStatus(task._id, 'completed')}
@@ -1012,12 +1018,14 @@ const Tasks = () => {
         )}
       </div>
 
-      {/* Create Task Drawer */}
-      <TaskDrawer
-        isOpen={showModal}
-        onClose={() => setShowModal(false)}
-        onTaskCreated={fetchTasks}
-      />
+      {showModal && (
+        <TaskDrawer
+          isOpen
+          task={editingTask}
+          onClose={() => { setShowModal(false); setEditingTask(null); }}
+          onTaskCreated={fetchTasks}
+        />
+      )}
 
       {/* Reject Task Modal */}
       <Modal isOpen={showRejectModal} onClose={() => {

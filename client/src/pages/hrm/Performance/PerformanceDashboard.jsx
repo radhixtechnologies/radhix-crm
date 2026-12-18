@@ -44,7 +44,12 @@ const PerformanceDashboard = () => {
     return () => clearTimeout(timer);
   }, [searchQuery]);
 
-  const fetchData = useCallback(async (isInitialLoad = false) => {
+  const request = useRef(0);
+  const loaded = useRef(false);
+  const fetchData = useCallback(async () => {
+    const id = ++request.current;
+    setError('');
+    const isInitialLoad = !loaded.current;
     try {
       if (isInitialLoad) setInitialLoading(true);
       else setLoading(true);
@@ -54,6 +59,7 @@ const PerformanceDashboard = () => {
         hrmService.getReviews(),
       ]);
 
+      if (request.current !== id) return;
       let goalsData = goalsRes.data.data || [];
       let reviewsData = reviewsRes.data.data || [];
 
@@ -77,28 +83,23 @@ const PerformanceDashboard = () => {
         reviewsData = reviewsData.filter(r => r.status === activeFilters.reviewStatus);
       }
 
+      const direction = activeFilters.sortBy === 'oldest' ? 1 : -1;
+      const byDate = (a, b) => direction * ((Date.parse(a.createdAt) || 0) - (Date.parse(b.createdAt) || 0));
+      goalsData = [...goalsData].sort(byDate);
+      reviewsData = [...reviewsData].sort(byDate);
       setGoals(goalsData);
       setReviews(reviewsData);
     } catch (e) {
-      setError(e?.response?.data?.message || e.message);
+      if (request.current === id) setError(e?.response?.data?.message || e.message);
     } finally {
-      if (isInitialLoad) setInitialLoading(false);
-      else setLoading(false);
+      if (request.current === id) { loaded.current = true; setInitialLoading(false); setLoading(false); }
     }
   }, [debouncedSearch, activeFilters]);
 
-  // Initial load
   useEffect(() => {
-    fetchData(true);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
-
-  // Fetch when Debounced Search OR Active Filters change
-  useEffect(() => {
-    if (!initialLoading) {
-      fetchData(false);
-    }
-  }, [debouncedSearch, activeFilters, fetchData, initialLoading]);
+    fetchData();
+    return () => { request.current += 1; };
+  }, [fetchData]);
 
   const handleApplyFilters = () => {
     setActiveFilters(filterInputs);
@@ -134,6 +135,7 @@ const PerformanceDashboard = () => {
           <div className="header-title-group">
             <h1 className="page-title">Performance Dashboard</h1>
             <p className="page-subtitle" style={{ color: '#ef4444' }}>Error: {error}</p>
+            <button className="btn btn-outline" onClick={fetchData}>Retry</button>
           </div>
         </div>
       </div>
@@ -187,7 +189,7 @@ const PerformanceDashboard = () => {
       </div>
 
       {/* Stats Cards */}
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: '16px', marginBottom: '24px' }}>
+      <div className="workspace-metrics" style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: '16px', marginBottom: '24px' }}>
         <div style={{ background: 'white', padding: '20px', borderRadius: '12px', border: '1px solid var(--border)' }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
             <div style={{ width: '40px', height: '40px', borderRadius: '10px', background: 'linear-gradient(135deg, #2563eb 0%, #1d4ed8 100%)', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
@@ -472,9 +474,9 @@ const PerformanceDashboard = () => {
         {loading && <div style={{ padding: '20px', textAlign: 'center' }}><Loader /></div>}
 
         <div>
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(400px, 1fr))', gap: '24px' }}>
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 400px), 1fr))', gap: '24px' }}>
             {/* Goals Section */}
-            <div>
+            <div style={{ minWidth: 0 }}>
               <h2 style={{ marginBottom: '16px', fontSize: '18px', fontWeight: 600, color: 'var(--text-main)' }}>Goals / OKRs</h2>
               <div className="table-container-responsive">
                 <table className="table">
@@ -519,7 +521,7 @@ const PerformanceDashboard = () => {
             </div>
 
             {/* Reviews Section */}
-            <div>
+            <div style={{ minWidth: 0 }}>
               <h2 style={{ marginBottom: '16px', fontSize: '18px', fontWeight: 600, color: 'var(--text-main)' }}>Latest Reviews</h2>
               <div className="table-container-responsive">
                 <table className="table">
@@ -531,7 +533,7 @@ const PerformanceDashboard = () => {
                     </tr>
                   </thead>
                   <tbody>
-                    {reviews.length > 0 ? reviews.slice(0, 10).map((r) => (
+                    {reviews.length > 0 ? reviews.map((r) => (
                       <tr key={r._id}>
                         <td>{r.employee?.user?.name || 'N/A'}</td>
                         <td>

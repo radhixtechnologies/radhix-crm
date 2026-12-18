@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef } from 'react';
+import { useCallback, useState, useEffect, useRef } from 'react';
 import { useAuth } from '../../context/AuthContext';
 import { employeeService } from '../../services/employeeService';
 import { FiCalendar, FiTrendingUp, FiTrendingDown, FiRefreshCw, FiBarChart2, FiInfo, FiAlertCircle, FiCheckCircle, FiClock, FiDownload, FiSearch, FiFilter, FiChevronDown, FiChevronUp, FiX } from 'react-icons/fi';
@@ -7,7 +7,6 @@ import { formatDate } from '../../utils/format';
 import dayjs from 'dayjs';
 import '../../styles/forms.css';
 import '../../styles/finance/expenses.css';
-
 
 const LeaveBalance = () => {
   const { isAdmin, isSuperAdmin } = useAuth();
@@ -40,18 +39,6 @@ const LeaveBalance = () => {
     fetchEmployee();
   }, []);
 
-  useEffect(() => {
-    if (employeeId) {
-      fetchLeaveBalance();
-    }
-  }, [employeeId, selectedBalanceYear]);
-
-  useEffect(() => {
-    if (activeTab === 'reports') {
-      fetchLeaveReports();
-    }
-  }, [activeTab, selectedMonth, selectedYear]);
-
   const fetchEmployee = async () => {
     try {
       const res = await employeeService.getMyProfile();
@@ -65,7 +52,7 @@ const LeaveBalance = () => {
     }
   };
 
-  const fetchLeaveBalance = async () => {
+  const fetchLeaveBalance = useCallback(async () => {
     if (!employeeId) {
       console.error('Employee ID is required');
       return;
@@ -87,9 +74,15 @@ const LeaveBalance = () => {
     } finally {
       setLoading(false);
     }
-  };
+  }, [employeeId, selectedBalanceYear]);
 
-  const fetchLeaveReports = async () => {
+  useEffect(() => {
+    if (employeeId) {
+      fetchLeaveBalance();
+    }
+  }, [employeeId, fetchLeaveBalance, selectedBalanceYear]);
+
+  const fetchLeaveReports = useCallback(async () => {
     try {
       setReportLoading(true);
       const response = await employeeService.getLeaveReports({
@@ -104,7 +97,13 @@ const LeaveBalance = () => {
     } finally {
       setReportLoading(false);
     }
-  };
+  }, [selectedMonth, selectedYear]);
+
+  useEffect(() => {
+    if (activeTab === 'reports') {
+      fetchLeaveReports();
+    }
+  }, [activeTab, fetchLeaveReports, selectedMonth, selectedYear]);
 
   if (loading) return <Loader />;
 
@@ -538,7 +537,6 @@ const LeaveBalance = () => {
                   <p className="card-subtitle" style={{ margin: '4px 0 0 0', fontSize: '14px', color: '#6b7280' }}>Available leave days by type</p>
                 </div>
               </div>
-
 
               <div style={{ padding: '24px' }}>
                 <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(340px, 1fr))', gap: '24px' }}>

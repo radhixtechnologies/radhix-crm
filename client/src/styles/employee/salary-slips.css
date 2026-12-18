@@ -477,3 +477,23 @@
     grid-template-columns: 1fr !important;
   }
 }
+@media print {
+  body:has(> .personal-slip-print) > :not(.personal-slip-print) { display: none !important; }
+  body:has(> .personal-slip-print) { height: auto !important; overflow: visible !important; }
+  body > .personal-slip-print { width: 100%; max-width: none; box-shadow: none; }
+  .personal-slip-print, .personal-slip-print * {
+    color: #121827 !important;
+    background: white !important;
+    animation: none !important;
+  }
+}
+@media screen {
+  body > .personal-slip-print { display: none; }
+}
+@media (max-width: 640px) {
+  .expense-list-page .salary-slip-cards, .salary-slip-card .salary-breakdown {
+    grid-template-columns: minmax(0,1fr);
+  }
+  .expense-list-page .salary-slip-card { min-width: 0; overflow-wrap: anywhere; }
+  .salary-slip-card .breakdown-item, .salary-slip-card .net-salary-box { flex-wrap: wrap; gap: 6px; }
+}

@@ -63,6 +63,9 @@ exports.generatePayroll = async (req, res) => {
     }
     const month = Number(req.body.month || new Date().getMonth() + 1);
     const year = Number(req.body.year || new Date().getFullYear());
+    if (!Number.isInteger(month) || month < 1 || month > 12 || !Number.isInteger(year) || year < 1000 || year > 9999) {
+      return res.status(400).json({ success: false, message: 'Invalid payroll period' });
+    }
     const empFilter = req.body.employee
       ? { _id: req.body.employee, deletedAt: null }
       : { status: 'active', deletedAt: null };
@@ -71,15 +74,25 @@ exports.generatePayroll = async (req, res) => {
     }
     const employees = await Employee.find(await applyTenantScope(empFilter, req.user, 'employee'));
     const records = [];
+    let skippedPaid = 0;
     for (const employee of employees) {
       const structure = await SalaryStructure.findOne({ employee: employee._id, isActive: true }).sort({ effectiveFrom: -1 });
       const useSubmittedValues = Boolean(req.body.employee) && req.body.basicSalary !== undefined;
       const basicSalary = useSubmittedValues ? Number(req.body.basicSalary) : Number(structure?.basic || employee.salaryStructure?.basic || employee.salary || 0);
       const allowances = useSubmittedValues ? Number(req.body.allowances || 0) : Number(structure?.allowances || employee.salaryStructure?.hra || 0);
       const deductions = useSubmittedValues ? Number(req.body.deductions || 0) : Number(structure?.deductions || (employee.salaryStructure?.pf || 0) + (employee.salaryStructure?.esi || 0) + (employee.salaryStructure?.tds || 0));
-      records.push(await Payroll.findOneAndUpdate({ employee: employee._id, month, year }, { employee: employee._id, month, year, basicSalary, grossSalary: basicSalary + allowances, deductions, netSalary: basicSalary + allowances - deductions, status: 'processed' }, { upsert: true, new: true, runValidators: true }));
+      if (![basicSalary, allowances, deductions].every(n => Number.isFinite(n) && n >= 0) || deductions > basicSalary + allowances) {
+        return res.status(400).json({ success: false, message: 'Check payroll amounts for ' + employee.employeeId });
+      }
+      try {
+        records.push(await Payroll.findOneAndUpdate({ employee: employee._id, month, year, status: { $ne: 'paid' } }, { employee: employee._id, month, year, basicSalary, grossSalary: basicSalary + allowances, deductions, netSalary: basicSalary + allowances - deductions, status: 'processed' }, { upsert: true, new: true, runValidators: true }));
+      } catch (error) {
+        if (error.code !== 11000 || !await Payroll.exists({ employee: employee._id, month, year, status: 'paid' })) throw error;
+        skippedPaid++;
+      }
     }
-    res.status(201).json({ success: true, data: records });
+    if (skippedPaid && !records.length) return res.status(409).json({ success: false, message: 'Payroll already paid for this period.' });
+    res.status(201).json({ success: true, data: records, skippedPaid });
   } catch (e) { res.status(400).json({ success: false, message: e.message }); }
 };
 exports.updatePayroll = async (req, res) => {

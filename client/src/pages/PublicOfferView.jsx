@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react';
+import { useCallback, useState, useEffect } from 'react';
 import { useParams } from 'react-router-dom';
 import { FiCheck, FiX, FiCalendar, FiDollarSign, FiBriefcase, FiClock, FiFileText, FiAlertCircle } from 'react-icons/fi';
 import axios from 'axios';
@@ -13,11 +13,7 @@ const PublicOfferView = () => {
     const [responded, setResponded] = useState(false);
     const [responseType, setResponseType] = useState(null);
 
-    useEffect(() => {
-        fetchOffer();
-    }, [token]);
-
-    const fetchOffer = async () => {
+    const fetchOffer = useCallback(async () => {
         try {
             setLoading(true);
             const response = await axios.get(`${API_URL}/hrm/offers/public/${token}`);
@@ -30,7 +26,11 @@ const PublicOfferView = () => {
         } finally {
             setLoading(false);
         }
-    };
+    }, [token]);
+
+    useEffect(() => {
+        fetchOffer();
+    }, [fetchOffer, token]);
 
     const handleResponse = async (action) => {
         if (!window.confirm(`Are you sure you want to ${action} this offer?`)) return;

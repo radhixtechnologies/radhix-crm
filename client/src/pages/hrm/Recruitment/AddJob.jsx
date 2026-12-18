@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react';
+import { useCallback, useState, useEffect } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { hrmService } from '../../../services/hrmService';
 import { userService } from '../../../services/userService';
@@ -28,13 +28,6 @@ const AddJob = () => {
     visibility: 'internal', // Added visibility
   });
 
-  useEffect(() => {
-    fetchHiringManagers();
-    if (id) {
-      fetchJob();
-    }
-  }, [id]);
-
   const fetchHiringManagers = async () => {
     try {
       const res = await userService.getUsers({ role: 'admin' }); // Assuming admins or employees can be managers
@@ -48,7 +41,7 @@ const AddJob = () => {
     }
   };
 
-  const fetchJob = async () => {
+  const fetchJob = useCallback(async () => {
     try {
       const res = await hrmService.getJobPosting(id);
       if (res.data.success) {
@@ -72,7 +65,14 @@ const AddJob = () => {
       console.error('Error fetching job details', error);
       alert('Failed to load job details');
     }
-  };
+  }, [id]);
+
+  useEffect(() => {
+    fetchHiringManagers();
+    if (id) {
+      fetchJob();
+    }
+  }, [fetchJob, id]);
 
   const handleSubmit = async (e) => {
     e.preventDefault();

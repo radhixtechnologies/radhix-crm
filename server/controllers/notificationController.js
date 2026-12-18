@@ -2,8 +2,16 @@ const Notification = require('../models/Notification');
 
 exports.getNotifications = async (req, res) => {
   try {
-    const notifications = await Notification.find({ user: req.user._id }).sort({ createdAt: -1 }).limit(Number(req.query.limit) || 50);
-    res.json({ success: true, data: notifications });
+    const limit = Math.max(1, Math.min(100, Math.trunc(Number(req.query.limit)) || 50));
+    const where = { user: req.user._id };
+    if (req.query.unread === 'true') where.isRead = false;
+    const [notifications, unreadCount, total] = await Promise.all([
+      Notification.find(where).sort({ createdAt: -1, _id: -1 }).limit(limit).lean(),
+      Notification.countDocuments({ user: req.user._id, isRead: false }),
+      Notification.countDocuments({ user: req.user._id }),
+    ]);
+    res.set('Cache-Control', 'no-store');
+    res.json({ success: true, data: notifications, unreadCount, total });
   } catch (error) { res.status(500).json({ success: false, message: error.message }); }
 };
 exports.getUnreadCount = async (req, res) => {
@@ -25,4 +33,16 @@ exports.deleteNotification = async (req, res) => {
 exports.deleteAllNotifications = async (req, res) => {
   try { await Notification.deleteMany({ user: req.user._id }); res.json({ success: true }); }
   catch (error) { res.status(500).json({ success: false, message: error.message }); }
+};
+exports.syncReads = async (req, res) => {
+  const { ids, session } = req.body || {};
+  if (!req.sessionId || session !== String(req.sessionId)) {
+    return res.status(403).json({ success: false, message: 'Session changed' });
+  }
+  if (!Array.isArray(ids) || !ids.length || ids.length > 100 ||
+      !ids.every(id => typeof id === 'string' && /^[a-f0-9]{24}$/i.test(id))) {
+    return res.status(400).json({ success: false, message: 'Invalid notification list' });
+  }
+  await Notification.updateMany({ user: req.user._id, _id: { $in: ids }, isRead: false }, { isRead: true });
+  return res.json({ success: true });
 };

@@ -1,4 +1,5 @@
-import { useState, useEffect, useRef } from 'react';
+import SavedFilters from '../../components/common/SavedFilters';
+import { useState, useEffect, useCallback, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { FiPlus, FiSearch, FiFilter, FiGrid, FiList, FiDownload, FiUpload, FiX, FiChevronDown, FiChevronUp, FiUsers, FiCheckCircle, FiTarget, FiTrendingUp, FiCpu, FiClock, FiAlertCircle, FiActivity } from 'react-icons/fi';
 import { FaFacebook, FaWhatsapp } from 'react-icons/fa';
@@ -22,6 +23,7 @@ const LeadList = () => {
   const { user, roleSlug, isAdmin } = useAuth();
   const isSalesRep = roleSlug === 'sales_employee' ||
     (roleSlug === 'employee' && user?.department?.toLowerCase() === 'sales');
+  const [board, setBoard] = useState(false);
   const [leads, setLeads] = useState([]);
   const [initialLoading, setInitialLoading] = useState(true);
   const [loading, setLoading] = useState(false);
@@ -61,10 +63,13 @@ const LeadList = () => {
   // Debounce Search
   useEffect(() => {
     const timer = setTimeout(() => {
+      if (searchQuery === debouncedSearch) return;
+      setPagination(prev => ({ ...prev, page: 1 }));
+      setSelectedLeads([]);
       setDebouncedSearch(searchQuery);
     }, 500);
     return () => clearTimeout(timer);
-  }, [searchQuery]);
+  }, [searchQuery, debouncedSearch]);
 
   const [campaigns, setCampaigns] = useState([]);
   const [owners, setOwners] = useState([]);
@@ -103,6 +108,7 @@ const LeadList = () => {
     }
   };
 
+  const [actionsOpen, setActionsOpen] = useState(false);
   const [showFilters, setShowFilters] = useState(false);
   const filterRef = useRef(null);
   const buttonRef = useRef(null);
@@ -113,18 +119,11 @@ const LeadList = () => {
 
   // Initial load
   useEffect(() => {
-    fetchLeads(true);
     fetchCampaigns();
     fetchOwners();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  // Fetch when Debounced Search OR Active Filters change (NOT inputs)
-  useEffect(() => {
-    if (!initialLoading) {
-      fetchLeads(false);
-    }
-  }, [debouncedSearch, activeFilters, pagination.page, pagination.limit, showMyLeadsOnly]);
 
   const fetchCampaigns = async () => {
     try {
@@ -151,7 +150,9 @@ const LeadList = () => {
     }
   };
 
-  const fetchLeads = async (isInitialLoad = false) => {
+  const requestId = useRef(0);
+  const fetchLeads = useCallback(async (isInitialLoad = false) => {
+    const id = ++requestId.current;
     try {
       if (isInitialLoad) setInitialLoading(true);
       else setLoading(true);
@@ -167,6 +168,7 @@ const LeadList = () => {
       };
 
       const res = await salesService.getLeads(params);
+      if (id !== requestId.current) return;
       const normalized = normalizeSalesListResponse(res);
       if (normalized.success) {
         setLeads(normalized.data || []);
@@ -182,7 +184,7 @@ const LeadList = () => {
         }
         setPagination(prev => ({
           ...prev,
-          page: normalized.page,
+          page: Math.min(normalized.page, Math.max(1, normalized.pages || 1)),
           limit: normalized.limit || prev.limit,
           total: normalized.total,
           pages: normalized.pages,
@@ -191,16 +193,32 @@ const LeadList = () => {
         setLoadError(res?.data?.message || 'Unable to load leads right now.');
       }
     } catch (error) {
+      if (id !== requestId.current) return;
       console.error('Error fetching leads:', error);
       const message = error?.response?.data?.message || error?.message || 'Failed to load leads. Please check your connection or permissions.';
       setLoadError(message);
       setLeads([]);
       setPagination(prev => ({ ...prev, total: 0, pages: 0 }));
     } finally {
-      if (isInitialLoad) setInitialLoading(false);
-      else setLoading(false);
+      if (id === requestId.current) {
+        setInitialLoading(false);
+        setLoading(false);
+      }
     }
-  };
+  }, [debouncedSearch, activeFilters, pagination.page, pagination.limit, showMyLeadsOnly]);
+
+  useEffect(() => {
+    const refresh = () => fetchLeads(false);
+    window.addEventListener('lead-stages-refreshed', refresh);
+    return () => window.removeEventListener('lead-stages-refreshed', refresh);
+  }, [fetchLeads]);
+
+  useEffect(() => {
+    fetchLeads(requestId.current === 0);
+    return () => { requestId.current += 1; };
+  }, [fetchLeads]);
+
+  useEffect(() => { setSelectedLeads([]); }, [activeFilters, showMyLeadsOnly]);
 
   const handleApplyFilters = () => {
     setActiveFilters(filterInputs);
@@ -209,23 +227,16 @@ const LeadList = () => {
 
   const handleClearFilters = () => {
     const resetState = { sortBy: 'newest', status: '', source: '', campaign: '', owner: '', followUpBucket: '', touchedToday: '', dateField: 'createdAt', dateFrom: '', dateTo: '' };
+    setPagination(prev => ({ ...prev, page: 1 }));
+    setShowMyLeadsOnly(isSalesRep);
     setFilterInputs(resetState);
     setActiveFilters(resetState);
     setSearchQuery('');
   };
 
-  const getActiveCount = () => {
-    // Count non-empty values excluding default sortBy
-    let count = 0;
-    if (showMyLeadsOnly) count++;
-    if (filterInputs.status) count++;
-    if (filterInputs.source) count++;
-    if (filterInputs.campaign) count++;
-    if (filterInputs.owner) count++;
-    if (filterInputs.followUpBucket) count++;
-    if (filterInputs.touchedToday) count++;
-    if (filterInputs.dateFrom) count++;
-    return count;
+  const getActiveCount = (filters = filterInputs) => {
+    const fields = ['status', 'source', 'campaign', 'owner', 'followUpBucket', 'touchedToday', 'dateFrom', 'dateTo'];
+    return fields.filter(key => filters[key]).length + Number(showMyLeadsOnly && !isSalesRep);
   };
 
   const handleDelete = async (id) => {
@@ -344,7 +355,11 @@ const LeadList = () => {
             <p className="page-subtitle">Manage and track your pipeline</p>
           </div>
         </div>
-        <div className="header-actions">
+        <div className="header-actions lead-actions" data-expanded={actionsOpen}>
+          <button type="button" className="btn lead-actions-toggle" aria-expanded={actionsOpen}
+            onClick={() => setActionsOpen(open => !open)}>
+            {actionsOpen ? <FiChevronUp /> : <FiChevronDown />} {actionsOpen ? 'Fewer actions' : 'More actions'}
+          </button>
           <button
             type="button"
             className="btn btn-outline"
@@ -513,8 +528,22 @@ const LeadList = () => {
         </div>
       )}
 
+      <SavedFilters
+        screen="leads"
+        filters={{ ...activeFilters, myLeads: Boolean(showMyLeadsOnly) }}
+        onApply={({ myLeads, ...next }) => {
+          setFilterInputs(next);
+          setActiveFilters(next);
+          setShowMyLeadsOnly(isSalesRep || myLeads);
+          setSearchQuery('');
+          setDebouncedSearch('');
+          setShowFilters(false);
+          setPagination(prev => ({ ...prev, page: 1 }));
+          setSelectedLeads([]);
+        }}
+      />
       {/* Stats Cards */}
-      <div style={{
+      <div className="workspace-metrics" style={{
         display: 'grid',
         gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))',
         gap: '16px',
@@ -773,7 +802,10 @@ const LeadList = () => {
                 <label style={{ fontSize: '11px', fontWeight: 700, color: '#6b7280', textTransform: 'uppercase', letterSpacing: '0.5px' }}>Show</label>
                 <div
                   className="toggle-wrapper"
-                  onClick={() => setShowMyLeadsOnly(!showMyLeadsOnly)}
+                  onClick={() => {
+                    setPagination(prev => ({ ...prev, page: 1 }));
+                    setShowMyLeadsOnly(prev => !prev);
+                  }}
                   style={{
                     display: 'flex',
                     alignItems: 'center',
@@ -1324,6 +1356,11 @@ const LeadList = () => {
           </div>
         </Modal>
 
+        <div className="lb-switch" role="group" aria-label="Lead view">
+          <button type="button" aria-pressed={!board} onClick={() => setBoard(false)}><FiList />List</button>
+          <button type="button" aria-pressed={board} onClick={() => { setSelectedLeads([]); setBoard(true); }}><FiGrid />Board</button>
+          {board && <small>Stages and totals for this page</small>}
+        </div>
         {initialLoading ? <Loader /> : (
           <div>
             <div style={{
@@ -1388,19 +1425,39 @@ const LeadList = () => {
               </div>
             </div>
 
-            <div className="table-container-responsive">
-              <LeadTable
-                leads={leads}
-                selectedLeads={selectedLeads}
-                onSelectLeads={setSelectedLeads}
-                onScheduleFollowUp={(lead) => setFollowUpTargetLead(lead)}
-                onDelete={handleDelete}
-                canDelete={isAdmin}
-                pagination={pagination}
-                onPageChange={(p) => setPagination(prev => ({ ...prev, page: p }))}
-                loading={loading}
-              />
-            </div>
+            {!loading && !leads.length && !loadError ? (
+              <div className="workspace-empty" role="status">
+                <FiUsers aria-hidden="true" />
+                <h2>No leads found</h2>
+                {debouncedSearch || getActiveCount(activeFilters) > 0 ? (
+                  <>
+                    <p>Try a different search or clear your filters.</p>
+                    <button className="btn btn-outline" onClick={handleClearFilters}>Clear search and filters</button>
+                  </>
+                ) : (
+                  <>
+                    <p>Add a lead to start tracking conversations and follow-ups.</p>
+                    <button className="btn btn-primary" onClick={() => navigate('/sales/leads/new')}><FiPlus /> Add lead</button>
+                  </>
+                )}
+              </div>
+            ) : board ? (
+              <LeadKanban leads={leads} loading={loading} onUpdate={fetchLeads} schedule={setFollowUpTargetLead} />
+            ) : (
+              <div className="table-container-responsive">
+                <LeadTable
+                  leads={leads}
+                  selectedLeads={selectedLeads}
+                  onSelectLeads={setSelectedLeads}
+                  onScheduleFollowUp={(lead) => setFollowUpTargetLead(lead)}
+                  onDelete={handleDelete}
+                  canDelete={isAdmin}
+                  pagination={pagination}
+                  onPageChange={(p) => setPagination(prev => ({ ...prev, page: p }))}
+                  loading={loading}
+                />
+              </div>
+            )}
           </div>
         )}
       </div>
@@ -1414,6 +1471,7 @@ const LeadList = () => {
                 type: 'lead',
                 relatedId: followUpTargetLead._id,
                 entity: followUpTargetLead,
+                ...followUpTargetLead.suggestion,
                 assignedTo: followUpTargetLead.assignedTo?._id || followUpTargetLead.assignedTo || '',
               }
             : {}

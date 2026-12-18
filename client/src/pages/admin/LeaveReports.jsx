@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react';
+import { useCallback, useState, useEffect } from 'react';
 import { useAuth } from '../../context/AuthContext';
 import { employeeService } from '../../services/employeeService';
 import { FiTrendingUp, FiCalendar, FiBarChart2, FiUsers, FiFileText, FiAlertCircle } from 'react-icons/fi';
@@ -43,15 +43,6 @@ const LeaveReports = () => {
     endDate: '',
   });
 
-  useEffect(() => {
-    fetchDepartments();
-    fetchReports();
-  }, []);
-
-  useEffect(() => {
-    fetchReports();
-  }, [filters]);
-
   const fetchDepartments = async () => {
     try {
       const response = await employeeService.getEmployees();
@@ -65,7 +56,7 @@ const LeaveReports = () => {
     }
   };
 
-  const fetchReports = async () => {
+  const fetchReports = useCallback(async () => {
     try {
       setLoading(true);
       const params = {};
@@ -95,14 +86,22 @@ const LeaveReports = () => {
     } finally {
       setLoading(false);
     }
-  };
+  }, [filters.department, filters.endDate, filters.startDate, filters.year]);
 
-  const handleFilterChange = (newFilters) => {
+  useEffect(() => {
+    fetchDepartments();
+  }, []);
+
+  useEffect(() => {
+    fetchReports();
+  }, [fetchReports, filters]);
+
+  const handleFilterChange = useCallback((newFilters) => {
     setFilters(prev => ({
       ...prev,
       ...newFilters,
     }));
-  };
+  }, []);
 
   const handleViewEmployeeHistory = async (employeeId, employeeName) => {
     try {
@@ -206,7 +205,7 @@ const LeaveReports = () => {
         {/* Charts Section */}
         <div className="report-section">
           <h2 className="report-section-title">Charts & Analytics</h2>
-          
+
           {/* Leave Type Distribution */}
           <LeaveTypePieChart data={summaryData?.byType} />
 

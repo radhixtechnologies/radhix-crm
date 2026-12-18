@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef } from 'react';
+import { useCallback, useState, useEffect, useRef } from 'react';
 import { useAuth } from '../../context/AuthContext';
 import { employeeService } from '../../services/employeeService';
 import { FiPlus, FiCalendar, FiCheck, FiX, FiSearch, FiFileText, FiInfo, FiFilter, FiChevronDown, FiChevronUp, FiDownload } from 'react-icons/fi';
@@ -7,6 +7,8 @@ import Loader from '../../components/common/Loader';
 import { formatDate } from '../../utils/format';
 import dayjs from 'dayjs';
 import '../../styles/employee/leaves.css';
+
+import { csv as makeCsv } from '../reports/reportTools.mjs';
 
 const Leaves = () => {
     const { user, isAdmin, isSuperAdmin } = useAuth();
@@ -51,58 +53,50 @@ const Leaves = () => {
         documentUrl: '',
     });
 
+    const request = useRef(0);
+    const [page, setPage] = useState(1);
+    const [pages, setPages] = useState(0);
+    const [error, setError] = useState('');
+
     // Debounce Search
     useEffect(() => {
         const timer = setTimeout(() => {
+            if (searchQuery !== debouncedSearch) setPage(1);
             setDebouncedSearch(searchQuery);
         }, 500);
         return () => clearTimeout(timer);
-    }, [searchQuery]);
+    }, [searchQuery, debouncedSearch]);
 
-    // Initial load
-    useEffect(() => {
-        fetchLeaves(true);
-        if (!isAdmin && !isSuperAdmin) {
-            fetchLeaveBalance();
-        }
-        // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, []);
-
-    // Fetch when Debounced Search OR Active Filters change (NOT inputs)
-    useEffect(() => {
-        if (!initialLoading) {
-            fetchLeaves(false);
-        }
-    }, [debouncedSearch, activeFilters]);
-
-    const fetchLeaves = async (isInitialLoad = false) => {
+    const fetchLeaves = useCallback(async () => {
+        const id = ++request.current;
+        setLoading(true);
+        setError('');
         try {
-            if (isInitialLoad) setInitialLoading(true);
-            else setLoading(true);
-
-            const params = {
-                search: debouncedSearch,
-                ...activeFilters
-            };
-
-            // Map dateFrom/dateTo to startDate/endDate for API
-            if (activeFilters.dateFrom) params.startDate = activeFilters.dateFrom;
-            if (activeFilters.dateTo) params.endDate = activeFilters.dateTo;
-
-            console.log('Fetching leaves with params:', params);
-            const response = await employeeService.getLeaves(params);
-            if (response.data.success) {
-                setLeaves(response.data.data);
-            }
-        } catch (error) {
-            console.error('Error fetching leaves:', error);
+            const { dateFrom, dateTo, ...filters } = activeFilters;
+            const { data } = await employeeService.getLeaves({
+                ...filters, search: debouncedSearch, page, limit: 25,
+                startDate: dateFrom, endDate: dateTo,
+            });
+            if (request.current !== id) return;
+            if (!data.success) throw new Error();
+            setLeaves(data.data);
+            const count = data.meta?.pages || 0;
+            setPages(count);
+            if (page > Math.max(count, 1)) setPage(Math.max(count, 1));
+        } catch (err) {
+            if (request.current !== id) return;
+            setLeaves([]);
+            setPages(0);
+            setError(err.response?.data?.message || 'Unable to load leave requests.');
         } finally {
-            if (isInitialLoad) setInitialLoading(false);
-            else setLoading(false);
+            if (id === request.current) {
+                setInitialLoading(false);
+                setLoading(false);
+            }
         }
-    };
+    }, [activeFilters, debouncedSearch, page]);
 
-    const fetchLeaveBalance = async () => {
+    const fetchLeaveBalance = useCallback(async () => {
         try {
             const employeesResponse = await employeeService.getEmployees();
             if (employeesResponse.data.success && employeesResponse.data.data.length > 0) {
@@ -125,15 +119,28 @@ const Leaves = () => {
         } catch (error) {
             console.error('Error fetching leave balance:', error);
         }
-    };
+    }, [user?._id, user?.id]);
+
+    useEffect(() => {
+        fetchLeaves();
+        return () => { request.current += 1; };
+    }, [fetchLeaves]);
+
+    useEffect(() => {
+        if (!isAdmin && !isSuperAdmin) {
+            fetchLeaveBalance();
+        }
+    }, [fetchLeaveBalance, isAdmin, isSuperAdmin]);
 
     const handleApplyFilters = () => {
+        setPage(1);
         setActiveFilters(filterInputs);
     };
 
     const handleClearFilters = () => {
         const resetState = { status: '', department: '', dateFrom: '', dateTo: '' };
         setFilterInputs(resetState);
+        setPage(1);
         setActiveFilters(resetState);
         setSearchQuery('');
     };
@@ -233,7 +240,7 @@ const Leaves = () => {
                 <div className="header-actions">
                     {(isAdmin || isSuperAdmin) && (
                         <button
-                            className="btn btn-outline"
+                            className="btn btn-outline" disabled={loading || !leaves.length}
                             onClick={() => {
                                 const header = ['Employee', 'Type', 'Start Date', 'End Date', 'Days', 'Status', 'Reason'];
                                 const rows = leaves.map((l) => [
@@ -243,9 +250,9 @@ const Leaves = () => {
                                     l.endDate ? new Date(l.endDate).toISOString().slice(0, 10) : '',
                                     l.days || 0,
                                     l.status || '',
-                                    String(l.reason || '').replace(/"/g, '""'),
+                                    l.reason || '',
                                 ]);
-                                const csv = [header, ...rows].map((r) => r.map((v) => `"${v}"`).join(',')).join('\n');
+                                const csv = makeCsv([header, ...rows]);
                                 const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
                                 const url = window.URL.createObjectURL(blob);
                                 const link = document.createElement('a');
@@ -255,7 +262,7 @@ const Leaves = () => {
                                 window.URL.revokeObjectURL(url);
                             }}
                         >
-                            <FiDownload /> Export
+                            <FiDownload /> Export page
                         </button>
                     )}
                     {!isAdmin && !isSuperAdmin && (
@@ -304,7 +311,7 @@ const Leaves = () => {
                     <FiSearch className="search-icon" />
                     <input
                         type="text"
-                        placeholder="Search by type, reason..."
+                        placeholder="Search by type, reason, employee..."
                         value={searchQuery}
                         onChange={(e) => setSearchQuery(e.target.value)}
                     />
@@ -552,7 +559,7 @@ const Leaves = () => {
 
             {/* Content */}
             <div className="leaves-content-wrapper">
-                {initialLoading ? <Loader /> : (
+                {error ? <div role="alert">{error} <button className="btn btn-outline" onClick={fetchLeaves}>Retry</button></div> : initialLoading ? <Loader /> : (
                     <div className="table-container-responsive">
                         <table className="table">
                             <thead>
@@ -626,6 +633,12 @@ const Leaves = () => {
                     </div>
                 )}
             </div>
+
+            {pages > 1 && <nav aria-label="Leave pages" style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'center', gap: 10, padding: 12 }}>
+                <button className="btn btn-outline" disabled={loading || page <= 1} onClick={() => setPage(page - 1)}>Previous</button>
+                <span>Page {page} of {pages}</span>
+                <button className="btn btn-outline" disabled={loading || page >= pages} onClick={() => setPage(page + 1)}>Next</button>
+            </nav>}
 
             {/* Create Leave Modal */}
             <Modal isOpen={showModal} onClose={() => setShowModal(false)} title="Request Leave">

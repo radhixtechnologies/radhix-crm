@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react';
+import { useCallback, useState, useEffect } from 'react';
 import { employeeService } from '../../../services/employeeService';
 import { formatDate } from '../../../utils/format';
 import dayjs from 'dayjs';
@@ -10,13 +10,7 @@ const TimesheetTab = ({ employeeId }) => {
   const [startDate, setStartDate] = useState(dayjs().startOf('month').format('YYYY-MM-DD'));
   const [endDate, setEndDate] = useState(dayjs().endOf('month').format('YYYY-MM-DD'));
 
-  useEffect(() => {
-    if (employeeId) {
-      fetchTimesheets();
-    }
-  }, [employeeId, startDate, endDate]);
-
-  const fetchTimesheets = async () => {
+  const fetchTimesheets = useCallback(async () => {
     try {
       setLoading(true);
       const response = await employeeService.getTimesheets({ startDate, endDate, employeeId });
@@ -28,7 +22,13 @@ const TimesheetTab = ({ employeeId }) => {
     } finally {
       setLoading(false);
     }
-  };
+  }, [employeeId, endDate, startDate]);
+
+  useEffect(() => {
+    if (employeeId) {
+      fetchTimesheets();
+    }
+  }, [employeeId, startDate, endDate, fetchTimesheets]);
 
   if (loading) {
     return <div style={{ textAlign: 'center', padding: '40px' }}>Loading timesheets...</div>;

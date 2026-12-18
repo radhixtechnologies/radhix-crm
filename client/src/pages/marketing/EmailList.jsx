@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef } from 'react';
+import { useCallback, useState, useEffect, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { FiPlus, FiSearch, FiMail, FiClock, FiCheckCircle, FiXCircle, FiFilter, FiChevronUp, FiChevronDown, FiSend } from 'react-icons/fi';
 import { marketingService } from '../../services/marketingService';
@@ -24,11 +24,7 @@ const EmailList = () => {
         return () => clearTimeout(timer);
     }, [filterInputs.search]);
 
-    useEffect(() => {
-        fetchEmails();
-    }, [filters]);
-
-    const fetchEmails = async () => {
+    const fetchEmails = useCallback(async () => {
         try {
             setLoading(true);
             const res = await marketingService.getEmails(filters);
@@ -40,7 +36,11 @@ const EmailList = () => {
         } finally {
             setLoading(false);
         }
-    };
+    }, [filters]);
+
+    useEffect(() => {
+        fetchEmails();
+    }, [fetchEmails, filters]);
 
     const statusIcons = {
         draft: FiClock,
@@ -100,7 +100,7 @@ const EmailList = () => {
             </div>
 
             {/* Stats Cards */}
-            <div style={{
+            <div className="workspace-metrics" style={{
                 display: 'grid',
                 gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))',
                 gap: '16px',

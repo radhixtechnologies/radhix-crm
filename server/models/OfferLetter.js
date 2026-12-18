@@ -90,7 +90,7 @@ const offerLetterSchema = new mongoose.Schema({
     // Approval Workflow
     status: {
         type: String,
-        enum: ['draft', 'pending_approval', 'approved', 'rejected_by_approver', 'sent', 'accepted', 'rejected_by_candidate', 'expired', 'withdrawn'],
+        enum: ['draft', 'pending_approval', 'approved', 'rejected_by_approver', 'sending', 'sent', 'accepted', 'rejected_by_candidate', 'expired', 'withdrawn'],
         default: 'draft',
         index: true,
     },

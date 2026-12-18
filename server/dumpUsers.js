@@ -1,4 +1,5 @@
 const mongoose = require('mongoose');
+require('dotenv').config({ path: require('path').join(__dirname, '.env') });
 require('dotenv').config();
 const User = require('./models/User');
 const Role = require('./models/Role');
@@ -6,7 +7,9 @@ const fs = require('fs');
 
 async function run() {
     try {
-        await mongoose.connect(process.env.MONGODB_URI);
+        const uri = process.env.MONGODB_URI || process.env.MONGO_URI;
+        if (!uri) throw new Error('Set MONGODB_URI in server/.env before exporting users');
+        await mongoose.connect(uri);
         const users = await User.find({}).populate('role');
         let out = '';
         users.forEach(u => {
@@ -16,6 +19,7 @@ async function run() {
         });
         fs.writeFileSync('users_utf8.txt', out);
     } catch (e) {
+        process.exitCode = 1;
         fs.writeFileSync('error.txt', e.stack);
     } finally {
         await mongoose.disconnect();

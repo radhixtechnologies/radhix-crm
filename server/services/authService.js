@@ -21,7 +21,7 @@ class AuthService {
    * @param {String} userAgent - Client user agent
    * @returns {Promise<Object>}
    */
-  async login(email, password, ipAddress = '', userAgent = '') {
+  async login(email, password, ipAddress = '', userAgent = '', verificationCode) {
     // Validate email and password
     if (!email || !password) {
       throw new AppError('Please provide email and password', 400);
@@ -45,6 +45,14 @@ class AuthService {
 
     if (!isMatch) {
       throw new AppError('Invalid credentials', 401);
+    }
+
+    const factor = require('./loginFactor');
+    if (!await factor.loginAllowed(user._id, verificationCode)) {
+      return {
+        success: false, requiresTwoFactor: true,
+        message: verificationCode ? 'Invalid or already used code. Try a fresh code.' : 'Enter an authenticator or recovery code.',
+      };
     }
 
     await hydrateUserCompanyPlan(user);
@@ -108,25 +116,11 @@ class AuthService {
    * @param {String} sessionId - Session ID (optional)
    * @returns {Promise<Object>}
    */
-  async logout(token, sessionId = null) {
+  async logout(token) {
     try {
-      // If sessionId is provided, invalidate that specific session
-      if (sessionId) {
-        await Session.findByIdAndUpdate(sessionId, {
-          isActive: false,
-          loggedOutAt: new Date(),
-        });
-      } else {
-        // Otherwise, invalidate all sessions with this token
-        await Session.updateMany(
-          { token, isActive: true },
-          {
-            isActive: false,
-            loggedOutAt: new Date(),
-          }
-        );
-      }
-
+      await Session.updateMany({ token, isActive: true }, {
+        isActive: false, loggedOutAt: new Date(),
+      });
       return {
         success: true,
         message: 'Logged out successfully',
@@ -249,7 +243,7 @@ class AuthService {
    * @param {String} newPassword - New password
    * @returns {Promise<Object>}
    */
-  async changePassword(userId, currentPassword, newPassword) {
+  async changePassword(userId, currentPassword, newPassword, currentSession) {
     if (!currentPassword || !newPassword) {
       throw new AppError('Please provide current password and new password', 400);
     }
@@ -277,8 +271,10 @@ class AuthService {
     user.password = newPassword;
     await user.save();
 
-    // Invalidate all sessions except current one (optional - can be handled differently)
-    // For now, we'll keep sessions active but user can logout manually
+    await Session.updateMany({
+      user: userId, isActive: true, ...(currentSession && { _id: { $ne: currentSession } }),
+    }, { isActive: false, loggedOutAt: new Date() });
+    await require('../utils/activityLogger')(userId, 'config_change', 'auth', 'Password');
 
     return {
       success: true,
@@ -450,6 +446,380 @@ class AuthService {
   }
 
   /**
+   * Send Email Verification OTP for SaaS Workspace Signup
+   */
+  async sendSignupOtp(payload = {}) {
+    const EmailOtp = require('../models/EmailOtp');
+    const { sendEmail } = require('../utils/emailService');
+
+    const emailNorm = String(payload.email || '').trim().toLowerCase();
+    const companyName = String(payload.companyName || '').trim() || 'Radhix CRM';
+    if (!emailNorm || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(emailNorm)) {
+      throw new AppError('Please provide a valid work email address', 400);
+    }
+
+    const existingUser = await User.findOne({ email: emailNorm }).lean();
+    if (existingUser) {
+      throw new AppError('An account with this email already exists. Please sign in instead.', 409);
+    }
+
+    const smtpConfigured = Boolean(process.env.EMAIL_USER?.trim() && process.env.EMAIL_PASS?.trim());
+    if (!smtpConfigured) {
+      return {
+        success: true,
+        requiresOtp: false,
+        delivery: 'not_configured',
+        message: 'Email verification is skipped because SMTP is not configured on this server.',
+      };
+    }
+
+    const rawOtp = String(crypto.randomInt(100000, 1000000));
+    const otpHash = crypto.createHash('sha256').update(rawOtp).digest('hex');
+    const expiresAt = new Date(Date.now() + 10 * 60 * 1000);
+
+    await EmailOtp.deleteMany({ email: emailNorm, purpose: 'workspace_signup' });
+    await EmailOtp.create({
+      email: emailNorm,
+      otpHash,
+      purpose: 'workspace_signup',
+      attempts: 0,
+      expiresAt,
+    });
+
+    await sendEmail({
+      to: emailNorm,
+      subject: `${rawOtp} is your Radhix CRM verification code`,
+      html: `
+        <div style="font-family: Arial, sans-serif; max-width: 520px; margin: 0 auto;">
+          <h2>Verify Your Email for ${companyName}</h2>
+          <p>Use the 6-digit code below to verify your email address and activate your 14-day free trial:</p>
+          <div style="font-size: 28px; font-weight: bold; letter-spacing: 6px; padding: 14px 20px; background: #eef2ff; color: #312e81; border-radius: 10px; text-align: center; margin: 18px 0;">
+            ${rawOtp}
+          </div>
+          <p style="font-size: 13px; color: #64748b;">This code expires in 10 minutes.</p>
+        </div>
+      `,
+      text: `Your Radhix CRM verification code is ${rawOtp}. It expires in 10 minutes.`,
+    });
+
+    return {
+      success: true,
+      requiresOtp: true,
+      delivery: 'email',
+      message: `A 6-digit verification code was sent to ${emailNorm}.`,
+    };
+  }
+
+  /**
+   * Verify Email OTP code cleanly (exported logic for testability)
+   */
+  async verifySignupOtpCode({ email, otp, EmailOtpModel } = {}) {
+    const EmailOtp = EmailOtpModel || require('../models/EmailOtp');
+    const emailNorm = String(email || '').trim().toLowerCase();
+    const cleanOtp = String(otp || '').trim();
+
+    if (!cleanOtp || !/^\d{6}$/.test(cleanOtp)) {
+      throw new AppError('Please enter the 6-digit verification code sent to your email', 400);
+    }
+
+    const record = await EmailOtp.findOne({ email: emailNorm, purpose: 'workspace_signup' });
+    if (!record) {
+      throw new AppError('Verification code not found or already used. Please request a new code.', 400);
+    }
+    if (new Date(record.expiresAt) <= new Date()) {
+      await EmailOtp.deleteOne({ _id: record._id }).catch(() => {});
+      throw new AppError('Verification code has expired. Please request a fresh code.', 400);
+    }
+    if ((record.attempts || 0) >= 5) {
+      throw new AppError('Too many wrong verification attempts. Request a new code.', 429);
+    }
+
+    const expectedHash = crypto.createHash('sha256').update(cleanOtp).digest('hex');
+    if (record.otpHash !== expectedHash) {
+      record.attempts = (record.attempts || 0) + 1;
+      await record.save();
+      throw new AppError('Incorrect verification code. Please check your email and try again.', 400);
+    }
+
+    await EmailOtp.deleteOne({ _id: record._id });
+    return true;
+  }
+
+  /**
+   * Self-serve SaaS workspace signup with 14-day free trial provisioning
+   */
+  async signupWorkspace(data = {}, ipAddress = '', userAgent = '') {
+    const Company = require('../models/Company');
+    const SubscriptionPlan = require('../models/SubscriptionPlan');
+    const PipelineStage = require('../models/PipelineStage');
+    const Notification = require('../models/Notification');
+    const { ensureDefaultPlans } = require('../controllers/subscriptionController');
+    const { INDUSTRY_SUITE_IDS } = require('../utils/subscriptionEntitlements');
+    const { ensureEmployeeForUser } = require('../utils/employeeHelper');
+    const { sendEmail } = require('../utils/emailService');
+
+    const companyName = String(data.companyName || '').trim();
+    const ownerName = String(data.ownerName || data.name || '').trim();
+    const emailNorm = String(data.email || '').trim().toLowerCase();
+    const password = String(data.password || '').trim();
+    const phone = String(data.phone || '').trim();
+    const requestedIndustry = String(data.industry || 'general').trim().toLowerCase();
+    const requestedPlanSlug = ['starter', 'pro', 'enterprise'].includes(String(data.planSlug || '').toLowerCase())
+      ? String(data.planSlug).toLowerCase()
+      : 'pro';
+    const billingCycle = data.billingCycle === 'yearly' ? 'yearly' : 'monthly';
+
+    if (!companyName || companyName.length < 2) {
+      throw new AppError('Business / company name is required (at least 2 characters)', 400);
+    }
+    if (!ownerName || ownerName.length < 2) {
+      throw new AppError('Your full name is required', 400);
+    }
+    if (!emailNorm || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(emailNorm)) {
+      throw new AppError('Please provide a valid work email address', 400);
+    }
+    if (!password || password.length < 6) {
+      throw new AppError('Password must be at least 6 characters long', 400);
+    }
+
+    const existingUser = await User.findOne({ email: emailNorm });
+    if (existingUser) {
+      throw new AppError('An account with this email already exists. Please sign in instead.', 409);
+    }
+
+    // Enforce Email OTP verification whenever platform SMTP is active
+    const smtpConfigured = Boolean(process.env.EMAIL_USER?.trim() && process.env.EMAIL_PASS?.trim());
+    if (smtpConfigured) {
+      await this.verifySignupOtpCode({ email: emailNorm, otp: data.otp });
+    }
+
+    await ensureDefaultPlans();
+    const plan = (await SubscriptionPlan.findOne({ slug: requestedPlanSlug })) || (await SubscriptionPlan.findOne());
+
+    const baseSlug = companyName.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'workspace';
+    let slug = baseSlug;
+    let suffix = 1;
+    while (await Company.exists({ slug })) {
+      suffix += 1;
+      slug = `${baseSlug}-${suffix}`;
+    }
+
+    const industry = INDUSTRY_SUITE_IDS.includes(requestedIndustry) ? requestedIndustry : 'general';
+    const allowedSuites = (plan?.slug === 'enterprise' || Number(plan?.maxSuites) >= 11)
+      ? ['all']
+      : (industry !== 'general' ? [industry] : []);
+
+    const user = await User.create({
+      name: ownerName,
+      email: emailNorm,
+      password,
+      role: 'admin',
+      department: 'Management',
+      isActive: true,
+      modulesAccess: {
+        all: true,
+        employee: true,
+        dashboard: true,
+        sales: true,
+        hrm: true,
+        finance: true,
+        marketing: true,
+        inventory: true,
+        support: true,
+        reports_analytics: true,
+        settings: true,
+      },
+    });
+
+    const now = new Date();
+    const trialDays = 14;
+    const trialEndsAt = new Date(now.getTime() + trialDays * 24 * 60 * 60 * 1000);
+
+    let company;
+    try {
+      company = await Company.create({
+        name: companyName,
+        slug,
+        email: emailNorm,
+        phone,
+        industry,
+        owner: user._id,
+        upiName: companyName,
+        branding: {
+          companyDisplayName: companyName,
+          supportEmail: emailNorm,
+          supportPhone: phone,
+          brandColor: '#4f46e5',
+          accentColor: '#7c3aed',
+        },
+        subscription: {
+          plan: plan?._id,
+          planSlug: plan?.slug || requestedPlanSlug,
+          status: 'trial',
+          billingCycle,
+          trialEndsAt,
+          currentPeriodStart: now,
+          currentPeriodEnd: trialEndsAt,
+          allowedSuites,
+        },
+      });
+    } catch (err) {
+      await User.findByIdAndDelete(user._id).catch(() => {});
+      throw err;
+    }
+
+    user.company = company._id;
+    await user.save();
+
+    const employee = await ensureEmployeeForUser(user).catch(() => null);
+    if (employee && !employee.company) {
+      employee.company = company._id;
+      await employee.save().catch(() => {});
+    }
+
+    const existingStages = await PipelineStage.countDocuments({ company: company._id });
+    if (existingStages === 0) {
+      await PipelineStage.insertMany([
+        { company: company._id, name: 'New Lead', key: 'new', color: '#3b82f6', order: 0 },
+        { company: company._id, name: 'Contacted', key: 'contacted', color: '#8b5cf6', order: 1 },
+        { company: company._id, name: 'Qualified', key: 'qualified', color: '#10b981', order: 2 },
+        { company: company._id, name: 'Proposal Sent', key: 'proposal', color: '#f59e0b', order: 3 },
+        { company: company._id, name: 'Negotiation', key: 'negotiation', color: '#ec4899', order: 4 },
+        { company: company._id, name: 'Closed Won', key: 'won', color: '#16a34a', order: 5 },
+      ]).catch(() => {});
+    }
+
+    await Notification.create({
+      user: user._id,
+      title: `Welcome to ${companyName}!`,
+      message: `Your 14-day ${plan?.name || 'Professional'} trial is active until ${trialEndsAt.toLocaleDateString('en-IN')}. Complete the workspace setup checklist to get started.`,
+      type: 'success',
+      actionUrl: '/subscription',
+    }).catch(() => {});
+
+    // Optional sample leads & follow-up when user selects sample explorer mode
+    if (data.seedSampleData === true) {
+      try {
+        const Lead = require('../models/Lead');
+        const FollowUp = require('../models/FollowUp');
+        const tomorrow = new Date(Date.now() + 24 * 60 * 60 * 1000);
+        const createdLeads = await Lead.insertMany([
+          {
+            name: 'Aarav Mehta [Sample Demo]',
+            email: 'aarav.sample@example.com',
+            phone: '+91 98100 00001',
+            company: 'Mehta Infra Ventures',
+            industry,
+            source: 'website',
+            status: 'qualified',
+            leadTemperature: 'hot',
+            value: 185000,
+            notes: '[Sample Demo Lead] Exploring annual package. Call scheduled for proposal walkthrough.',
+            tenantCompany: company._id,
+            createdBy: user._id,
+            assignedTo: employee?._id || null,
+          },
+          {
+            name: 'Priya Nair [Sample Demo]',
+            email: 'priya.sample@example.com',
+            phone: '+91 98100 00002',
+            company: 'BrightFuture Academy',
+            industry,
+            source: 'referral',
+            status: 'contacted',
+            leadTemperature: 'warm',
+            value: 75000,
+            notes: '[Sample Demo Lead] Requested pricing brochure and team onboarding details.',
+            tenantCompany: company._id,
+            createdBy: user._id,
+            assignedTo: employee?._id || null,
+          },
+          {
+            name: 'Vikram Singh [Sample Demo]',
+            email: 'vikram.sample@example.com',
+            phone: '+91 98100 00003',
+            company: 'Metro Retail Stores',
+            industry,
+            source: 'other',
+            status: 'new',
+            leadTemperature: 'warm',
+            value: 45000,
+            notes: '[Sample Demo Lead] Fresh inquiry submitted via web capture form.',
+            tenantCompany: company._id,
+            createdBy: user._id,
+            assignedTo: employee?._id || null,
+          },
+        ]);
+
+        if (createdLeads[0]) {
+          await FollowUp.create({
+            type: 'lead',
+            relatedId: createdLeads[0]._id,
+            title: 'Proposal Walkthrough Call (Sample)',
+            description: 'Demo follow-up to help you test your Sales Follow-up & Daily Activity tracker.',
+            scheduledDate: tomorrow,
+            scheduledTime: '11:00',
+            typeOfFollowUp: 'call',
+            status: 'pending',
+            assignedTo: employee?._id || null,
+            createdBy: user._id,
+            tenantCompany: company._id,
+          }).catch(() => {});
+        }
+      } catch {
+        // Never fail signup if optional demo seeding fails
+      }
+    }
+
+    sendEmail({
+      to: emailNorm,
+      subject: `Your ${companyName} CRM workspace is ready (14-day Free Trial)`,
+      html: `<p>Hi ${ownerName},</p><p>Welcome to <strong>Radhix CRM</strong>! Your workspace <strong>${companyName}</strong> is active on a 14-day free trial (${plan?.name || 'Professional Suite'}).</p><p>You can manage billing, team members, branding, and industry suites anytime from <strong>My Subscription</strong>.</p>`,
+      text: `Hi ${ownerName}, Your Radhix CRM workspace "${companyName}" is active for a 14-day free trial.`,
+    }).catch(() => {});
+
+    const token = generateToken(user._id);
+    const session = await Session.create({
+      user: user._id,
+      token,
+      ipAddress,
+      userAgent,
+      expiresAt: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000),
+    });
+
+    const populatedUser = await User.findById(user._id)
+      .populate({ path: 'company', populate: { path: 'subscription.plan' } });
+    await hydrateUserCompanyPlan(populatedUser);
+
+    const companyObj = populatedUser?.company?.toObject ? populatedUser.company.toObject() : populatedUser?.company;
+    if (companyObj?.subscription && !Array.isArray(companyObj.subscription?.plan?.allowedModules)) {
+      const resolvedPlan = await resolveCompanyPlan(companyObj);
+      if (resolvedPlan) companyObj.subscription.plan = resolvedPlan;
+    }
+
+    const role = await Role.findOne({ slug: 'admin' }).lean();
+    return {
+      success: true,
+      statusCode: 201,
+      token,
+      sessionId: session._id,
+      message: 'Workspace created! Welcome to your 14-day free trial.',
+      data: {
+        _id: user._id,
+        name: user.name,
+        email: user.email,
+        role: role || { slug: 'admin', name: 'Admin', modules: ['dashboard', 'employee', 'sales', 'hrm', 'finance', 'marketing', 'inventory', 'support', 'reports', 'settings'] },
+        department: user.department,
+        avatar: user.avatar,
+        isActive: true,
+        modulesAccess: user.modulesAccess,
+        employeeId: employee?._id || null,
+        company: companyObj,
+      },
+    };
+  }
+
+  /**
    * Register new user (for super admin)
    * @param {Object} data - User data
    * @param {Object} currentUser - Current user (who is creating)
@@ -551,18 +921,30 @@ class AuthService {
    * @param {String} userId - User ID
    * @returns {Promise<Object>}
    */
-  async getUserSessions(userId) {
+  async revokeSession(userId, sessionId, current) {
+    if (!/^[a-f0-9]{24}$/i.test(sessionId) || String(current) === sessionId.toLowerCase()) {
+      throw new AppError('Use Sign out for this device.', 400);
+    }
+    const result = await Session.updateOne({ user: userId, _id: sessionId, isActive: true }, {
+      isActive: false, loggedOutAt: new Date(),
+    });
+    if (!result.matchedCount) throw new AppError('Active session not found', 404);
+    await require('../utils/activityLogger')(userId, 'logout', 'auth', 'Remote session', sessionId);
+    return { success: true };
+  }
+
+  async getUserSessions(userId, current) {
     const sessions = await Session.find({
       user: userId,
       isActive: true,
       expiresAt: { $gt: new Date() },
     })
       .sort({ createdAt: -1 })
-      .select('-token');
+      .select('userAgent createdAt expiresAt').lean();
 
     return {
       success: true,
-      data: sessions,
+      data: sessions.map(row => ({ ...row, current: String(row._id) === String(current) })),
     };
   }
 

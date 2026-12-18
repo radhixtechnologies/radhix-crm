@@ -21,7 +21,7 @@ const LeaveFilters = ({ onFilterChange, departments = [], employees = [] }) => {
 
   useEffect(() => {
     onFilterChange(filters);
-  }, [filters]);
+  }, [filters, onFilterChange]);
 
   const handleChange = (name, value) => {
     setFilters(prev => ({

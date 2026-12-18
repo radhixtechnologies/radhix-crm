@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useCallback, useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { hrmService } from '../../../services/hrmService';
 import '../../../styles/hrm/exit.css';
@@ -14,11 +14,7 @@ const ExitDashboard = () => {
         toDate: ''
     });
 
-    useEffect(() => {
-        fetchExitRequests();
-    }, [filters]);
-
-    const fetchExitRequests = async () => {
+    const fetchExitRequests = useCallback(async () => {
         try {
             setLoading(true);
             const response = await hrmService.getAllExitRequests(filters);
@@ -28,7 +24,11 @@ const ExitDashboard = () => {
         } finally {
             setLoading(false);
         }
-    };
+    }, [filters]);
+
+    useEffect(() => {
+        fetchExitRequests();
+    }, [fetchExitRequests, filters]);
 
     const handleFilterChange = (e) => {
         const { name, value } = e.target;

@@ -1,3 +1,5 @@
+const { createHash } = require('node:crypto');
+const { getIstDayRange } = require('../utils/followUpSync');
 const mongoose = require('mongoose');
 const WorkflowRule = require('../models/WorkflowRule');
 const Employee = require('../models/Employee');
@@ -92,6 +94,14 @@ exports.createWorkflow = async (req, res) => {
     }
 
     const companyId = await getTenantCompanyId(req.user);
+    if (!['lead_created','lead_status_changed','lead_score_high'].includes(triggerEvent) ||
+        !['round_robin_assign','auto_schedule_followup','notify_sales_rep','set_lead_temperature'].includes(actionType)) {
+      return res.status(400).json({ success: false, message: 'Unsupported workflow' });
+    }
+    const hours = Number(actionConfig?.followUpHours ?? 24);
+    if (actionType === 'auto_schedule_followup' && (!Number.isInteger(hours) || hours < 1 || hours > 168)) {
+      return res.status(400).json({ success: false, message: 'Choose a delay of 1 to 168 hours.' });
+    }
     const workflow = await WorkflowRule.create({
       name,
       description,
@@ -105,6 +115,7 @@ exports.createWorkflow = async (req, res) => {
 
     res.status(201).json({ success: true, data: workflow });
   } catch (error) {
+    if (error.name === 'ValidationError') return res.status(400).json({ success: false, message: 'Invalid rule conditions' });
     console.error('Error creating workflow:', error);
     res.status(500).json({ success: false, message: 'Failed to create workflow rule' });
   }
@@ -196,10 +207,13 @@ exports.executeWorkflowEngine = async (triggerEvent, lead, extraContext = {}) =>
     }
 
     const rules = await WorkflowRule.find(ruleQuery);
-    if (!rules || rules.length === 0) return;
+    const openingScore = lead.qualificationScore || 0;
+    rules.sort((a, b) => Number(b.actionType === 'round_robin_assign') - Number(a.actionType === 'round_robin_assign'));
 
     for (const rule of rules) {
       try {
+        if (rule.actionConfig?.stage && rule.actionConfig.stage !== lead.status) continue;
+        if (openingScore < (rule.actionConfig?.minScore || 0)) continue;
         switch (rule.actionType) {
           case 'round_robin_assign': {
             if (!lead.assignedTo) {
@@ -233,40 +247,49 @@ exports.executeWorkflowEngine = async (triggerEvent, lead, extraContext = {}) =>
           }
 
           case 'auto_schedule_followup': {
-            if (lead.assignedTo) {
-              const hours = rule.actionConfig?.followUpHours || 24;
-              const scheduledDate = new Date(Date.now() + hours * 60 * 60 * 1000);
-              const employee = await Employee.findById(lead.assignedTo);
-              const creatorUserId = lead.createdBy || rule.createdBy || employee?.user;
-
-              if (creatorUserId) {
-                await FollowUp.create({
-                  company: lead.tenantCompany || rule.company || null,
-                  type: 'lead',
-                  relatedId: lead._id,
-                  title: `Welcome Follow-up: ${lead.name}`,
-                  description: `Auto-generated follow-up via Automation Rule "${rule.name}"`,
-                  scheduledDate,
-                  typeOfFollowUp: 'call',
-                  status: 'pending',
-                  assignedTo: lead.assignedTo,
-                  createdBy: creatorUserId,
-                });
-
-                rule.executionCount += 1;
-                rule.lastExecutedAt = new Date();
-                await rule.save();
-              }
+            const hours = Number(rule.actionConfig?.followUpHours ?? 24);
+            if (!Number.isFinite(hours) || hours <= 0) break;
+            const current = await Lead.findOne({
+              _id: lead._id, tenantCompany: rule.company || null, isDeleted: { $ne: true },
+              status: { $in: ['new', 'contacted', 'qualified'] }, followUpDate: null,
+            }).select('assignedTo createdBy name status');
+            if (!current?.assignedTo) break;
+            const creator = current.createdBy || rule.createdBy || (await Employee.findById(current.assignedTo))?.user;
+            if (!creator || await FollowUp.exists({ type: 'lead', relatedId: current._id, status: { $in: ['pending', 'overdue'] } })) break;
+            const due = new Date(Date.now() + hours * 3600000);
+            const scheduledDate = getIstDayRange(due).start;
+            const scheduledTime = new Date(due.getTime() + 19800000).toISOString().slice(11, 16);
+            // A replay of the same event cannot create a second task.
+            const key = [current._id, triggerEvent, triggerEvent === 'lead_created' ? '' : current.status].join(':');
+            const taskId = new mongoose.Types.ObjectId(createHash('sha256').update(key).digest('hex').slice(0, 24));
+            const inserted = await FollowUp.updateOne({ _id: taskId }, { $setOnInsert: {
+              company: rule.company || null, type: 'lead', relatedId: current._id,
+              title: 'Follow-up: ' + current.name, description: 'Scheduled by ' + rule.name,
+              scheduledDate, scheduledTime, typeOfFollowUp: 'call', status: 'pending',
+              assignedTo: current.assignedTo, createdBy: creator,
+            } }, { upsert: true, runValidators: true });
+            if (!inserted.upsertedCount) break;
+            const linked = await Lead.updateOne({
+              _id: current._id, followUpDate: null, assignedTo: current.assignedTo,
+              status: current.status, isDeleted: { $ne: true },
+            }, { $set: { followUpDate: scheduledDate, followUpTime: scheduledTime } });
+            if (!linked.matchedCount) {
+              await FollowUp.deleteOne({ _id: taskId, status: 'pending', scheduledDate, scheduledTime });
+              break;
             }
+            await WorkflowRule.updateOne({ _id: rule._id }, { $inc: { executionCount: 1 }, $set: { lastExecutedAt: new Date() } });
             break;
           }
 
           case 'set_lead_temperature': {
-            const minVal = rule.actionConfig?.minValue || 50000;
+            const minVal = rule.actionConfig?.minValue ?? 50000;
             if (lead.value && lead.value >= minVal) {
               const targetTemp = rule.actionConfig?.targetTemperature || 'hot';
-              await Lead.findByIdAndUpdate(lead._id, { leadTemperature: targetTemp });
+              await Lead.findByIdAndUpdate(lead._id, {
+                leadTemperature: targetTemp, qualificationScore: Lead.scoreTemperature(targetTemp),
+              }, { runValidators: true });
               lead.leadTemperature = targetTemp;
+              lead.qualificationScore = Lead.scoreTemperature(targetTemp);
 
               rule.executionCount += 1;
               rule.lastExecutedAt = new Date();
@@ -302,6 +325,10 @@ exports.executeWorkflowEngine = async (triggerEvent, lead, extraContext = {}) =>
       } catch (ruleErr) {
         console.warn(`[Workflow Engine] Error executing rule ${rule.name}:`, ruleErr.message);
       }
+    }
+    if ((triggerEvent === 'lead_created' || (triggerEvent === 'lead_status_changed' && openingScore < 70)) &&
+        lead.qualificationScore >= 70 && !['lost', 'converted'].includes(lead.status)) {
+      await exports.executeWorkflowEngine('lead_score_high', lead, extraContext);
     }
   } catch (engineErr) {
     console.error('[Workflow Engine] Execution failed:', engineErr.message);
