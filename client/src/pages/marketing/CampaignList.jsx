@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef } from 'react';
+import { useCallback, useState, useEffect, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { FiPlus, FiSearch, FiFilter, FiCalendar, FiDollarSign, FiChevronUp, FiChevronDown, FiTarget, FiCheckCircle, FiPause } from 'react-icons/fi';
 import { marketingService } from '../../services/marketingService'; // Make sure this service is created
@@ -17,11 +17,9 @@ const CampaignList = () => {
     const filterRef = useRef(null);
     const buttonRef = useRef(null);
 
-    useEffect(() => {
-        fetchCampaigns();
-    }, [filters]); // Refetch when filters change
+     // Refetch when filters change
 
-    const fetchCampaigns = async () => {
+    const fetchCampaigns = useCallback(async () => {
         try {
             setLoading(true);
             const res = await marketingService.getCampaigns(filters);
@@ -33,7 +31,11 @@ const CampaignList = () => {
         } finally {
             setLoading(false);
         }
-    };
+    }, [filters]);
+
+    useEffect(() => {
+        fetchCampaigns();
+    }, [fetchCampaigns, filters]);
 
     const statusColors = {
         draft: 'status-draft',
@@ -117,7 +119,7 @@ const CampaignList = () => {
             </div>
 
             {/* Stats Cards */}
-            <div style={{
+            <div className="workspace-metrics" style={{
                 display: 'grid',
                 gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))',
                 gap: '16px',
@@ -407,7 +409,6 @@ const CampaignList = () => {
             </div>
 
             {/* Visual Divider */}
-
 
             {/* Content */}
             <div className="timesheets-content-wrapper">

@@ -1,6 +1,6 @@
-import { useState, useEffect } from 'react';
+import { useCallback, useState, useEffect } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
-import { FiEdit, FiCheckCircle, FiArchive, FiUserPlus, FiFileText, FiClock, FiMapPin, FiBriefcase, FiCalendar } from 'react-icons/fi';
+import { FiEdit, FiCheckCircle, FiArchive, FiUserPlus, FiFileText, FiClock, FiMapPin, FiBriefcase } from 'react-icons/fi';
 import { hrmService } from '../../../services/hrmService';
 import Loader from '../../../components/common/Loader';
 import { formatDate } from '../../../utils/format';
@@ -14,12 +14,7 @@ const JobDetails = () => {
     const [loading, setLoading] = useState(true);
     const [activeTab, setActiveTab] = useState('applicants'); // 'applicants', 'interviews', 'offers', 'activity'
 
-    useEffect(() => {
-        fetchJob();
-        fetchApplicants();
-    }, [id]);
-
-    const fetchJob = async () => {
+    const fetchJob = useCallback(async () => {
         try {
             const res = await hrmService.getJobPosting(id);
             if (res.data.success) {
@@ -30,24 +25,44 @@ const JobDetails = () => {
         } finally {
             setLoading(false);
         }
-    };
+    }, [id]);
 
-    const fetchApplicants = async () => {
-        if (!job) return; // Optimization
-        try {
-            const res = await hrmService.getApplicants({ jobId: id });
-            if (res.data.success) {
-                setApplicants(res.data.data || []);
-            }
-        } catch (error) {
-            console.error('Error fetching applicants:', error);
-        }
-    };
+    const [page, setPage] = useState(1);
+    const [pages, setPages] = useState(0);
+    const [total, setTotal] = useState(0);
+    const [search, setSearch] = useState('');
+    const [pending, setPending] = useState(true);
+    const [error, setError] = useState('');
+    const [revision, setRevision] = useState(0);
 
-    // Refetch applicants once job is loaded (ensures correct ID usage if not available immediately)
     useEffect(() => {
-        if (job) fetchApplicants();
-    }, [job]);
+        fetchJob();
+    }, [fetchJob]);
+
+    useEffect(() => {
+        if (job?._id !== id) return;
+        let cancelled = false;
+        setPending(true);
+        setError('');
+        setApplicants([]);
+        const timer = setTimeout(async () => {
+            try {
+                const { data } = await hrmService.getApplicants({
+                    jobId: id, page, limit: 20, jobView: activeTab, search: search.trim(),
+                });
+                if (cancelled) return;
+                if (!data.success) throw new Error(data.message);
+                setApplicants(data.data || []);
+                setPages(data.pages || 0);
+                setTotal(data.total ?? data.data?.length ?? 0);
+            } catch (err) {
+                if (!cancelled) setError(err.response?.data?.message || 'Could not load recruitment records.');
+            } finally {
+                if (!cancelled) setPending(false);
+            }
+        }, search.trim() ? 300 : 0);
+        return () => { cancelled = true; clearTimeout(timer); };
+    }, [job?._id, id, page, activeTab, search, revision]);
 
     const handleStatusChange = async (applicantId, status) => {
         try {
@@ -58,7 +73,7 @@ const JobDetails = () => {
             ));
         } catch {
             alert('Failed to update status');
-            fetchApplicants(); // Revert on failure
+            setRevision(v => v + 1);
         }
     };
 
@@ -76,10 +91,10 @@ const JobDetails = () => {
     if (!job) return <div>Job not found</div>;
 
     const tabs = [
-        { id: 'applicants', label: 'Applicants', count: applicants.length },
+        { id: 'applicants', label: 'Applicants', count: activeTab === 'applicants' && !pending && !error ? total : undefined },
         { id: 'interviews', label: 'Interviews' },
         { id: 'offers', label: 'Offers' },
-        { id: 'activity', label: 'Activity Log' }
+        { id: 'activity', label: 'Latest updates' }
     ];
 
     return (
@@ -174,7 +189,7 @@ const JobDetails = () => {
                         <button
                             key={tab.id}
                             className={`tab-btn ${activeTab === tab.id ? 'active' : ''}`}
-                            onClick={() => setActiveTab(tab.id)}
+                            onClick={() => { setActiveTab(tab.id); setPage(1); setSearch(''); }}
                         >
                             {tab.label}
                             {tab.count !== undefined && <span className="applicants-count">{tab.count}</span>}
@@ -185,12 +200,14 @@ const JobDetails = () => {
                 {/* 5. Tab Content: Applicants */}
                 {activeTab === 'applicants' && (
                     <div className="applicants-tab fade-in">
-                        <div style={{ background: 'white', borderRadius: '12px', border: '1px solid #e2e8f0', overflow: 'hidden', boxShadow: '0 1px 3px rgba(0,0,0,0.05)' }}>
+                        <div style={{ background: 'white', borderRadius: '12px', border: '1px solid #e2e8f0', overflowX: 'auto', boxShadow: '0 1px 3px rgba(0,0,0,0.05)' }}>
                             <div style={{ padding: '16px 24px', borderBottom: '1px solid #e2e8f0', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
                                 <div style={{ fontWeight: '600', color: '#1e293b' }}>All Applicants</div>
                                 <div style={{ display: 'flex', gap: '12px' }}>
                                     <input
                                         type="text"
+                                        aria-label="Search applicants" value={search}
+                                        onChange={event => { setSearch(event.target.value); setPage(1); }}
                                         placeholder="Search applicants..."
                                         style={{ padding: '8px 12px', borderRadius: '6px', border: '1px solid #cbd5e1', fontSize: '13px' }}
                                     />
@@ -210,13 +227,13 @@ const JobDetails = () => {
                                     </tr>
                                 </thead>
                                 <tbody>
-                                    {applicants.length > 0 ? (
+                                    {pending || error ? null : applicants.length > 0 ? (
                                         applicants.map((applicant) => (
                                             <tr key={applicant._id} style={{ borderBottom: '1px solid #e2e8f0', transition: 'background 0.2s' }} onMouseEnter={e => e.currentTarget.style.background = '#f8fafc'} onMouseLeave={e => e.currentTarget.style.background = 'white'}>
                                                 <td style={{ padding: '16px 24px' }}>
                                                     <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
                                                         <div style={{ width: '36px', height: '36px', borderRadius: '50%', background: '#e0e7ff', color: '#4f46e5', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: '14px', fontWeight: '600' }}>
-                                                            {applicant.applicantName.charAt(0)}
+                                                            {applicant.applicantName?.charAt(0)}
                                                         </div>
                                                         <div
                                                             style={{ cursor: 'pointer' }}
@@ -279,11 +296,34 @@ const JobDetails = () => {
                     </div>
                 )}
 
-                {/* Placeholders for other tabs */}
-                {activeTab !== 'applicants' && (
-                    <div style={{ padding: '40px', textAlign: 'center', color: '#94a3b8', background: 'white', borderRadius: '12px', border: '1px solid #e2e8f0' }}>
-                        <FiCalendar size={40} style={{ marginBottom: '16px', opacity: 0.5 }} />
-                        <div style={{ fontSize: '16px', fontWeight: '500' }}>{tabs.find(t => t.id === activeTab)?.label} Module Coming Soon</div>
+                {error && <p role="alert">{error} <button className="btn" onClick={() => setRevision(v => v + 1)}>Retry</button></p>}
+                {pending && <p role="status">Loading records...</p>}
+                {activeTab !== 'applicants' && !pending && !error && (
+                    <section className="table-container-responsive">
+                        <table className="ep-table">
+                            <thead><tr><th>Applicant</th><th>{activeTab === 'interviews' ? 'Interview' : activeTab === 'offers' ? 'Offer created' : 'Last updated'}</th><th>Status</th></tr></thead>
+                            <tbody>
+                                {applicants.map(row => {
+                                    const candidate = activeTab === 'activity' ? row : row.application;
+                                    const date = activeTab === 'interviews' ? row.scheduledDate : activeTab === 'offers' ? row.createdAt : row.updatedAt || row.createdAt;
+                                    return (
+                                        <tr key={row._id}>
+                                            <td>{candidate ? <button className="btn btn-outline" onClick={() => navigate('/hrm/recruitment/applicants/' + candidate._id)}>{candidate.applicantName}</button> : 'Unavailable'}</td>
+                                            <td>{date ? formatDate(date) : 'No date'} {row.scheduledTime} {row.type}</td>
+                                            <td>{(row.status || 'Unknown').replaceAll('_', ' ')}</td>
+                                        </tr>
+                                    );
+                                })}
+                                {!applicants.length && <tr><td colSpan={3}>No records for this job yet.</td></tr>}
+                            </tbody>
+                        </table>
+                    </section>
+                )}
+                {!error && !pending && pages > 1 && (
+                    <div className="pagination">
+                        <button className="btn btn-secondary" disabled={page === 1} onClick={() => setPage(page - 1)}>Previous</button>
+                        <span>Page {page} of {pages} ({total} records)</span>
+                        <button className="btn btn-secondary" disabled={page >= pages} onClick={() => setPage(page + 1)}>Next</button>
                     </div>
                 )}
             </div>

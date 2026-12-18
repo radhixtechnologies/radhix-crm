@@ -1,5 +1,5 @@
 
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useCallback } from 'react';
 import { useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { FiPlus, FiSearch, FiX, FiFilter, FiChevronUp, FiChevronDown, FiUsers, FiCheckCircle, FiTarget, FiXCircle } from 'react-icons/fi';
@@ -41,11 +41,8 @@ const ContactList = () => {
     const [selectedContacts, setSelectedContacts] = useState([]);
     const [bulkProcessing, setBulkProcessing] = useState(false);
 
-    // Initial load
-    useEffect(() => {
-        fetchContacts(true);
-        // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, []);
+    const request = useRef(0);
+    const [loadError, setLoadError] = useState(false);
 
     // Handle Tab Change
     const handleTabChange = (tabId) => {
@@ -59,54 +56,54 @@ const ContactList = () => {
         if (tabId === 'inactive') newFilters.status = 'inactive';
 
         setFilters(newFilters);
+        setFilterInputs(newFilters);
     };
 
-    // Debounce search and filter changes
-    useEffect(() => {
-        if (initialLoading) return;
-
-        const timeout = setTimeout(() => {
-            fetchContacts(false);
-        }, filters.search ? 500 : 300);
-        return () => clearTimeout(timeout);
-        // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [pagination.page, filters]);
-
-    const fetchContacts = async (isInitialLoad = false) => {
+    const { page, limit } = pagination;
+    const fetchContacts = useCallback(async () => {
+        const id = ++request.current;
+        setLoading(true);
+        setLoadError(false);
         try {
-            if (isInitialLoad) {
-                setInitialLoading(true);
-            } else {
-                setLoading(true);
-            }
-            const params = { page: pagination.page, limit: pagination.limit, ...filters };
-            const res = await contactService.getContacts(params);
-            if (res.data.success) {
-                setContacts(res.data.data.contacts || []);
-                // API documentation says res.data.data.pagination
-                setPagination({
-                    ...pagination,
-                    total: res.data.data.pagination.totalItems || 0,
-                    pages: res.data.data.pagination.totalPages || 0
-                });
-            }
-        } catch (error) {
-            console.error('Error fetching contacts:', error);
+            const res = await contactService.getContacts({ page, limit, ...filters });
+            if (id !== request.current) return;
+            if (!res.data.success) throw new Error('Contacts unavailable');
+            const { contacts, pagination: meta } = res.data.data;
+            const pages = meta.totalPages || 0;
+            setContacts(contacts || []);
+            setPagination(prev => ({
+                ...prev, page: Math.min(page, Math.max(1, pages)),
+                total: meta.totalItems || 0, pages
+            }));
+        } catch {
+            if (id !== request.current) return;
+            setLoadError(true);
+            setContacts([]);
+            setSelectedContacts([]);
         } finally {
-            if (isInitialLoad) {
+            if (id === request.current) {
                 setInitialLoading(false);
-            } else {
                 setLoading(false);
             }
         }
-    };
+    }, [page, limit, filters]);
+
+    useEffect(() => {
+        const timer = setTimeout(fetchContacts, filters.search ? 350 : 0);
+        return () => {
+            clearTimeout(timer);
+            request.current += 1;
+        };
+    }, [fetchContacts, filters.search]);
+
+    useEffect(() => { setSelectedContacts([]); }, [filters]);
 
     const handleDelete = async (id) => {
         if (window.confirm('Are you sure you want to delete this contact?')) {
             try {
                 await contactService.deleteContact(id);
                 setSelectedContacts(prev => prev.filter(item => item !== id));
-                fetchContacts(false);
+                fetchContacts();
             } catch (error) {
                 alert(error?.response?.data?.message || 'Failed to delete contact');
             }
@@ -129,7 +126,7 @@ const ContactList = () => {
             });
             setSelectedContacts(failedIds);
             if (failedIds.length < selectedContacts.length) {
-                fetchContacts(false);
+                fetchContacts();
             }
             if (failedIds.length > 0) {
                 alert(firstError || `Failed to delete ${failedIds.length} contact(s)`);
@@ -153,6 +150,7 @@ const ContactList = () => {
     
 
     const handleApplyFilters = () => {
+        setActiveTab('all');
         setFilters((prev) => ({
             ...prev,
             status: filterInputs.status,
@@ -167,9 +165,9 @@ const ContactList = () => {
 
     const getActiveCount = () => {
         let count = 0;
-        if (filterInputs.status) count++;
-        if (filterInputs.lifecycleStage) count++;
-        if (filterInputs.owner) count++;
+        if (filters.status) count++;
+        if (filters.lifecycleStage) count++;
+        if (filters.owner) count++;
         return count;
     };
 
@@ -196,7 +194,7 @@ const ContactList = () => {
                     <button
                         ref={buttonRef}
                         className="btn filter-btn-mobile"
-                        onClick={() => setShowFilters(!showFilters)}
+                        onClick={() => { setFilterInputs(filters); setShowFilters(!showFilters); }}
                         style={{
                             display: 'flex',
                             alignItems: 'center',
@@ -229,7 +227,7 @@ const ContactList = () => {
             </div>
 
             {/* Stats Cards */}
-            <div style={{
+            <div className="workspace-metrics" style={{
                 display: 'grid',
                 gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))',
                 gap: '16px',
@@ -628,7 +626,9 @@ const ContactList = () => {
                 )}
 
                 {/* Table Section */}
-                {initialLoading ? (
+                {loadError ? (
+                    <div role="alert">Unable to load contacts. <button className="btn btn-outline" onClick={fetchContacts}>Retry</button></div>
+                ) : initialLoading ? (
                     <div className="loading-container">
                         <Loader />
                     </div>

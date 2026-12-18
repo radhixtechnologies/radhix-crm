@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react';
+import { useCallback, useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { FiPlus, FiSearch, FiZap, FiPause, FiPlay, FiTarget, FiCheckCircle, FiActivity } from 'react-icons/fi';
 import { marketingService } from '../../services/marketingService';
@@ -12,11 +12,7 @@ const AutomationList = () => {
     const [loading, setLoading] = useState(true);
     const [filters, setFilters] = useState({ status: '', search: '' });
 
-    useEffect(() => {
-        fetchAutomations();
-    }, [filters]);
-
-    const fetchAutomations = async () => {
+    const fetchAutomations = useCallback(async () => {
         try {
             setLoading(true);
             const res = await marketingService.getAutomations(filters);
@@ -28,7 +24,11 @@ const AutomationList = () => {
         } finally {
             setLoading(false);
         }
-    };
+    }, [filters]);
+
+    useEffect(() => {
+        fetchAutomations();
+    }, [fetchAutomations, filters]);
 
     const handleToggleStatus = async (automationId, currentStatus) => {
         try {
@@ -70,7 +70,7 @@ const AutomationList = () => {
             </div>
 
             {/* Stats Cards */}
-            <div style={{
+            <div className="workspace-metrics" style={{
                 display: 'grid',
                 gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))',
                 gap: '16px',

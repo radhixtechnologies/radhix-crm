@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { useParams } from 'react-router-dom';
 import { FiCheckCircle, FiXCircle, FiEdit3, FiShield, FiCreditCard } from 'react-icons/fi';
 import { growthService } from '../../services/growthService';
@@ -21,7 +21,7 @@ const PublicQuotationView = () => {
   const canvasRef = useRef(null);
   const drawingRef = useRef(false);
 
-  const fetchQuotation = async () => {
+  const fetchQuotation = useCallback(async () => {
     try {
       setLoading(true);
       const res = await growthService.getPublicQuotation(token);
@@ -36,11 +36,11 @@ const PublicQuotationView = () => {
     } finally {
       setLoading(false);
     }
-  };
+  }, [token]);
 
   useEffect(() => {
     fetchQuotation();
-  }, [token]);
+  }, [fetchQuotation, token]);
 
   const getPointerPos = (e) => {
     const canvas = canvasRef.current;

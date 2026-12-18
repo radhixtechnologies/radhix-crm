@@ -1,5 +1,5 @@
 import { useState, useEffect, useRef } from 'react';
-import { FiDownload, FiSearch, FiCalendar, FiCheckCircle, FiClock, FiDollarSign, FiFilter, FiChevronDown, FiChevronUp, FiX } from 'react-icons/fi';
+import { FiPrinter, FiDownload, FiSearch, FiCalendar, FiCheckCircle, FiClock, FiDollarSign, FiFilter, FiChevronDown, FiChevronUp, FiX } from 'react-icons/fi';
 import { employeeService } from '../../services/employeeService';
 import Loader from '../../components/common/Loader';
 import '../../styles/employee/salary-slips.css';
@@ -19,28 +19,33 @@ const MySalarySlips = () => {
   const filterRef = useRef(null);
   const buttonRef = useRef(null);
 
+  const [error, setError] = useState('');
+  const [retry, setRetry] = useState(0);
   useEffect(() => {
-    fetchSalarySlips();
-  }, [filters]);
-
-  const fetchSalarySlips = async () => {
-    try {
-      setLoading(true);
-      const params = {
-        ...filters,
-      };
-      if (!params.month) delete params.month;
-      if (!params.year) delete params.year;
-
-      const res = await employeeService.getSalarySlips(params);
-      if (res.data.success) {
-        setSalarySlips(res.data.data || []);
+    let current = true;
+    setLoading(true);
+    setError('');
+    setSalarySlips([]);
+    const timer = setTimeout(async () => {
+      try {
+        const res = await employeeService.getSalarySlips(filters);
+        if (!res.data.success) throw new Error('Request failed');
+        if (current) setSalarySlips(res.data.data || []);
+      } catch {
+        if (current) setError('Could not load salary slips.');
+      } finally {
+        if (current) setLoading(false);
       }
-    } catch (error) {
-      console.error('Error fetching salary slips:', error);
-    } finally {
-      setLoading(false);
-    }
+    }, filters.search ? 300 : 0);
+    return () => { clearTimeout(timer); current = false; };
+  }, [filters, retry]);
+
+  const printSlip = event => {
+    const copy = event.currentTarget.closest('.salary-slip-card').cloneNode(true);
+    copy.querySelectorAll('button').forEach(button => button.remove());
+    copy.classList.add('personal-slip-print');
+    document.body.append(copy);
+    try { window.print(); } finally { copy.remove(); }
   };
 
   const handleDownload = (pdfUrl) => {
@@ -53,6 +58,7 @@ const MySalarySlips = () => {
 
   const getStatusBadge = (status) => {
     const statusConfig = {
+      draft: { label: 'Draft', class: 'badge-warning', icon: <FiClock /> },
       pending: { label: 'Pending', class: 'badge-warning', icon: <FiClock /> },
       processed: { label: 'Processed', class: 'badge-info', icon: <FiCheckCircle /> },
       paid: { label: 'Paid', class: 'badge-success', icon: <FiDollarSign /> },
@@ -76,7 +82,7 @@ const MySalarySlips = () => {
   };
 
   const formatCurrency = (amount) => {
-    return `₹${amount?.toFixed(2) || '0.00'}`;
+    return new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR' }).format(Number(amount) || 0);
   };
 
   return (
@@ -124,7 +130,7 @@ const MySalarySlips = () => {
       </div>
 
       {/* Stats Cards */}
-      <div style={{
+      <div className="workspace-metrics" style={{
         display: 'grid',
         gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))',
         gap: '16px',
@@ -191,7 +197,7 @@ const MySalarySlips = () => {
               {formatCurrency(salarySlips.reduce((sum, s) => sum + (s.netSalary || 0), 0))}
             </div>
             <div style={{ fontSize: '13px', color: '#6b7280', fontWeight: '500' }}>
-              YTD Net Salary
+              Net pay in results
             </div>
           </div>
         </div>
@@ -221,10 +227,10 @@ const MySalarySlips = () => {
           </div>
           <div>
             <div style={{ fontSize: '24px', fontWeight: '700', color: '#111827' }}>
-              {salarySlips.filter(s => s.status === 'pending').length}
+              {salarySlips.filter(s => s.status !== 'paid').length}
             </div>
             <div style={{ fontSize: '13px', color: '#6b7280', fontWeight: '500' }}>
-              Pending
+              Not paid
             </div>
           </div>
         </div>
@@ -462,7 +468,7 @@ const MySalarySlips = () => {
       <div style={{ height: '1px', background: '#e5e7eb', margin: '0' }}></div>
 
       <div className="page-content">
-        {loading ? (
+        {error ? <div role="alert">{error} <button className="btn btn-outline" onClick={() => setRetry(value => value + 1)}>Retry</button></div> : loading ? (
           <Loader />
         ) : (
           <div className="salary-slip-cards">
@@ -475,16 +481,18 @@ const MySalarySlips = () => {
             ) : (
               salarySlips.map((slip) => (
                 <div key={slip._id} className="salary-slip-card">
-                  <div className="card-header">
+                  <div className="card-header" style={{ flexWrap: 'wrap', gap: 10 }}>
                     <div>
+                      <strong>{slip.employee?.user?.name} {slip.employee?.employeeId}</strong>
                       <h3>{getMonthName(slip.month)} {slip.year}</h3>
                       <p className="card-subtitle">
-                        Generated on {new Date(slip.generatedAt || slip.paidAt || slip.createdAt || Date.now()).toLocaleDateString()}
+                        {(slip.generatedAt || slip.createdAt) && ('Generated on ' + new Date(slip.generatedAt || slip.createdAt).toLocaleDateString())}
                       </p>
                       <div style={{ marginTop: '8px' }}>
                         {getStatusBadge(slip.status || 'pending')}
                       </div>
                     </div>
+                    <button className="btn btn-outline" onClick={printSlip}><FiPrinter /> Print / Save PDF</button>
                     {slip.pdfUrl && (
                       <button
                         className="btn btn-icon btn-primary"

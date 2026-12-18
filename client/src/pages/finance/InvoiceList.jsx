@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef } from 'react';
+import { useState, useEffect, useRef, useCallback } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
   FiPlus,
@@ -68,52 +68,13 @@ const InvoiceList = () => {
   const filterRef = useRef(null);
   const buttonRef = useRef(null);
 
-  // Initial load
-  useEffect(() => {
-    fetchInvoices(true);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
-
-  // Debounce search and filter changes
-  // Debounce search and filter changes
-  useEffect(() => {
-    if (initialLoading) return; // Skip if initial load hasn't completed
-
-    // For search, we still want instant feedback or debounce on activeFilters.search? 
-    // Wait, the new pattern uses filterInputs for search input and activeFilters for fetch.
-    // If we want auto-search like LeadList, we need a separate debouncedSearch state or just use activeFilters.search via effect?
-    // Let's mirror LeadList: separate debouncedSearch state derived from filterInputs.search.
-    // OR simplify: search triggers fetch via activeFilters/debounce.
-    // Let's stick to the pattern: filterInputs.search updates state. useEffect debounces it to setDebouncedSearch (if used) OR we just simpler logical:
-
-    const timeout = setTimeout(() => {
-      // If search input changed, we might want to auto-fetch?
-      // LeadList uses `debouncedSearch` state. Let's add that logic back if needed, but for now let's assume `activeFilters` drives fetch.
-      // Actually, standard pattern: Search -> updates filterInputs.search -> Debounce effect -> updates activeFilters.search?
-      // OR Search -> updates activeFilters.search directly (debounce wrapped).
-      // Let's just use the `fetchInvoices` call directly in effect derived from simple dependency.
-
-      // Let's assume search is part of 'activeFilters' for the API call.
-      // But we want search to be typed without fetch, then fetch on debounce.
-      // MIX: FilterInputs has search. Effect watches FilterInputs.search -> Debounce -> Update ActiveFilters.search?
-      // SIMPLIFICATION: just fetch when activeFilters changes.
-      // BUT we need to update activeFilters.search when typing stops.
-
-      // Let's just use the existing logic but map it to activeFilters
-      fetchInvoices(false);
-    }, activeFilters.search ? 500 : 300);
-
-    return () => clearTimeout(timeout);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [pagination.page, activeFilters]);
-
-  const fetchInvoices = async (isInitialLoad = false) => {
+  const request = useRef(0);
+  const [loadError, setLoadError] = useState('');
+  const fetchInvoices = useCallback(async () => {
+    const id = ++request.current;
+    setLoading(true);
+    setLoadError('');
     try {
-      if (isInitialLoad) {
-        setInitialLoading(true);
-      } else {
-        setLoading(true);
-      }
       const params = {
         page: pagination.page,
         limit: pagination.limit,
@@ -121,40 +82,40 @@ const InvoiceList = () => {
       };
 
       const res = await financeService.getInvoices(params);
-      if (res.data.success) {
+      if (id !== request.current) return;
+      if (!res.data.success) throw new Error();
+      {
         const invoiceData = Array.isArray(res.data.data) ? res.data.data : (res.data.data?.invoices || []);
         setInvoices(invoiceData);
         const totalCount = res.data.total ?? res.data.count ?? invoiceData.length;
         const limitNum = Number(pagination.limit) || 10;
-        setPagination({
-          ...pagination,
+        const pages = res.data.pages ?? Math.ceil(totalCount / limitNum);
+        setPagination(prev => ({ ...prev, total: totalCount, pages, page: Math.min(prev.page, Math.max(1, pages)) }));
+        setStatistics(res.data.summary || {
           total: totalCount,
-          pages: res.data.pages || Math.max(1, Math.ceil(totalCount / limitNum)),
+          totalAmount: invoiceData.reduce((sum, row) => sum + Number(row.total || 0), 0),
+          paidAmount: invoiceData.reduce((sum, row) => sum + Number(row.amountPaid || 0), 0),
+          pendingAmount: invoiceData.reduce((sum, row) => sum + Number(row.balanceDue || 0), 0),
         });
-
-        // Calculate statistics
-        const stats = {
-          total: invoiceData.length,
-          draft: invoiceData.filter(inv => inv.status === 'draft').length,
-          sent: invoiceData.filter(inv => inv.status === 'sent').length,
-          paid: invoiceData.filter(inv => inv.status === 'paid').length,
-          overdue: invoiceData.filter(inv => inv.status === 'overdue').length,
-          totalAmount: invoiceData.reduce((sum, inv) => sum + (inv.total || 0), 0),
-          paidAmount: invoiceData.reduce((sum, inv) => sum + (inv.amountPaid || 0), 0),
-          pendingAmount: invoiceData.reduce((sum, inv) => sum + (inv.balanceDue || 0), 0)
-        };
-        setStatistics(stats);
       }
     } catch (error) {
-      console.error('Error fetching invoices:', error);
+      if (id !== request.current) return;
+      setInvoices([]);
+      setSelectedInvoices([]);
+      setLoadError(error.response?.data?.message || 'Could not load invoices.');
     } finally {
-      if (isInitialLoad) {
+      if (id === request.current) {
         setInitialLoading(false);
-      } else {
         setLoading(false);
       }
     }
-  };
+  }, [activeFilters, pagination.page, pagination.limit]);
+
+  useEffect(() => {
+    fetchInvoices();
+    return () => { request.current += 1; };
+  }, [fetchInvoices]);
+  useEffect(() => { setSelectedInvoices([]); }, [activeFilters]);
 
   const handleDelete = async (id) => {
     if (window.confirm('Are you sure you want to delete this invoice?')) {
@@ -295,10 +256,12 @@ const InvoiceList = () => {
   // Auto-sync search from inputs to active (debounced)
   useEffect(() => {
     const timer = setTimeout(() => {
+      if (filterInputs.search === activeFilters.search) return;
+      setPagination(prev => ({ ...prev, page: 1 }));
       setActiveFilters(prev => ({ ...prev, search: filterInputs.search }));
     }, 500);
     return () => clearTimeout(timer);
-  }, [filterInputs.search]);
+  }, [filterInputs.search, activeFilters.search]);
 
   // Format currency
   const formatCurrency = (amount) => {
@@ -397,7 +360,7 @@ const InvoiceList = () => {
       </div>
 
       {/* Statistics Cards */}
-      {!initialLoading && (
+      {!initialLoading && !loadError && (
         <div style={{
           display: 'grid',
           gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))',
@@ -765,7 +728,7 @@ const InvoiceList = () => {
           </div>
         )}
 
-        {initialLoading ? (
+        {loadError ? <div role="alert">{loadError} <button className="btn btn-outline" onClick={handleRefresh}>Retry</button></div> : initialLoading ? (
           <Loader />
         ) : (
           <div style={{ position: 'relative' }}>

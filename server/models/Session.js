@@ -12,4 +12,5 @@ const sessionSchema = new mongoose.Schema({
 
 sessionSchema.index({ expiresAt: 1 }, { expireAfterSeconds: 0 });
 
+sessionSchema.index({ user: 1, isActive: 1, createdAt: -1 });
 module.exports = mongoose.model('Session', sessionSchema);

@@ -93,14 +93,7 @@ const SkillMatrix = () => {
     if (user && isAdminUser) {
       fetchData(true);
     }
-  }, [user, fetchData]);
-
-  // Fetch when Debounced Search OR Active Filters change
-  useEffect(() => {
-    if (!initialLoading && user && isAdminUser) {
-      fetchData(false);
-    }
-  }, [debouncedSearch, activeFilters, fetchData, initialLoading, user]);
+  }, [user, fetchData, isAdminUser]);
 
   const handleApplyFilters = () => {
     setActiveFilters(filterInputs);
@@ -237,7 +230,7 @@ const SkillMatrix = () => {
       </div>
 
       {/* Stats Cards */}
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: '16px', marginBottom: '24px' }}>
+      <div className="workspace-metrics" style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: '16px', marginBottom: '24px' }}>
         <div style={{ background: 'white', padding: '20px', borderRadius: '12px', border: '1px solid var(--border)' }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
             <div style={{ width: '40px', height: '40px', borderRadius: '10px', background: 'linear-gradient(135deg, #2563eb 0%, #1d4ed8 100%)', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>

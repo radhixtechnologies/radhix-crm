@@ -1,9 +1,9 @@
 import api from './api';
 
 export const authService = {
-  login: async (email, password) => {
+  login: async (email, password, verificationCode) => {
     try {
-      const response = await api.post('/auth/login', { email, password });
+      const response = await api.post('/auth/login', { email, password, verificationCode });
       if (response.data.success) {
         localStorage.setItem('token', response.data.token);
         if (response.data.sessionId) {
@@ -13,7 +13,6 @@ export const authService = {
       }
       return response.data;
     } catch (error) {
-      console.error('Login error:', error);
       return {
         success: false,
         message: error.response?.data?.message || error.message || 'Login failed',
@@ -21,8 +20,45 @@ export const authService = {
     }
   },
 
+  factorStatus: () => api.get('/auth/factor'),
+  factorAction: (action, password, code) => api.post('/auth/factor/' + action, { password, code }),
+
   register: async (userData) => {
     const response = await api.post('/auth/register', userData);
+    return response.data;
+  },
+
+  sendSignupOtp: async (payload) => {
+    const response = await api.post('/auth/send-signup-otp', payload);
+    return response.data;
+  },
+
+  signupWorkspace: async (workspaceData) => {
+    const response = await api.post('/auth/signup-workspace', workspaceData);
+    if (response.data.success) {
+      localStorage.setItem('token', response.data.token);
+      if (response.data.sessionId) {
+        localStorage.setItem('sessionId', response.data.sessionId);
+      }
+      localStorage.setItem('user', JSON.stringify(response.data.data));
+    }
+    return response.data;
+  },
+
+  getInviteDetails: async (token) => {
+    const response = await api.get(`/auth/invite/${token}`);
+    return response.data;
+  },
+
+  acceptInvite: async (token, payload) => {
+    const response = await api.post(`/auth/accept-invite/${token}`, payload);
+    if (response.data.success) {
+      localStorage.setItem('token', response.data.token);
+      if (response.data.sessionId) {
+        localStorage.setItem('sessionId', response.data.sessionId);
+      }
+      localStorage.setItem('user', JSON.stringify(response.data.data));
+    }
     return response.data;
   },
 
@@ -88,6 +124,7 @@ export const authService = {
     return response.data;
   },
 
+  revokeSession: id => api.delete('/auth/sessions/' + id),
   getSessions: async () => {
     const response = await api.get('/auth/sessions');
     return response.data;

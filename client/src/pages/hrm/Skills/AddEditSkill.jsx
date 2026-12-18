@@ -37,7 +37,7 @@ const AddEditSkill = () => {
         if (roleSlug === 'admin' || roleSlug === 'super_admin') {
             fetchEmployees();
         }
-    }, [user]);
+    }, [roleSlug, user]);
 
     const fetchEmployees = async () => {
         try {

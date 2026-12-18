@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom';
 import { authService } from '../../services/authService';
 import '../../styles/forms.css';
 import '../../styles/globals.css';
+import '../../styles/login.css';
 
 const ForgotPassword = () => {
   const [email, setEmail] = useState('');
@@ -31,100 +32,67 @@ const ForgotPassword = () => {
   };
 
   return (
-    <div
-      style={{
-        minHeight: '100vh',
-        display: 'flex',
-        alignItems: 'center',
-        justifyContent: 'center',
-        background: '#ffffff',
-        padding: '20px',
-      }}
-    >
-      <div
-        className="card"
-        style={{
-          maxWidth: '400px',
-          width: '100%',
-          animation: 'slideInUp 0.5s ease-in-out',
-        }}
-      >
-        <div style={{ textAlign: 'center', marginBottom: '32px' }}>
-          <h1 style={{ fontSize: '28px', fontWeight: 700, marginBottom: '8px' }}>
-            Forgot Password
-          </h1>
-          <p style={{ color: 'var(--text-secondary)' }}>
-            Enter your email address and we'll send you a link to reset your password
-          </p>
-        </div>
-
-        {error && (
-          <div
-            style={{
-              padding: '12px',
-              marginBottom: '20px',
-              backgroundColor: 'rgba(239, 68, 68, 0.1)',
-              color: 'var(--error)',
-              borderRadius: 'var(--radius)',
-              fontSize: '14px',
-            }}
-          >
-            {error}
+    <div className="login-container">
+      <div className="login-center-shell">
+        <div className="login-auth-card">
+          <div style={{ display: 'flex', justifyContent: 'center', marginBottom: '18px' }}>
+            <img
+              src="/radhix-logo.png"
+              alt="Radhix Technologies"
+              className="login-card-logo"
+            />
           </div>
-        )}
 
-        {success && (
-          <div
-            style={{
-              padding: '12px',
-              marginBottom: '20px',
-              backgroundColor: 'rgba(34, 197, 94, 0.1)',
-              color: '#22c55e',
-              borderRadius: 'var(--radius)',
-              fontSize: '14px',
-            }}
-          >
-            If an account with that email exists, a password reset link has been sent to your email.
-            Please check your inbox and follow the instructions.
+          <div className="login-card-header centered">
+            <h2>Forgot Password</h2>
+            <p>
+              Enter your email address and we'll send you a secure link to reset your password.
+            </p>
           </div>
-        )}
 
-        {!success && (
-          <form onSubmit={handleSubmit}>
-            <div className="form-group">
-              <label className="form-label">Email Address</label>
-              <input
-                type="email"
-                className="form-input"
-                value={email}
-                onChange={(e) => setEmail(e.target.value)}
-                required
-                placeholder="Enter your email"
-                disabled={loading}
-              />
+          {error && (
+            <div className="login-alert login-alert-error">
+              {error}
             </div>
+          )}
 
-            <button
-              type="submit"
-              className="btn btn-primary"
-              style={{ width: '100%', marginTop: '8px' }}
-              disabled={loading}
-            >
-              {loading ? 'Sending...' : 'Send Reset Link'}
-            </button>
-          </form>
-        )}
+          {success && (
+            <div className="login-alert login-alert-success">
+              If an account with that email exists, a password reset link has been sent to your email.
+              Please check your inbox and follow the instructions.
+            </div>
+          )}
 
-        <div style={{ marginTop: '24px', textAlign: 'center', fontSize: '14px' }}>
-          <Link
-            to="/login"
-            style={{
-              color: 'var(--primary)',
-              textDecoration: 'none',
-            }}
-          >
-            Back to Login
-          </Link>
+          {!success && (
+            <form onSubmit={handleSubmit} className="login-form">
+              <div className="login-field">
+                <label htmlFor="forgot-email">Email Address</label>
+                <div className="login-input-wrap no-icon">
+                  <input
+                    id="forgot-email"
+                    type="email"
+                    value={email}
+                    onChange={(e) => setEmail(e.target.value)}
+                    required
+                    placeholder="name@company.com"
+                    disabled={loading}
+                  />
+                </div>
+              </div>
+
+              <button
+                type="submit"
+                className="login-submit-btn"
+                disabled={loading}
+              >
+                {loading ? 'Sending...' : 'Send Reset Link'}
+              </button>
+            </form>
+          )}
+
+          <div className="login-card-footer">
+            <Link to="/login">← Back to Sign In</Link>
+          </div>
         </div>
       </div>
     </div>

@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react';
+import { useCallback, useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext';
 import { payrollService } from '../../services/payrollService';
@@ -52,7 +52,7 @@ const GenerateSalarySlip = () => {
 
   useEffect(() => {
     fetchEmployees();
-     
+
   }, [isAdmin, isSuperAdmin]);
 
   // Debug: Log when employees change
@@ -60,30 +60,6 @@ const GenerateSalarySlip = () => {
     console.log('Employees state updated:', employees.length, 'employees');
     console.log('Current user role:', user?.role, 'isAdmin:', isAdmin, 'isSuperAdmin:', isSuperAdmin);
   }, [employees, user, isAdmin, isSuperAdmin]);
-
-  useEffect(() => {
-    calculateTotals();
-  }, [formData.earnings, formData.deductions]);
-
-  useEffect(() => {
-    if (formData.employeeId && formData.month && formData.year) {
-      fetchSalaryCalculation();
-    } else {
-      // Reset form when employee/month/year changes
-      setFormData(prev => ({
-        ...prev,
-        earnings: { basic: 0, hra: 0, allowances: 0, bonus: 0, overtime: 0 },
-        deductions: { pf: 0, tax: 0, esi: 0, loan: 0, unpaidLeave: 0, other: 0 },
-      }));
-      setAttendanceData({
-        workingDays: 0,
-        presentDays: 0,
-        absentDays: 0,
-        unpaidLeaveDays: 0,
-        totalOvertimeHours: 0,
-      });
-    }
-  }, [formData.employeeId, formData.month, formData.year]);
 
   const fetchEmployees = async () => {
     try {
@@ -114,7 +90,7 @@ const GenerateSalarySlip = () => {
     }
   };
 
-  const fetchSalaryCalculation = async () => {
+  const fetchSalaryCalculation = useCallback(async () => {
     if (!formData.employeeId || !formData.month || !formData.year) return;
 
     try {
@@ -157,9 +133,29 @@ const GenerateSalarySlip = () => {
     } finally {
       setAutoCalculating(false);
     }
-  };
+  }, [formData.employeeId, formData.month, formData.year]);
 
-  const calculateTotals = () => {
+  useEffect(() => {
+    if (formData.employeeId && formData.month && formData.year) {
+      fetchSalaryCalculation();
+    } else {
+      // Reset form when employee/month/year changes
+      setFormData(prev => ({
+        ...prev,
+        earnings: { basic: 0, hra: 0, allowances: 0, bonus: 0, overtime: 0 },
+        deductions: { pf: 0, tax: 0, esi: 0, loan: 0, unpaidLeave: 0, other: 0 },
+      }));
+      setAttendanceData({
+        workingDays: 0,
+        presentDays: 0,
+        absentDays: 0,
+        unpaidLeaveDays: 0,
+        totalOvertimeHours: 0,
+      });
+    }
+  }, [fetchSalaryCalculation, formData.employeeId, formData.month, formData.year]);
+
+  const calculateTotals = useCallback(() => {
     const totalEarnings =
       (formData.earnings.basic || 0) +
       (formData.earnings.hra || 0) +
@@ -178,7 +174,11 @@ const GenerateSalarySlip = () => {
     const netSalary = totalEarnings - totalDeductions;
 
     setCalculatedTotals({ totalEarnings, totalDeductions, netSalary });
-  };
+  }, [formData.deductions.esi, formData.deductions.loan, formData.deductions.other, formData.deductions.pf, formData.deductions.tax, formData.deductions.unpaidLeave, formData.earnings.allowances, formData.earnings.basic, formData.earnings.bonus, formData.earnings.hra, formData.earnings.overtime]);
+
+  useEffect(() => {
+    calculateTotals();
+  }, [formData.earnings, formData.deductions, calculateTotals]);
 
   const handleChange = (e) => {
     const { name, value } = e.target;

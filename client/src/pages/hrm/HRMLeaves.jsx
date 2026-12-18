@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef } from 'react';
+import { useCallback, useState, useEffect, useRef } from 'react';
 import { employeeService } from '../../services/employeeService';
 import { FiCheck, FiX, FiSearch, FiFileText, FiFilter, FiChevronDown, FiChevronUp, FiDownload, FiUser } from 'react-icons/fi';
 import Modal from '../../components/common/Modal';
@@ -12,13 +12,17 @@ import 'dayjs';
 import '../../styles/employee/leaves.css';
 
 const HRMLeaves = () => {
-    
+
     const [leaves, setLeaves] = useState([]);
     const [initialLoading, setInitialLoading] = useState(true);
     const [loading, setLoading] = useState(false);
     const [showApprovalModal, setShowApprovalModal] = useState(false);
     const [selectedLeave, setSelectedLeave] = useState(null);
     const [approvalComments, setApprovalComments] = useState('');
+    const request = useRef(0);
+    const [notice, setNotice] = useState('');
+    const [decisionError, setDecisionError] = useState('');
+    const [processing, setProcessing] = useState(false);
     const [bulkProcessing, setBulkProcessing] = useState(false);
 
     const {
@@ -29,7 +33,7 @@ const HRMLeaves = () => {
         handleSelectAll,
         toggleSelect,
         clearSelection,
-    } = useBulkSelect(leaves);
+    } = useBulkSelect(leaves.filter(leave => leave.status === 'pending'));
 
     // Split state for Search (Instant/Debounced) vs Filters (Manual Apply)
     const [searchQuery, setSearchQuery] = useState('');
@@ -64,18 +68,10 @@ const HRMLeaves = () => {
     }, [searchQuery]);
 
     // Initial load
-    useEffect(() => {
-        fetchLeaves(true);
-    }, []);
 
-    // Fetch when Debounced Search OR Active Filters change
-    useEffect(() => {
-        if (!initialLoading) {
-            fetchLeaves(false);
-        }
-    }, [debouncedSearch, activeFilters]);
 
-    const fetchLeaves = async (isInitialLoad = false) => {
+    const fetchLeaves = useCallback(async (isInitialLoad = false) => {
+        const id = ++request.current;
         try {
             if (isInitialLoad) setInitialLoading(true);
             else setLoading(true);
@@ -89,25 +85,34 @@ const HRMLeaves = () => {
             if (activeFilters.dateFrom) params.startDate = activeFilters.dateFrom;
             if (activeFilters.dateTo) params.endDate = activeFilters.dateTo;
 
-            console.log('Fetching leaves with params:', params);
-            // Assuming getLeaves is smart enough to switch to "all" if role is admin,
-            // OR we might need a dedicated getAllLeaves endpoint depending on API.
-            // Based on previous code, getLeaves checked context on backend or was sufficient.
-            // If strictly separating, HRM should probably use a "ViewAll" flag or dedicated endpoint.
-            // For now, reusing getLeaves as it likely returns all for Admins.
             const response = await employeeService.getLeaves(params);
-            if (response.data.success) {
-                setLeaves(response.data.data);
-            }
-        } catch (error) {
-            console.error('Error fetching leaves:', error);
+            if (id !== request.current) return;
+            if (!response.data.success) throw new Error('Could not load leave requests');
+            const rows = response.data.data || [];
+            setLeaves(rows);
+            setSelectedIds(previous => previous.filter(key => rows.some(row => row._id === key && row.status === 'pending')));
+        } catch {
+            if (id !== request.current) return;
+            setLeaves([]);
+            setSelectedIds([]);
+            setNotice('Could not load leave requests. Please refresh.');
         } finally {
-            if (isInitialLoad) setInitialLoading(false);
-            else setLoading(false);
+            if (id === request.current) { setInitialLoading(false); setLoading(false); }
         }
-    };
+    }, [activeFilters, debouncedSearch, setSelectedIds]);
+
+    useEffect(() => {
+        setSelectedIds([]);
+        setNotice('');
+        fetchLeaves(true);
+        return () => { request.current += 1; };
+    }, [fetchLeaves, setSelectedIds]);
 
     const handleApplyFilters = () => {
+        if (filterInputs.dateFrom && filterInputs.dateTo && filterInputs.dateFrom > filterInputs.dateTo) {
+            setNotice('Start date must be on or before the end date.');
+            return;
+        }
         setActiveFilters(filterInputs);
     };
 
@@ -127,13 +132,15 @@ const HRMLeaves = () => {
     };
 
     const handleApproveReject = async (status) => {
+        if (!selectedLeave || processing || bulkProcessing) return;
         try {
-            let reason = approvalComments.trim();
+            const reason = approvalComments.trim();
             if (status === 'rejected' && !reason) {
-                const entered = window.prompt('Please enter a reason for rejecting this leave request:');
-                if (!entered || !entered.trim()) return;
-                reason = entered.trim();
+                setDecisionError('Add a reason before rejecting this request.');
+                return;
             }
+            setProcessing(true);
+            setDecisionError('');
             await employeeService.updateLeave(selectedLeave._id, {
                 status,
                 comments: reason,
@@ -142,10 +149,12 @@ const HRMLeaves = () => {
             setShowApprovalModal(false);
             setSelectedLeave(null);
             setApprovalComments('');
-            fetchLeaves();
-            alert(`Leave ${status} successfully!`);
+            setNotice('Leave request ' + status + '.');
+            await fetchLeaves();
         } catch (error) {
-            alert(error.response?.data?.message || `Error ${status === 'approved' ? 'approving' : 'rejecting'} leave`);
+            setDecisionError(error.response?.data?.message || 'Could not update the leave request.');
+        } finally {
+            setProcessing(false);
         }
     };
 
@@ -170,7 +179,10 @@ const HRMLeaves = () => {
                 })
             );
             setSelectedIds(failedIds);
-            if (succeededIds.length > 0) fetchLeaves(false);
+            if (succeededIds.length > 0) {
+                setNotice(succeededIds.length + ' leave requests ' + status + '.');
+                await fetchLeaves(false);
+            }
             if (failedIds.length > 0) {
                 alert(firstErrorMessage || `Failed to ${status} ${failedIds.length} leave request(s)`);
             }
@@ -204,6 +216,7 @@ const HRMLeaves = () => {
 
     return (
         <div className="leaves-list-page">
+            {notice && <p className="hr-feedback" role="status">{notice}</p>}
             <div className="leaves-page-header">
                 <div className="header-title-group">
                     <h1 className="page-title">Leave Management</h1>
@@ -250,7 +263,7 @@ const HRMLeaves = () => {
             </div>
 
             {/* Stats Cards */}
-            <div style={{
+            <div className="workspace-metrics" style={{
                 display: 'grid',
                 gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))',
                 gap: '16px',
@@ -481,7 +494,7 @@ const HRMLeaves = () => {
                     <button
                         className="btn btn-sm"
                         onClick={() => handleBulkLeaveAction('approved')}
-                        disabled={bulkProcessing}
+                        disabled={bulkProcessing || processing || initialLoading || loading}
                         style={{ background: '#10b981', color: 'white', border: 'none', fontWeight: 600, fontSize: '13px' }}
                     >
                         Approve ({selectedIds.length})
@@ -489,7 +502,7 @@ const HRMLeaves = () => {
                     <button
                         className="btn btn-sm"
                         onClick={() => handleBulkLeaveAction('rejected')}
-                        disabled={bulkProcessing}
+                        disabled={bulkProcessing || processing || initialLoading || loading}
                         style={{ background: '#ef4444', color: 'white', border: 'none', fontWeight: 600, fontSize: '13px' }}
                     >
                         Reject ({selectedIds.length})
@@ -529,10 +542,10 @@ const HRMLeaves = () => {
                                             }}
                                         >
                                             <td style={{ width: '40px', textAlign: 'center' }} onClick={(e) => e.stopPropagation()}>
-                                                <RowCheckbox
+                                                {leave.status === 'pending' && !bulkProcessing && <RowCheckbox
                                                     checked={selectedIds.includes(leave._id)}
                                                     onChange={(e) => toggleSelect(leave._id, e)}
-                                                />
+                                                />}
                                             </td>
                                             <td>
                                                 <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
@@ -554,7 +567,7 @@ const HRMLeaves = () => {
                                             <td>
                                                 {leave.status === 'pending' && (
                                                     <div style={{ display: 'flex', gap: '8px' }}>
-                                                        <button className="btn btn-sm btn-success" onClick={() => { setSelectedLeave(leave); setShowApprovalModal(true); }}>
+                                                        <button className="btn btn-sm btn-success" disabled={bulkProcessing || processing} onClick={() => { setApprovalComments(''); setDecisionError(''); setSelectedLeave(leave); setShowApprovalModal(true); }}>
                                                             <FiCheck /> Review
                                                         </button>
                                                     </div>
@@ -572,7 +585,7 @@ const HRMLeaves = () => {
             </div>
 
             {/* Approval Modal */}
-            <Modal isOpen={showApprovalModal} onClose={() => setShowApprovalModal(false)} title="Review Leave Request">
+            <Modal isOpen={showApprovalModal} onClose={() => { if (!processing) setShowApprovalModal(false); }} title="Review Leave Request">
                 {selectedLeave && (
                     <div>
                         <div style={{ marginBottom: '20px' }}>
@@ -596,9 +609,9 @@ const HRMLeaves = () => {
                             </div>
                         </div>
 
-                        {/* Comments Input */}
+                        {decisionError && <p role="alert" className="hr-feedback">{decisionError}</p>}
                         <div className="form-group">
-                            <label className="form-label">Comments (Optional)</label>
+                            <label className="form-label">Comments (required for rejection)</label>
                             <textarea
                                 className="form-textarea"
                                 value={approvalComments}
@@ -613,6 +626,7 @@ const HRMLeaves = () => {
                                 type="button"
                                 className="btn btn-secondary"
                                 onClick={() => {
+                                    if (processing) return;
                                     setShowApprovalModal(false);
                                     setApprovalComments('');
                                 }}
@@ -622,14 +636,14 @@ const HRMLeaves = () => {
                             <button
                                 type="button"
                                 className="btn btn-danger"
-                                onClick={() => handleApproveReject('rejected')}
+                                disabled={processing} onClick={() => handleApproveReject('rejected')}
                             >
                                 <FiX /> Reject
                             </button>
                             <button
                                 type="button"
                                 className="btn btn-success"
-                                onClick={() => handleApproveReject('approved')}
+                                disabled={processing} onClick={() => handleApproveReject('approved')}
                             >
                                 <FiCheck /> Approve
                             </button>

@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react';
+import { useCallback, useState, useEffect } from 'react';
 import { useParams } from 'react-router-dom';
 import { FiCheck, FiClock, FiUser, FiMail } from 'react-icons/fi';
 import { hrmService } from '../../../services/hrmService';
@@ -11,11 +11,7 @@ const NewHireChecklist = () => {
   const [checklist, setChecklist] = useState(null);
   const [loading, setLoading] = useState(true);
 
-  useEffect(() => {
-    fetchChecklist();
-  }, [employeeId]);
-
-  const fetchChecklist = async () => {
+  const fetchChecklist = useCallback(async () => {
     try {
       const res = await hrmService.getNewHireChecklist(employeeId);
       if (res.data.success) {
@@ -26,7 +22,11 @@ const NewHireChecklist = () => {
     } finally {
       setLoading(false);
     }
-  };
+  }, [employeeId]);
+
+  useEffect(() => {
+    fetchChecklist();
+  }, [employeeId, fetchChecklist]);
 
   if (loading) return <Loader />;
   if (!checklist) return <div>Checklist not found</div>;

@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react';
+import { useCallback, useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext';
 import { dashboardService } from '../../services/dashboardService';
@@ -77,21 +77,8 @@ const SuperAdminDashboard = () => {
   const [notifications, setNotifications] = useState(null);
   const [activityLog, setActivityLog] = useState(null);
 
-  useEffect(() => {
-    fetchAllData();
-
-    // Auto-refresh every 60 seconds to keep data real-time
-    const intervalId = setInterval(fetchAllData, 60000);
-
-    return () => clearInterval(intervalId);
-  }, []);
-
-  useEffect(() => {
-    fetchActivityLog();
-  }, [activityPage]);
-
   /* DEBUG: Log dashboard data for verification */
-  const fetchAllData = async () => {
+  const fetchAllData = useCallback(async () => {
     try {
       setLoading(true);
       // Run all requests in parallel
@@ -117,15 +104,24 @@ const SuperAdminDashboard = () => {
       if (financeRes.data?.success) setFinance(financeRes.data.data);
       if (notificationsRes.data?.success) setNotifications(notificationsRes.data.data);
 
-      await fetchActivityLog();
+
     } catch (error) {
       console.error('Error fetching dashboard data:', error);
     } finally {
       setLoading(false);
     }
-  };
+  }, []);
 
-  const fetchActivityLog = async () => {
+  useEffect(() => {
+    fetchAllData();
+
+    // Auto-refresh every 60 seconds to keep data real-time
+    const intervalId = setInterval(fetchAllData, 60000);
+
+    return () => clearInterval(intervalId);
+  }, [fetchAllData]);
+
+  const fetchActivityLog = useCallback(async () => {
     try {
       const res = await dashboardService.getActivityLog({ page: activityPage, limit: 10 });
       if (res.data?.success) {
@@ -134,26 +130,27 @@ const SuperAdminDashboard = () => {
     } catch (error) {
       console.error('Error fetching activity log:', error);
     }
-  };
+  }, [activityPage]);
+
+  useEffect(() => {
+    fetchActivityLog();
+  }, [activityPage, fetchActivityLog]);
 
   if (loading) return <Loader />;
-
-  
 
   // Calculate KPI data from real data
   const totalRevenue = finance?.totalRevenue || 0;
   const totalExpenses = finance?.totalExpenses || 0;
-  
+
   const totalEmployees = overview?.employees?.total || 0;
-  
+
   const newHires = overview?.employees?.newHiresThisMonth || 0;
   const totalLeads = sales?.leads?.total || 0;
   const pendingInvoices = finance?.invoices?.pending || 0;
-  
+
   const pendingLeaves = hrm?.pendingLeaves || 0;
   const openJobs = hrm?.openJobPosts || 0;
-  
-  
+
   const processedPayroll = finance?.payroll?.processed || 0;
 
   // Prepare chart data from real data
@@ -164,7 +161,6 @@ const SuperAdminDashboard = () => {
   })) || [];
 
   // Attendance trend data
-  
 
   // Prepare Attendance Pie Data
   const presentCount = attendance?.today?.present || 0;
@@ -177,13 +173,11 @@ const SuperAdminDashboard = () => {
   ];
 
   // Employee headcount trend
-  
 
   // Visitor Insights data - mapped from Lead Trend
   const visitorInsightsData = sales?.leadTrend || [];
 
   // Leave summary data
-  
 
   // Sales Analytics table data - mapped from Top Products
   const totalProductSales = sales?.topProducts?.reduce((acc, curr) => acc + curr.sales, 0) || 1;
@@ -196,7 +190,6 @@ const SuperAdminDashboard = () => {
   })) || [];
 
   // Top performers data
-  
 
   const revenueAnalysisData = finance?.incomeExpenseTrend?.map(item => ({
     month: item.month || 'N/A',
@@ -206,9 +199,9 @@ const SuperAdminDashboard = () => {
   })) || [];
 
   // Calculate Today's Sales KPIs
-  
+
   const totalOrders = sales?.totalOrders || 0;
-  
+
    // Won leads treated as New Customers
 
   return (
@@ -232,7 +225,7 @@ const SuperAdminDashboard = () => {
           </div>
 
           <div style={{ display: 'flex', gap: '12px' }}>
-            <button className="btn-outline-sm" onClick={fetchAllData}><FiActivity /> Refresh Data</button>
+            <button className="btn-outline-sm" onClick={() => { fetchAllData(); fetchActivityLog(); }}><FiActivity /> Refresh Data</button>
             <button className="btn-primary-sm" onClick={toggleQuickActions}><FiZap /> Quick Actions</button>
           </div>
         </header>
@@ -241,11 +234,12 @@ const SuperAdminDashboard = () => {
         <ExecutivePulse />
 
         {/* Tab Navigation */}
-        <nav className="ep-tabs-container">
+        <nav className="ep-tabs-container ws-admin-tabs" aria-label="Dashboard views">
           <div className="ep-tabs-list">
             {availableTabs.map(tab => (
               <button
                 key={tab.id}
+                aria-pressed={activeTab === tab.id}
                 onClick={() => setActiveTab(tab.id)}
                 className={`ep-tab-btn ${activeTab === tab.id ? 'active' : ''}`}
               >
@@ -482,7 +476,6 @@ const SuperAdminDashboard = () => {
     </div>
   );
 };
-
 
 // KPI Card Component
 // KPI Card Component - Matched to Sales Dashboard V2

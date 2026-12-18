@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef } from 'react';
+import { useCallback, useState, useEffect, useRef } from 'react';
 import { FiMessageCircle, FiX, FiSend, FiUser } from 'react-icons/fi';
 import { salesService } from '../../services/salesService';
 import '../../styles/sales/chat-modal.css';
@@ -10,12 +10,6 @@ const ChatModal = ({ isOpen, onClose, lead }) => {
     const messagesEndRef = useRef(null);
 
     useEffect(() => {
-        if (isOpen) {
-            loadMessages();
-        }
-    }, [isOpen, lead._id]);
-
-    useEffect(() => {
         scrollToBottom();
     }, [messages]);
 
@@ -23,7 +17,7 @@ const ChatModal = ({ isOpen, onClose, lead }) => {
         messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
     };
 
-    const loadMessages = async () => {
+    const loadMessages = useCallback(async () => {
         try {
             setLoading(true);
             // In production, this would fetch actual messages from the backend
@@ -48,7 +42,13 @@ const ChatModal = ({ isOpen, onClose, lead }) => {
         } finally {
             setLoading(false);
         }
-    };
+    }, [lead._id]);
+
+    useEffect(() => {
+        if (isOpen) {
+            loadMessages();
+        }
+    }, [isOpen, lead._id, loadMessages]);
 
     const handleSendMessage = async () => {
         if (!newMessage.trim()) return;

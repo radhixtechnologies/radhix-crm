@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react';
+import { useCallback, useState, useEffect } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import { FiCalendar, FiUser, FiTrendingUp, FiBriefcase, FiDollarSign, FiArrowRight, FiCheckCircle, FiClock, FiXCircle } from 'react-icons/fi';
 import { hrmService } from '../../../services/hrmService';
@@ -15,13 +15,7 @@ const EmployeeTimeline = () => {
   const [timeline, setTimeline] = useState([]);
   const [employee, setEmployee] = useState(null);
 
-  useEffect(() => {
-    if (employeeId) {
-      fetchData();
-    }
-  }, [employeeId]);
-
-  const fetchData = async () => {
+  const fetchData = useCallback(async () => {
     try {
       setLoading(true);
       const [timelineRes, employeeRes] = await Promise.all([
@@ -40,7 +34,13 @@ const EmployeeTimeline = () => {
     } finally {
       setLoading(false);
     }
-  };
+  }, [employeeId]);
+
+  useEffect(() => {
+    if (employeeId) {
+      fetchData();
+    }
+  }, [employeeId, fetchData]);
 
   const getEventIcon = (eventType) => {
     switch (eventType) {
@@ -80,7 +80,7 @@ const EmployeeTimeline = () => {
 
   const getEventTitle = (event) => {
     if (event.title) return event.title;
-    
+
     switch (event.eventType) {
       case 'joining':
         return 'Joined Organization';
@@ -107,7 +107,7 @@ const EmployeeTimeline = () => {
     if (event.description) return event.description;
 
     const details = event.details || {};
-    
+
     switch (event.eventType) {
       case 'promotion':
         return `Promoted from ${details.oldDesignation || 'Previous Position'} to ${details.newDesignation || 'New Position'}`;
@@ -193,7 +193,7 @@ const EmployeeTimeline = () => {
                     {formatDate(event.eventDate)}
                   </span>
                 </div>
-                
+
                 {getEventDescription(event) && (
                   <p className="timeline-description">{getEventDescription(event)}</p>
                 )}
@@ -239,17 +239,4 @@ const EmployeeTimeline = () => {
 };
 
 export default EmployeeTimeline;
-
-
-
-
-
-
-
-
-
-
-
-
-
 

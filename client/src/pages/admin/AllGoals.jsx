@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useCallback, useRef } from 'react';
 import { useAuth } from '../../context/AuthContext';
 import { employeeService } from '../../services/employeeService';
 import { FiTarget, FiPlus, FiEdit2 } from 'react-icons/fi';
@@ -31,12 +31,8 @@ const AllGoals = () => {
 
   useEffect(() => {
     fetchEmployees();
-    fetchGoals();
   }, []);
 
-  useEffect(() => {
-    fetchGoals();
-  }, [statusFilter, employeeFilter]);
 
   const fetchEmployees = async () => {
     try {
@@ -49,7 +45,9 @@ const AllGoals = () => {
     }
   };
 
-  const fetchGoals = async () => {
+  const requestId = useRef(0);
+  const fetchGoals = useCallback(async () => {
+    const id = ++requestId.current;
     try {
       setLoading(true);
       const params = {};
@@ -57,20 +55,29 @@ const AllGoals = () => {
       if (employeeFilter) params.employeeId = employeeFilter;
 
       const response = await employeeService.getAllGoals(params);
+      if (id !== requestId.current) return;
       if (response.data.success) {
         setGoals(response.data.data);
       }
     } catch (error) {
+      if (id !== requestId.current) return;
       console.error('Error fetching goals:', error);
     } finally {
-      setLoading(false);
+      if (id === requestId.current) {
+        setLoading(false);
+      }
     }
-  };
+  }, [statusFilter, employeeFilter]);
+
+  useEffect(() => {
+    fetchGoals();
+    return () => { requestId.current += 1; };
+  }, [fetchGoals]);
 
   const handleEdit = (goal) => {
     setEditingGoal(goal);
     setFormData({
-      employeeId: goal.employee._id,
+      employeeId: goal.employee?._id || '',
       title: goal.title,
       description: goal.description || '',
       deadline: new Date(goal.deadline).toISOString().split('T')[0],
@@ -137,7 +144,7 @@ const AllGoals = () => {
   if (loading) return <Loader />;
 
   const filteredGoals = goals.filter(goal => {
-    if (employeeFilter && goal.employee._id.toString() !== employeeFilter) return false;
+    if (employeeFilter && goal.employee?._id?.toString() !== employeeFilter) return false;
     if (statusFilter && goal.status !== statusFilter) return false;
     return true;
   });

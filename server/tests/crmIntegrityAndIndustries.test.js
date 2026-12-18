@@ -508,7 +508,14 @@ describe('CRM & All 11 Industry Suites Integrity Tests (Offline)', () => {
         jobPosting: { department: 'Engineering', title: 'Backend Dev', company: companyA },
         save: async () => {},
       })],
+      [OfferLetter, 'updateOne', async (filter, changes) => {
+        assert.equal(String(filter._id), String(applicantId));
+        assert.equal(String(changes.$set.employeeId), String(empId));
+        assert.equal(changes.$set.employeeCreated, true);
+        return { modifiedCount: 1 };
+      }],
       [OfferLetter, 'findOne', async () => ({
+        _id: applicantId,
         joiningDate: new Date('2026-12-10'),
         salaryDetails: { basic: 40000, hra: 10000, allowances: 5000 },
       })],
@@ -2073,5 +2080,317 @@ describe('CRM & All 11 Industry Suites Integrity Tests (Offline)', () => {
     } finally {
       while (patches.length) patches.pop()();
     }
+  });
+
+  test('27. SaaS secretCipher, API key quota gating, invite seat enforcement, SaaS MRR analytics & signup validation', async () => {
+    const { encryptSecret, decryptSecret } = require('../utils/secretCipher');
+    const integrationController = require('../controllers/integrationController');
+    const subscriptionController = require('../controllers/subscriptionController');
+    const inviteController = require('../controllers/inviteController');
+    const authService = require('../services/authService');
+    const Company = require('../models/Company');
+    const SubscriptionPlan = require('../models/SubscriptionPlan');
+    const SubscriptionPayment = require('../models/SubscriptionPayment');
+    const User = require('../models/User');
+    const Employee = require('../models/Employee');
+    const TeamInvite = require('../models/TeamInvite');
+    const Lead = require('../models/Lead');
+
+    process.env.JWT_SECRET = process.env.JWT_SECRET || 'test-saas-jwt-secret-key-2026';
+
+    const patches = [];
+    const patch = (obj, prop, impl) => {
+      const orig = obj[prop];
+      obj[prop] = impl;
+      patches.push(() => { obj[prop] = orig; });
+    };
+
+    try {
+      // 1. AES-256-GCM secretCipher encrypt/decrypt + tamper rejection
+      const encrypted = encryptSecret('SmtpPass#2026');
+      assert.ok(encrypted.includes(':'));
+      assert.notEqual(encrypted, 'SmtpPass#2026');
+      assert.equal(decryptSecret(encrypted), 'SmtpPass#2026');
+      assert.equal(decryptSecret(`${encrypted}tamper`), '');
+      const flippedHex = encrypted.slice(0, -2) + (encrypted.endsWith('00') ? 'ff' : '00');
+      assert.equal(decryptSecret(flippedHex), '');
+
+      // 2. receivePublicApiLead rejects missing key, expired subscription, and exceeded lead quota
+      const missingRes = createMockRes();
+      await integrationController.receivePublicApiLead({ get: () => '', body: {} }, missingRes);
+      assert.equal(missingRes.statusCode, 401);
+
+      const companyId = new mongoose.Types.ObjectId();
+      const expiredCompany = {
+        _id: companyId,
+        subscription: { status: 'expired', planSlug: 'starter' },
+      };
+      patch(Company, 'findOne', () => ({
+        populate: async () => expiredCompany,
+      }));
+      const expiredRes = createMockRes();
+      await integrationController.receivePublicApiLead(
+        { get: (h) => (h.toLowerCase() === 'x-api-key' ? 'rk_live_testkey123' : ''), body: { name: 'Lead A' } },
+        expiredRes
+      );
+      assert.equal(expiredRes.statusCode, 403);
+      assert.match(expiredRes.body.message, /inactive or expired/i);
+
+      const quotaCompany = {
+        _id: companyId,
+        subscription: {
+          status: 'active',
+          planSlug: 'starter',
+          currentPeriodEnd: new Date(Date.now() + 86400000),
+          plan: { slug: 'starter', limits: { maxLeads: 5 } },
+        },
+      };
+      patch(Company, 'findOne', () => ({
+        populate: async () => quotaCompany,
+      }));
+      patch(User, 'find', () => ({ select: () => ({ lean: async () => [] }) }));
+      patch(Employee, 'find', () => ({ select: () => ({ lean: async () => [] }) }));
+      patch(Lead, 'countDocuments', async () => 5);
+      const quotaRes = createMockRes();
+      await integrationController.receivePublicApiLead(
+        { get: (h) => (h.toLowerCase() === 'x-api-key' ? 'rk_live_testkey123' : ''), body: { name: 'Lead B' } },
+        quotaRes
+      );
+      assert.equal(quotaRes.statusCode, 403);
+      assert.match(quotaRes.body.message, /Lead limit reached/i);
+
+      // 3. createInvite enforces maxEmployees across existing staff + pending invites
+      patch(User, 'findOne', () => ({ lean: async () => null }));
+      patch(Company, 'findById', () => ({
+        populate: async () => ({
+          _id: companyId,
+          subscription: { planSlug: 'starter', plan: { name: 'Starter Plan', limits: { maxEmployees: 5 } } },
+        }),
+      }));
+      patch(Employee, 'countDocuments', async () => 3);
+      patch(TeamInvite, 'countDocuments', async () => 2);
+      const inviteRes = createMockRes();
+      await inviteController.createInvite(
+        {
+          user: { _id: new mongoose.Types.ObjectId(), role: 'admin', company: companyId },
+          body: { email: 'newhire@example.com', name: 'New Hire', roleSlug: 'sales_employee' },
+          get: () => 'http://localhost:5173',
+          protocol: 'http',
+        },
+        inviteRes
+      );
+      assert.equal(inviteRes.statusCode, 403);
+      assert.match(inviteRes.body.message, /Seat Quota Reached/i);
+
+      // 4. getSaasAnalytics computes real MRR, ARR, and collected revenue cleanly
+      patch(Company, 'find', () => ({
+        select: () => ({
+          lean: async () => [
+            {
+              name: 'Co Monthly',
+              subscription: { status: 'active', planSlug: 'pro', billingCycle: 'monthly', currentPeriodEnd: new Date(Date.now() + 86400000) },
+            },
+            {
+              name: 'Co Yearly',
+              subscription: { status: 'active', planSlug: 'enterprise', billingCycle: 'yearly', currentPeriodEnd: new Date(Date.now() + 86400000) },
+            },
+            {
+              name: 'Co Trial',
+              subscription: { status: 'trial', planSlug: 'starter', trialEndsAt: new Date(Date.now() + 86400000 * 2) },
+            },
+            {
+              name: 'Co Expired',
+              subscription: { status: 'expired', planSlug: 'starter', currentPeriodEnd: new Date(Date.now() - 86400000) },
+            },
+          ],
+        }),
+      }));
+      patch(SubscriptionPlan, 'find', () => ({
+        lean: async () => [
+          { slug: 'starter', priceMonthly: 999, priceYearly: 9990 },
+          { slug: 'pro', priceMonthly: 2999, priceYearly: 29990 },
+          { slug: 'enterprise', priceMonthly: 7999, priceYearly: 79990 },
+        ],
+      }));
+      patch(SubscriptionPayment, 'find', () => ({
+        select: () => ({
+          lean: async () => [
+            { amountPaise: 299900, paidAt: new Date() },
+            { amountPaise: 7999000, paidAt: new Date() },
+          ],
+        }),
+      }));
+      const analyticsRes = createMockRes();
+      await subscriptionController.getSaasAnalytics({ user: { role: 'super_admin' } }, analyticsRes);
+      assert.equal(analyticsRes.statusCode, 200);
+      assert.equal(analyticsRes.body.data.totalTenants, 4);
+      assert.equal(analyticsRes.body.data.activePaidCount, 2);
+      assert.equal(analyticsRes.body.data.trialCount, 1);
+      assert.equal(analyticsRes.body.data.expiredOrSuspendedCount, 1);
+      assert.equal(analyticsRes.body.data.estimatedMRR, Math.round(2999 + 79990 / 12));
+      assert.equal(analyticsRes.body.data.totalCollectedRevenue, 82989);
+
+      // 5. signupWorkspace input validation rejects short password & existing email
+      await assert.rejects(
+        () => authService.signupWorkspace({ companyName: 'Test', ownerName: 'Dev', email: 'a@b.com', password: '123' }),
+        /at least 6 characters/i
+      );
+      patch(User, 'findOne', async () => ({ _id: new mongoose.Types.ObjectId(), email: 'dup@company.com' }));
+      await assert.rejects(
+        () => authService.signupWorkspace({ companyName: 'Test Co', ownerName: 'Dev', email: 'dup@company.com', password: 'Password@123' }),
+        /already exists/i
+      );
+    } finally {
+      while (patches.length) patches.pop()();
+    }
+  });
+
+  test('28. Promo coupon discount engine, subscription expiry reminder cron, and signup email OTP verification', async () => {
+    const crypto = require('crypto');
+    const subscriptionController = require('../controllers/subscriptionController');
+    const { resolveReminderMilestone, processSubscriptionReminders } = require('../jobs/subscriptionReminders');
+    const authService = require('../services/authService');
+
+    // 1. Promo coupon calculation (percent, cap, flat, min ₹1 floor, expired rejection)
+    const pctResult = subscriptionController.computeCouponDiscount({
+      coupon: { code: 'LAUNCH20', isActive: true, discountType: 'percent', discountValue: 20, maxDiscountAmount: 500, applicablePlans: ['pro'] },
+      planSlug: 'pro',
+      originalAmount: 2999,
+    });
+    assert.equal(pctResult.valid, true);
+    assert.equal(pctResult.discountAmount, 500);
+    assert.equal(pctResult.finalAmount, 2499);
+
+    const flatClampResult = subscriptionController.computeCouponDiscount({
+      coupon: { code: 'MEGA5000', isActive: true, discountType: 'flat', discountValue: 5000, applicablePlans: ['all'] },
+      planSlug: 'starter',
+      originalAmount: 999,
+    });
+    assert.equal(flatClampResult.valid, true);
+    assert.equal(flatClampResult.finalAmount, 1);
+
+    const expiredCoupon = subscriptionController.computeCouponDiscount({
+      coupon: { code: 'OLD', isActive: true, discountType: 'percent', discountValue: 10, validUntil: new Date(Date.now() - 10000) },
+      planSlug: 'pro',
+      originalAmount: 2999,
+    });
+    assert.equal(expiredCoupon.valid, false);
+
+    // 2. Trial / renewal reminder milestones & automated expiration transition
+    const now = new Date('2026-12-16T10:00:00Z');
+    assert.equal(
+      resolveReminderMilestone({ status: 'trial', trialEndsAt: new Date(now.getTime() + 2 * 86400000) }, now)?.milestone,
+      'trial_3d'
+    );
+    assert.equal(
+      resolveReminderMilestone({ status: 'trial', trialEndsAt: new Date(now.getTime() + 12 * 3600 * 1000) }, now)?.milestone,
+      'trial_1d'
+    );
+    assert.equal(
+      resolveReminderMilestone({ status: 'trial', trialEndsAt: new Date(now.getTime() - 1000) }, now)?.shouldExpire,
+      true
+    );
+
+    let savedExpiredCompany = null;
+    const notificationsCreated = [];
+    const emailsSent = [];
+    const ownerId = new mongoose.Types.ObjectId();
+    const mockCompanyDoc = {
+      _id: new mongoose.Types.ObjectId(),
+      name: 'Expire Test Co',
+      email: 'owner@expire.test',
+      owner: { _id: ownerId, name: 'Owner', email: 'owner@expire.test' },
+      subscription: {
+        planSlug: 'pro',
+        status: 'trial',
+        trialEndsAt: new Date(now.getTime() - 60000),
+        lastReminderType: '',
+      },
+      save: async function saveMock() { savedExpiredCompany = this; return this; },
+    };
+
+    const stats = await processSubscriptionReminders({
+      now,
+      CompanyModel: { find: () => ({ populate: async () => [mockCompanyDoc] }) },
+      NotificationModel: { create: async (doc) => { notificationsCreated.push(doc); } },
+      sendEmailFn: async (mail) => { emailsSent.push(mail); },
+    });
+    assert.equal(stats.expired, 1);
+    assert.equal(stats.notified, 1);
+    assert.equal(savedExpiredCompany.subscription.status, 'expired');
+    assert.equal(savedExpiredCompany.subscription.lastReminderType, 'expired');
+    assert.equal(notificationsCreated.length, 1);
+    assert.equal(emailsSent.length, 1);
+
+    // Re-running same milestone should not spam duplicate notifications/emails
+    const secondStats = await processSubscriptionReminders({
+      now,
+      CompanyModel: { find: () => ({ populate: async () => [mockCompanyDoc] }) },
+      NotificationModel: { create: async (doc) => { notificationsCreated.push(doc); } },
+      sendEmailFn: async (mail) => { emailsSent.push(mail); },
+    });
+    assert.equal(secondStats.notified, 0);
+    assert.equal(emailsSent.length, 1);
+
+    // 3. Signup Email OTP verification: invalid attempt increments counter, valid code deletes record
+    const otpCode = '482913';
+    const otpHash = crypto.createHash('sha256').update(otpCode).digest('hex');
+    let deletedOtp = false;
+    const mockOtpRecord = {
+      _id: new mongoose.Types.ObjectId(),
+      email: 'founder@newco.com',
+      otpHash,
+      attempts: 0,
+      expiresAt: new Date(Date.now() + 300000),
+      save: async function saveOtp() { return this; },
+    };
+    const fakeOtpModel = {
+      findOne: async () => mockOtpRecord,
+      deleteOne: async () => { deletedOtp = true; },
+    };
+
+    await assert.rejects(
+      () => authService.verifySignupOtpCode({ email: 'founder@newco.com', otp: '111111', EmailOtpModel: fakeOtpModel }),
+      /Incorrect verification code/i
+    );
+    assert.equal(mockOtpRecord.attempts, 1);
+
+    const verified = await authService.verifySignupOtpCode({
+      email: 'founder@newco.com',
+      otp: otpCode,
+      EmailOtpModel: fakeOtpModel,
+    });
+    assert.equal(verified, true);
+    assert.equal(deletedOtp, true);
+  });
+
+  test('29. Performance router mounts DELETE /goals/:id and PUT /reviews/:id with validation', async () => {
+    const perfRouter = require('../routes/performance');
+    const perfController = require('../controllers/performanceController');
+
+    const routeMethods = new Map();
+    perfRouter.stack.forEach((layer) => {
+      if (layer.route?.path) {
+        const methods = Object.keys(layer.route.methods || {});
+        const existing = routeMethods.get(layer.route.path) || [];
+        routeMethods.set(layer.route.path, [...existing, ...methods]);
+      }
+    });
+
+    assert.ok(routeMethods.get('/goals/:id')?.includes('delete'), 'DELETE /goals/:id should be registered');
+    assert.ok(routeMethods.get('/reviews/:id')?.includes('put'), 'PUT /reviews/:id should be registered');
+
+    const res = {
+      statusCode: 200,
+      payload: null,
+      status(code) { this.statusCode = code; return this; },
+      json(body) { this.payload = body; return this; },
+    };
+    await perfController.deleteGoal(
+      { params: { id: 'not-an-object-id' }, user: { role: 'super_admin' } },
+      res
+    );
+    assert.equal(res.statusCode, 400);
+    assert.equal(res.payload?.success, false);
   });
 });

@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import { FiAward, FiCheckCircle, FiXCircle, FiPlus, FiEdit2, FiTrendingUp, FiAlertCircle, FiCalendar, FiUser, FiBriefcase, FiUsers } from 'react-icons/fi';
 import { hrmService } from '../../../services/hrmService';
@@ -16,11 +16,7 @@ const EmployeeSkillProfile = () => {
     const [error, setError] = useState('');
     const [activeTab, setActiveTab] = useState('all');
 
-    useEffect(() => {
-        fetchData();
-    }, [employeeId]);
-
-    const fetchData = async () => {
+    const fetchData = useCallback(async () => {
         try {
             setLoading(true);
             const [empRes, skillsRes] = await Promise.all([
@@ -34,7 +30,11 @@ const EmployeeSkillProfile = () => {
         } finally {
             setLoading(false);
         }
-    };
+    }, [employeeId]);
+
+    useEffect(() => {
+        fetchData();
+    }, [employeeId, fetchData]);
 
     if (loading) return <Loader />;
     if (error) return <div className="error-message">{error}</div>;

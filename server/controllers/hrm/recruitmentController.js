@@ -2,6 +2,7 @@ const mongoose = require('mongoose');
 const JobPosting = require('../../models/JobPosting');
 const JobApplication = require('../../models/JobApplication');
 const Interview = require('../../models/Interview');
+const OfferLetter = require('../../models/OfferLetter');
 const Employee = require('../../models/Employee');
 const User = require('../../models/User');
 const logActivity = require('../../utils/activityLogger');
@@ -400,7 +401,11 @@ exports.getApplicants = async (req, res) => {
 
     let query = {};
 
-    if (jobId && mongoose.isValidObjectId(jobId)) query.jobPosting = jobId;
+    if (jobId && !mongoose.isValidObjectId(jobId)) {
+      return res.status(400).json({ success: false, message: 'Invalid job ID' });
+    }
+    if (jobId) query.jobPosting = jobId;
+    if (req.query.atsStage) query.atsStage = String(req.query.atsStage);
     if (status) query.status = status;
     if (applicantType) query.applicantType = applicantType;
 
@@ -414,10 +419,30 @@ exports.getApplicants = async (req, res) => {
 
     query = await applyTenantScope(query, req.user, 'default');
 
+    // Derive related rows only from applications visible in the current workspace.
+    const view = req.query.jobView;
+    if (view === 'interviews' || view === 'offers') {
+      if (!jobId) return res.status(400).json({ success: false, message: 'Job ID required' });
+      const ids = await JobApplication.distinct('_id', query);
+      const related = { application: { $in: ids } };
+      const interviews = view === 'interviews';
+      if (!interviews) related.jobPosting = jobId;
+      const model = interviews ? Interview : OfferLetter;
+      const [data, total] = await Promise.all([
+        model.find(related)
+          .select(interviews ? 'application type scheduledDate scheduledTime status' : 'application status createdAt')
+          .populate('application', 'applicantName')
+          .sort(interviews ? { scheduledDate: -1, _id: -1 } : { createdAt: -1, _id: -1 })
+          .skip(skip).limit(limit).lean(),
+        model.countDocuments(related),
+      ]);
+      return res.json({ success: true, data, total, page, pages: Math.ceil(total / limit) });
+    }
+
     const applicants = await JobApplication.find(query)
       .populate('jobPosting', 'title department')
       .populate('reviewedBy', 'name email')
-      .sort({ createdAt: -1 })
+      .sort(view === 'activity' ? { updatedAt: -1, _id: -1 } : { createdAt: -1, _id: -1 })
       .skip(skip)
       .limit(limit);
 
@@ -577,7 +602,7 @@ exports.updateApplicantStatus = async (req, res) => {
 exports.scheduleInterview = async (req, res) => {
   try {
     const { type, scheduledDate, scheduledTime, location, meetingLink, interviewers } = req.body;
-    const applicant = await JobApplication.findById(req.params.id);
+    const applicant = await JobApplication.findOne(await applyTenantScope({ _id: req.params.id }, req.user, 'default'));
 
     if (!applicant) {
       return res.status(404).json({
@@ -710,7 +735,7 @@ exports.scheduleInterview = async (req, res) => {
 exports.generateOffer = async (req, res) => {
   try {
     const { position, salary, startDate, reportingManager, offerDetails } = req.body;
-    const applicant = await JobApplication.findById(req.params.id)
+    const applicant = await JobApplication.findOne(await applyTenantScope({ _id: req.params.id }, req.user, 'default'))
       .populate('jobPosting');
 
     if (!applicant) {
@@ -787,8 +812,12 @@ exports.hireApplicant = async (req, res) => {
     const OfferLetter = require('../../models/OfferLetter');
     const acceptedOffer = await OfferLetter.findOne({
       application: applicant._id,
+      ...(req.acceptedOfferId ? { _id: req.acceptedOfferId } : {}),
       status: 'accepted'
     });
+    if ((req.acceptedOfferId && !acceptedOffer) || acceptedOffer?.employeeCreated || applicant.status === 'hired') {
+      return res.status(409).json({ success: false, message: 'Offer unavailable or applicant already hired' });
+    }
 
     // Check if user already exists
     let user = await User.findOne({ email: String(applicant.email || '').toLowerCase().trim() });
@@ -818,8 +847,7 @@ exports.hireApplicant = async (req, res) => {
         dirty = true;
       }
       if (user.role !== 'employee') {
-        user.role = 'employee';
-        dirty = true;
+        return res.status(409).json({ success: false, message: 'Existing account has a different role. Review the employee account before hiring.' });
       }
       if (dirty) await user.save();
     }
@@ -879,6 +907,11 @@ exports.hireApplicant = async (req, res) => {
       dueDate: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000)
     })));
 
+    if (acceptedOffer) {
+      await OfferLetter.updateOne({ _id: acceptedOffer._id }, {
+        $set: { employeeCreated: true, employeeId: employee._id, updatedAt: new Date() },
+      });
+    }
     // Update applicant status
     applicant.status = 'hired';
     applicant.reviewedBy = req.user._id;

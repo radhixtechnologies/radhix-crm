@@ -24,4 +24,12 @@ const subscriptionPaymentRateLimit = rateLimit({
   message: { success: false, message: 'Too many payment requests. Try again in 10 minutes.' },
 });
 
-module.exports = { loginRateLimit, passwordRecoveryRateLimit, subscriptionPaymentRateLimit };
+const signupRateLimit = rateLimit({
+  windowMs: 60 * 60 * 1000,
+  limit: 15,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: { success: false, message: 'Too many workspace signup attempts. Try again later.' },
+});
+
+module.exports = { loginRateLimit, passwordRecoveryRateLimit, subscriptionPaymentRateLimit, signupRateLimit };

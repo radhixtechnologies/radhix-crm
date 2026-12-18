@@ -218,7 +218,7 @@
   margin: 0 auto var(--premium-spacing-xl);
   padding: 0 var(--premium-spacing-xl);
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(460px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 340px), 1fr));
   gap: var(--premium-spacing-md);
   position: relative;
   z-index: 1;

@@ -290,7 +290,33 @@ class LeaveService {
     });
     
     // Use query builder to build advanced filters
-    let { query, options: queryOptions } = buildQuery.buildLeaveQuery({ ...filterFields, ...optionFields });
+    const { startDate, endDate, department, search, query: keyword, ...params } = { ...filterFields, ...optionFields };
+    const { query: base, options: queryOptions } = buildQuery.buildLeaveQuery(params);
+    const conditions = [base];
+    // Include leave spanning either boundary of the selected period.
+    const from = startDate && new Date(startDate);
+    const to = endDate && new Date(endDate);
+    if (to && /^\d{4}-\d{2}-\d{2}$/.test(endDate)) to.setUTCHours(23, 59, 59, 999);
+    if ((from && !Number.isFinite(+from)) || (to && !Number.isFinite(+to)) || (from && to && from > to)) {
+      throw new AppError('Invalid leave date range', 400);
+    }
+    if (from) conditions.push({ endDate: { $gte: from } });
+    if (to) conditions.push({ startDate: { $lte: to } });
+    const Employee = require('../models/Employee');
+    const User = require('../models/User');
+    if (department) {
+      const departments = String(department).split(',').map(value => value.trim()).filter(Boolean);
+      const ids = await Employee.distinct('_id', { department: { $in: departments } });
+      conditions.push({ employee: { $in: ids } });
+    }
+    const term = String(search || keyword || '').trim();
+    if (term) {
+      const match = new RegExp(term.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'i');
+      const users = await User.distinct('_id', { name: match });
+      const ids = await Employee.distinct('_id', { $or: [{ user: { $in: users } }, { employeeId: match }] });
+      conditions.push({ $or: [{ reason: match }, { type: match }, { employee: { $in: ids } }] });
+    }
+    let query = { $and: conditions };
     const { applyTenantScope } = require('../utils/tenantHelper');
     query = await applyTenantScope(query, user, 'leave');
     
@@ -305,57 +331,31 @@ class LeaveService {
       if (!employee) {
         throw new AppError('Employee record not found', 404);
       }
-      query.employee = employee._id;
+      query = { $and: [query, { employee: employee._id }] };
     } else if (filterFields.employeeId) {
       // Admins can filter by employeeId (convert to ObjectId if needed)
       const employee = await employeeRepository.findById(filterFields.employeeId);
       if (!employee) {
         throw new AppError('Employee not found', 404);
       }
-      query.employee = employee._id;
+      query = { $and: [query, { employee: employee._id }] };
     }
 
-    // Department filtering - need to populate employee first, then filter
-    let leaves;
-    let total;
-
-    if (filterFields.department && 
-        (roleSlug === 'admin' || roleSlug === 'super_admin' || 
-         roleSlug === 'sales_manager' || roleSlug === 'hrm_admin' || 
-         roleSlug === 'finance_manager' || roleSlug === 'operations_manager' || 
-         roleSlug === 'management_admin')) {
-      // Need to filter by employee's department
-      // This requires aggregation or post-filtering
-      const allLeaves = await leaveRepository.findAll(query, {
-        ...queryOptions,
-        populate: 'employee',
-      });
-
-      // Filter by department if specified
-      const departments = Array.isArray(filterFields.department)
-        ? filterFields.department
-        : filterFields.department.split(',').map(d => d.trim());
-
-      leaves = allLeaves.filter(leave => {
-        const empDept = leave.employee?.department || leave.employee?.department;
-        return departments.includes(empDept);
-      });
-
-      total = leaves.length;
-    } else {
-      leaves = await leaveRepository.findAll(query, {
-        ...queryOptions,
-        populate: 'employee',
-      });
-
-      total = await leaveRepository.count(query);
+    if (roleSlug !== 'super_admin' && await require('../services/permissionService').isAdmin(user)) {
+      const admins = await User.distinct('_id', { role: 'super_admin' });
+      const hidden = await Employee.distinct('_id', { user: { $in: admins } });
+      query = { $and: [query, { employee: { $nin: hidden } }] };
     }
-
-    // Filter out Super Admin leaves for Admin users
-    const { filterSuperAdminData } = require('../utils/roleFilter');
-    leaves = await filterSuperAdminData(leaves, user);
-    total = Array.isArray(leaves) ? leaves.length : total;
-
+    queryOptions.page = Math.max(1, queryOptions.page);
+    queryOptions.limit = Math.max(1, queryOptions.limit);
+    queryOptions.skip = (queryOptions.page - 1) * queryOptions.limit;
+    const [rows, total] = await Promise.all([
+      leaveRepository.findAll(query, {
+        ...queryOptions, sort: { ...queryOptions.sort, _id: -1 }, populate: 'employee',
+      }),
+      leaveRepository.count(query),
+    ]);
+    const leaves = await require('../utils/roleFilter').filterSuperAdminData(rows, user);
     return {
       success: true,
       data: leaves,

@@ -1,0 +1,218 @@
+.saas-help-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 1400;
+  background: rgba(15, 23, 42, 0.45);
+  backdrop-filter: blur(4px);
+  display: flex;
+  justify-content: flex-end;
+}
+
+.saas-help-drawer {
+  width: 410px;
+  max-width: 100vw;
+  height: 100%;
+  background: var(--surface, #ffffff);
+  border-left: 1px solid var(--border, #e2e8f0);
+  display: flex;
+  flex-direction: column;
+  box-shadow: -16px 0 40px -12px rgba(15, 23, 42, 0.2);
+  animation: helpSlideIn 0.22s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+@keyframes helpSlideIn {
+  from {
+    transform: translateX(100%);
+  }
+  to {
+    transform: translateX(0);
+  }
+}
+
+.saas-help-head {
+  padding: 18px 20px;
+  border-bottom: 1px solid var(--border, #e2e8f0);
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.saas-help-kicker {
+  display: block;
+  font-size: 10.5px;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  color: #4f46e5;
+  margin-bottom: 4px;
+}
+
+.saas-help-head h3 {
+  margin: 0;
+  font-size: 18px;
+  font-weight: 800;
+  color: var(--text-primary, #0f172a);
+}
+
+.saas-help-close {
+  border: 1px solid var(--border, #e2e8f0);
+  background: var(--background, #f8fafc);
+  color: var(--text-secondary, #64748b);
+  width: 34px;
+  height: 34px;
+  border-radius: 9px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+}
+
+.saas-help-body {
+  flex: 1;
+  overflow-y: auto;
+  padding: 18px 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 22px;
+}
+
+.saas-help-section h4 {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 12.5px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: var(--text-secondary, #64748b);
+  margin: 0 0 10px;
+}
+
+.saas-shortcut-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.saas-shortcut-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 9px 12px;
+  border-radius: 10px;
+  background: var(--background, #f8fafc);
+  border: 1px solid var(--border, #e2e8f0);
+  font-size: 13px;
+  color: var(--text-primary, #0f172a);
+}
+
+.saas-shortcut-row kbd {
+  font-family: var(--font-family-mono, monospace);
+  font-size: 11.5px;
+  font-weight: 700;
+  padding: 3px 8px;
+  border-radius: 6px;
+  background: var(--surface, #ffffff);
+  border: 1px solid var(--border, #cbd5e1);
+  color: #4f46e5;
+}
+
+.saas-quickjump-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.saas-quickjump-item {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 12px;
+  border-radius: 11px;
+  border: 1px solid var(--border, #e2e8f0);
+  background: var(--surface, #ffffff);
+  text-align: left;
+  cursor: pointer;
+  transition: border-color 0.16s, transform 0.16s;
+}
+
+.saas-quickjump-item:hover {
+  border-color: #6366f1;
+  transform: translateX(2px);
+}
+
+.saas-quickjump-item .qj-icon {
+  width: 34px;
+  height: 34px;
+  border-radius: 9px;
+  background: rgba(79, 70, 229, 0.1);
+  color: #4f46e5;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.saas-quickjump-item .qj-copy {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.saas-quickjump-item .qj-copy strong {
+  font-size: 13.5px;
+  font-weight: 700;
+  color: var(--text-primary, #0f172a);
+}
+
+.saas-quickjump-item .qj-copy small {
+  font-size: 12px;
+  color: var(--text-secondary, #64748b);
+}
+
+.saas-quickjump-item .qj-arrow {
+  color: var(--text-tertiary, #94a3b8);
+  flex-shrink: 0;
+}
+
+.saas-help-support-card {
+  margin-top: auto;
+  padding: 16px;
+  border-radius: 14px;
+  background: linear-gradient(135deg, rgba(79, 70, 229, 0.08), rgba(6, 182, 212, 0.08));
+  border: 1px solid rgba(99, 102, 241, 0.25);
+}
+
+.saas-help-support-card .support-top {
+  display: flex;
+  gap: 10px;
+  margin-bottom: 12px;
+  color: #4f46e5;
+}
+
+.saas-help-support-card strong {
+  display: block;
+  font-size: 14px;
+  color: var(--text-primary, #0f172a);
+}
+
+.saas-help-support-card p {
+  margin: 3px 0 0;
+  font-size: 12.5px;
+  line-height: 1.45;
+  color: var(--text-secondary, #475569);
+}
+
+.saas-help-support-card .support-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+@media (max-width: 640px) {
+  .saas-help-drawer {
+    width: 100%;
+  }
+}

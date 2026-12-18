@@ -83,6 +83,14 @@ const companySchema = new mongoose.Schema(
         type: String,
         default: '',
       },
+      lastReminderType: {
+        type: String,
+        default: '',
+      },
+      lastReminderSentAt: {
+        type: Date,
+        default: null,
+      },
     },
     address: {
       street: { type: String, default: '' },
@@ -184,6 +192,32 @@ const companySchema = new mongoose.Schema(
       slaAutoReassignEnabled: { type: Boolean, default: false },
       slaHours: { type: Number, default: 4, min: 1, max: 72 },
     },
+    onboardingChecklistDismissed: {
+      type: Boolean,
+      default: false,
+    },
+    smtpConfig: {
+      enabled: { type: Boolean, default: false },
+      host: { type: String, default: '', trim: true },
+      port: { type: Number, default: 587 },
+      secure: { type: Boolean, default: false },
+      user: { type: String, default: '', trim: true },
+      passEncrypted: { type: String, default: '', select: false },
+      fromName: { type: String, default: '', trim: true },
+      fromEmail: { type: String, default: '', trim: true },
+    },
+    apiKeys: [
+      {
+        name: { type: String, required: true, trim: true },
+        keyPrefix: { type: String, required: true },
+        keyHash: { type: String, required: true, select: false },
+        scopes: { type: [String], default: ['leads:write', 'leads:read'] },
+        isActive: { type: Boolean, default: true },
+        lastUsedAt: { type: Date, default: null },
+        createdBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User' },
+        createdAt: { type: Date, default: Date.now },
+      },
+    ],
   },
   { timestamps: true }
 );

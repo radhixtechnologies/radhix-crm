@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback } from 'react';
+import { useRef, useState, useEffect, useCallback } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { FiPlus, FiSearch, FiFilter, FiChevronUp, FiChevronDown, FiFileText, FiClipboard, FiCheckCircle, FiClock } from 'react-icons/fi';
 import { salesService, normalizeSalesListResponse } from '../../services/salesService';
@@ -48,8 +48,10 @@ const SalesDocuments = () => {
         return () => clearTimeout(timer);
     }, [searchQuery]);
 
+    const requestId = useRef(0);
     // Fetch Data
     const fetchDocuments = useCallback(async (isInitialLoad = false) => {
+        const id = ++requestId.current;
         try {
             if (isInitialLoad) setInitialLoading(true);
             else setLoading(true);
@@ -75,6 +77,7 @@ const SalesDocuments = () => {
                 res = await salesService.getQuotations(params);
             }
 
+            if (id !== requestId.current) return;
             const normalized = normalizeSalesListResponse(res);
             if (normalized.success) {
                 setDocuments(normalized.data || []);
@@ -91,14 +94,18 @@ const SalesDocuments = () => {
             // Fallback for demo if API fails
             setDocuments([]);
         } finally {
-            if (isInitialLoad) setInitialLoading(false);
-            else setLoading(false);
+            if (id === requestId.current) {
+                setInitialLoading(false);
+                setLoading(false);
+            }
         }
     }, [activeTab, debouncedSearch, activeFilters, pagination.page, pagination.limit]);
 
-    // Initial Load & Tab Change
-    useEffect(() => {
-        // Reset pagination and filters on tab change
+    const changeTab = (tab) => {
+        if (tab === activeTab) return;
+        setActiveTab(tab);
+        setDocuments([]);
+        setInitialLoading(true);
         clearSelection();
         setPagination(prev => ({ ...prev, page: 1 }));
         setSearchQuery('');
@@ -106,16 +113,12 @@ const SalesDocuments = () => {
         setFilterInputs({ status: '' });
         setActiveFilters({ status: '' });
 
-        // Trigger fetch
-        fetchDocuments(true);
-    }, [activeTab]);
+    };
 
-    // Fetch on updates
     useEffect(() => {
-        if (!initialLoading) {
-            fetchDocuments(false);
-        }
-    }, [debouncedSearch, activeFilters, pagination.page, fetchDocuments]);
+        fetchDocuments(requestId.current === 0);
+        return () => { requestId.current += 1; };
+    }, [fetchDocuments]);
 
     const getActiveCount = () => {
         let count = 0;
@@ -246,7 +249,7 @@ const SalesDocuments = () => {
             </div>
 
             {/* Stats Cards */}
-            <div style={{
+            <div className="workspace-metrics" style={{
                 display: 'grid',
                 gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))',
                 gap: '16px',
@@ -391,7 +394,7 @@ const SalesDocuments = () => {
                 <div style={{ padding: '0 0 20px 0', borderBottom: '1px solid #e5e7eb', marginBottom: '24px' }}>
                     <div style={{ display: 'flex', gap: '32px' }}>
                         <button
-                            onClick={() => setActiveTab('proposals')}
+                            onClick={() => changeTab('proposals')}
                             style={{
                                 padding: '0 0 12px 0',
                                 background: 'transparent',
@@ -407,7 +410,7 @@ const SalesDocuments = () => {
                             <FiFileText /> Proposals
                         </button>
                         <button
-                            onClick={() => setActiveTab('quotations')}
+                            onClick={() => changeTab('quotations')}
                             style={{
                                 padding: '0 0 12px 0',
                                 background: 'transparent',

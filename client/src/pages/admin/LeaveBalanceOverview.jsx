@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react';
+import { useCallback, useState, useEffect } from 'react';
 import { useAuth } from '../../context/AuthContext';
 import { employeeService } from '../../services/employeeService';
 import { FiBarChart2, FiUsers, FiAlertCircle, FiDownload, FiRefreshCw, FiCalendar, FiTrendingUp, FiEdit } from 'react-icons/fi';
@@ -21,11 +21,7 @@ const LeaveBalanceOverview = () => {
   const [editingBalance, setEditingBalance] = useState(null);
   const [editingEmployee, setEditingEmployee] = useState(null);
 
-  useEffect(() => {
-    fetchSummary();
-  }, [selectedYear, selectedDepartment]);
-
-  const fetchSummary = async () => {
+  const fetchSummary = useCallback(async () => {
     try {
       setLoading(true);
       const params = { year: selectedYear };
@@ -44,7 +40,11 @@ const LeaveBalanceOverview = () => {
     } finally {
       setLoading(false);
     }
-  };
+  }, [selectedDepartment, selectedYear]);
+
+  useEffect(() => {
+    fetchSummary();
+  }, [selectedYear, selectedDepartment, fetchSummary]);
 
   const departments = ['IT', 'HR', 'Finance', 'Sales', 'Management', 'Operations', 'Engineering', 'Marketing', 'Customer Support'];
 

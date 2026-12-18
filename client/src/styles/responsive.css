@@ -1,0 +1,260 @@
+/* Respond to the width left after the sidebar opens or closes. */
+@media screen {
+  .dashboard-layout > .main-content {
+    container: workspace / inline-size;
+    overflow-x: auto;
+  }
+
+  .main-content :is(.ep-card, .card, .form-group, .header-title-group,
+    .header-left, .header-info, .header-title-section, .toolbar-search,
+    .recharts-responsive-container, .filter-group, .institute-table-card) {
+    min-width: 0;
+    max-width: 100%;
+  }
+
+  .main-content :is(.page-title, .page-subtitle, .ep-card-title, .card-title,
+    .header-title-group, .header-info, .modal-title) {
+    overflow-wrap: anywhere;
+  }
+
+  .main-content :is(.table-container, .table-wrapper, .table-responsive,
+    .table-container-responsive, .institute-table-scroll, .ep-tabs-list,
+    div:has(> table.table, > table.ep-table)) {
+    max-width: 100%;
+    min-width: 0;
+    overflow-x: auto;
+    overscroll-behavior-inline: contain;
+  }
+
+  .main-content .ep-tabs-list > * {
+    flex-shrink: 0;
+  }
+
+  .main-content :is(.header-actions, .form-actions, .institute-form-actions,
+    .institute-toolbar, .modal-actions, .modal-footer, .pagination) {
+    flex-wrap: wrap;
+    max-width: 100%;
+  }
+}
+
+@container workspace (max-width: 900px) {
+  .main-content :is(.page-header, .page-header-compact, .timesheets-page-header,
+    .employee-page-header, .details-header-compact, .header-top-row, .ep-header,
+    .institute-header, .search-bar-section, .toolbar-desktop, .ep-card-header) {
+    flex-wrap: wrap !important;
+    gap: 12px;
+  }
+
+  .main-content :is(.ep-grid-2, .details-grid, .ms-grid-2) {
+    grid-template-columns: minmax(0, 1fr) !important;
+  }
+
+  .main-content .filter-panel-overlay {
+    max-height: min(65dvh, 560px);
+    overflow-y: auto;
+    overscroll-behavior: contain;
+  }
+}
+
+@container workspace (max-width: 640px) {
+  .main-content :is(.form-row, .form-row-2, .form-grid, .form-grid-2,
+    .institute-form-row, .stats-grid, .meta-sim-grid, .filter-panel-overlay > div) {
+    grid-template-columns: minmax(0, 1fr) !important;
+    flex-wrap: wrap;
+  }
+
+  .main-content :is(.form-row, .form-grid, .institute-form-row, .form-row-2,
+    .form-grid-2) > * {
+    min-width: 0;
+    max-width: 100%;
+    grid-column: 1 / -1 !important;
+    flex-basis: 100%;
+  }
+
+  .main-content :is(.toolbar-search, .header-actions, .header-left-section) {
+    width: 100%;
+    max-width: 100% !important;
+  }
+
+  .main-content .filter-panel-overlay {
+    width: 100% !important;
+    inset-inline: 0 !important;
+    box-sizing: border-box;
+  }
+
+  .main-content .filter-panel-overlay > div > div:not(:last-child) {
+    flex-wrap: wrap !important;
+    min-width: 0 !important;
+    max-width: 100%;
+  }
+}
+
+@media screen and (max-width: 767px) {
+  .sidebar-mobile-drawer {
+    max-width: calc(100vw - 36px);
+    padding-bottom: env(safe-area-inset-bottom);
+  }
+
+  .navbar :is(.navbar-left, .navbar-logo) {
+    min-width: 0;
+  }
+
+  .navbar .navbar-logo {
+    overflow: hidden;
+    white-space: nowrap;
+  }
+
+  .navbar :is(.user-dropdown, .notification-dropdown) {
+    position: fixed;
+    inset: 60px 10px auto auto;
+    max-width: calc(100vw - 20px);
+    max-height: calc(100dvh - 76px);
+    overflow-y: auto;
+  }
+
+  .modal-overlay {
+    padding: 12px;
+    overflow-y: auto;
+    box-sizing: border-box;
+  }
+
+  .modal-overlay > :is(.modal, .modal-content, div:only-child),
+  [role="dialog"]:not(.modal-overlay) {
+    min-width: 0 !important;
+    max-width: calc(100vw - 24px) !important;
+    max-height: calc(100dvh - 24px) !important;
+    overflow-y: auto;
+    box-sizing: border-box;
+  }
+
+  :is(.main-content, .modal-overlay) :is(input:not([type="checkbox"], [type="radio"]),
+    textarea, select) {
+    max-width: 100%;
+    min-width: 0;
+    box-sizing: border-box;
+    font-size: 16px;
+  }
+
+  :is(.main-content, .modal-overlay) :is(.btn, .btn-primary, .btn-secondary, .btn-icon-action) {
+    min-height: 40px;
+    white-space: normal;
+  }
+}
+
+@container workspace (max-width: 760px) {
+  .main-content .attendance-list-page {
+    padding: 16px 12px;
+  }
+
+  .attendance-page-header,
+  .attendance-toolbar,
+  .attendance-toolbar > div {
+    flex-wrap: wrap;
+    gap: 12px;
+    max-width: 100%;
+    min-width: 0;
+  }
+
+  .attendance-toolbar .toolbar-search {
+    flex: 1 1 180px;
+  }
+}
+
+@media screen and (max-width: 767px) {
+  .navbar .navbar-left {
+    flex: 1 1 auto;
+    gap: 6px;
+  }
+
+  .navbar .navbar-logo img {
+    max-width: 100%;
+    object-fit: contain;
+  }
+
+  .navbar .navbar-divider,
+  .navbar .switcher-text-block {
+    display: none;
+  }
+
+  .navbar .industry-switcher-btn {
+    padding: 4px 6px;
+    gap: 3px;
+  }
+
+  .navbar .industry-switcher-dropdown {
+    position: fixed;
+    inset: 60px 10px auto;
+    width: auto;
+    max-height: calc(100dvh - 76px);
+    overflow-y: auto;
+  }
+}
+
+@container workspace (max-width: 960px) {
+  .main-content :is(.usage-grid, .bh-metrics-grid, .daily-kpi-grid) {
+    grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+  }
+
+  .main-content .superadmin-dashboard-new .kpi-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+  }
+}
+
+@container workspace (max-width: 720px) {
+  .main-content :is(
+    .pricing-cards-grid,
+    .tenants-metrics-grid,
+    .charts-grid-premium,
+    .stats-grid-premium,
+    .analytics-grid,
+    .lower-analytics-grid,
+    .sales-dashboard-v2 .charts-row,
+    .sales-dashboard-v2 .activity-grid
+  ) {
+    grid-template-columns: minmax(0, 1fr) !important;
+  }
+
+  .main-content .sales-dashboard-v2 .chart-card.large {
+    grid-column: auto !important;
+  }
+}
+
+@container workspace (max-width: 600px) {
+  .main-content :is(.tenants-header-panel, .sub-header-banner, .intg-export-box) {
+    flex-direction: column;
+    align-items: stretch !important;
+    padding: 18px 16px !important;
+  }
+
+  .main-content :is(.superadmin-sub-tabs, .intg-tabs, .re-tabs) {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+    padding-bottom: 8px;
+  }
+
+  .main-content :is(.superadmin-sub-tabs > *, .intg-tabs > *, .re-tabs > *) {
+    flex-shrink: 0;
+  }
+
+  .main-content :is(.billing-form .form-row, .form-grid-2, .intg-grid-two) {
+    grid-template-columns: minmax(0, 1fr) !important;
+  }
+
+  .main-content .daily-kpi-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+    gap: 10px !important;
+  }
+}
+
+@media screen and (max-width: 640px) {
+  .drawer-panel {
+    max-width: 100vw !important;
+  }
+
+  .onboard-modal-box {
+    max-height: 92dvh;
+    overflow-y: auto;
+    padding: 18px !important;
+  }
+}

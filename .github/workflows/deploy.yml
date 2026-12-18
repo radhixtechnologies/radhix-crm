@@ -11,6 +11,14 @@ jobs:
   deploy:
     name: Deploy to EC2
     runs-on: ubuntu-latest
+    services:
+      mongo:
+        image: mongo:7
+        ports:
+          - 27017:27017
+        options: >-
+          --health-cmd "mongosh --quiet --eval 'db.adminCommand({ping:1}).ok'"
+          --health-interval 5s --health-timeout 5s --health-retries 12
 
     steps:
       - name: Checkout code
@@ -33,11 +41,33 @@ jobs:
         working-directory: ./client
         run: npm ci
 
+      - name: Test server against disposable MongoDB
+        working-directory: ./server
+        env:
+          NODE_ENV: test
+          MONGODB_URI: mongodb://127.0.0.1:27017/crm_test_123456789abcdef
+        run: |
+          export JWT_SECRET="$(openssl rand -hex 32)"
+          node --test --test-concurrency=1 tests/*.test.js
+
+      - name: Check client
+        working-directory: ./client
+        run: |
+          npm run lint
+          node --test tests/*.test.mjs
+
       - name: Build client
         working-directory: ./client
         run: npm run build
         env:
-          VITE_API_URL: https://crm-server.zynextro.com/api
+          VITE_API_URL: ${{ vars.VITE_API_URL || 'https://crm-server.zynextro.com/api' }}
+
+      - name: Check marketing website
+        working-directory: ./RadhixCRM-website
+        run: |
+          npm ci
+          npm run lint
+          npm run build
 
       - name: Deploy to EC2
         uses: appleboy/ssh-action@v1.0.0
@@ -47,6 +77,7 @@ jobs:
           key: ${{ secrets.EC2_SSH_KEY }}
           port: 22
           script: |
+            set -eu
             # Navigate to project directory
             cd ~/CRM
 
@@ -59,7 +90,9 @@ jobs:
             
             # Pull latest changes
             echo "📥 Pulling latest changes from GitHub..."
-            git pull origin main || git pull origin master
+            git fetch origin "${{ github.sha }}"
+            git merge --ff-only FETCH_HEAD
+            test "$(git rev-parse HEAD)" = "${{ github.sha }}"
             
             # Install server dependencies
             echo "📦 Installing server dependencies..."
@@ -76,7 +109,12 @@ jobs:
             
             # Restart backend with PM2
             echo "🔄 Restarting backend server..."
-            pm2 restart all || pm2 start ~/CRM/server/server.js --name crm-backend
+            cd ~/CRM/server
+            if pm2 describe crm-backend >/dev/null 2>&1; then
+              pm2 restart crm-backend
+            else
+              pm2 start server.js --name crm-backend
+            fi
             
             # Save PM2 configuration
             pm2 save
@@ -85,6 +123,16 @@ jobs:
             
             # Show PM2 status
             pm2 status
+
+      - name: Verify HTTPS and API readiness
+        run: |
+          for endpoint in health ready; do
+            expected=ready
+            if [ "$endpoint" = health ]; then expected=OK; fi
+            curl --fail --silent --show-error --retry 8 --retry-all-errors --retry-delay 4 --max-time 10 \
+              "https://crm-server.zynextro.com/api/$endpoint" | \
+              node -e 'const body = JSON.parse(require("fs").readFileSync(0,"utf8")); if (body.status !== process.argv[1]) process.exit(1)' "$expected"
+          done
 
       - name: Deployment Status
         if: success()

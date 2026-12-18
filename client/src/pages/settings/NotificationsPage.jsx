@@ -1,9 +1,16 @@
+import { useLanguage } from '../../utils/language';
+import { useRef } from 'react';
+import BrowserAlerts from '../../components/common/BrowserAlerts';
 import { useCallback, useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { FiBell, FiCheck, FiCheckCircle, FiRefreshCw, FiTrash2 } from 'react-icons/fi';
 import { notificationService } from '../../services/notificationService';
 
 const NotificationsPage = () => {
+  const { t, lang } = useLanguage();
+  const request = useRef(0);
+  const [error, setError] = useState('');
+  const [total, setTotal] = useState(0);
   const navigate = useNavigate();
   const [notifications, setNotifications] = useState([]);
   const [unreadCount, setUnreadCount] = useState(0);
@@ -11,27 +18,42 @@ const NotificationsPage = () => {
   const [loading, setLoading] = useState(true);
 
   const loadNotifications = useCallback(async () => {
+    const id = ++request.current;
+    setError('');
     try {
       setLoading(true);
-      const res = await notificationService.getNotifications({ limit: 100 });
+      const res = await notificationService.getNotifications({ limit: 100, unread: filter === 'unread' });
+      if (id !== request.current) return;
       if (res.data?.success) {
-        setNotifications(res.data.data?.notifications || []);
-        setUnreadCount(res.data.data?.unreadCount || 0);
+        setNotifications(res.data.data || []);
+        setTotal(res.data.total ?? res.data.data.length);
+        setUnreadCount(res.data.unreadCount || 0);
+        window.dispatchEvent(new CustomEvent('notification-count', { detail: res.data.unreadCount || 0 }));
       }
     } catch (err) {
-      console.error('Error loading notifications:', err);
+      if (id === request.current) setError(err.response?.data?.message || 'Notifications unavailable. Please retry.');
     } finally {
-      setLoading(false);
+      if (id === request.current) setLoading(false);
     }
-  }, []);
+  }, [filter]);
 
   useEffect(() => {
     loadNotifications();
+    window.addEventListener('notifications-changed', loadNotifications);
+    return () => {
+      request.current += 1;
+      window.removeEventListener('notifications-changed', loadNotifications);
+    };
   }, [loadNotifications]);
 
   const handleMarkRead = async (id) => {
     try {
-      await notificationService.markAsRead(id);
+      const result = await notificationService.markAsRead(id);
+      if (result.queued) {
+        setNotifications(old => old.map(item => item._id === id ? { ...item, isRead: true } : item));
+        setUnreadCount(count => Math.max(0, count - 1));
+        return;
+      }
       await loadNotifications();
     } catch (err) {
       console.error('Error marking notification read:', err);
@@ -71,7 +93,7 @@ const NotificationsPage = () => {
     filter === 'unread' ? notifications.filter((n) => !n.isRead) : notifications;
 
   return (
-    <div style={{ padding: '24px', maxWidth: '960px', margin: '0 auto' }}>
+    <div style={{ padding: 'clamp(12px,3vw,24px)', maxWidth: '960px', margin: '0 auto' }}>
       <div
         style={{
           display: 'flex',
@@ -83,67 +105,70 @@ const NotificationsPage = () => {
         }}
       >
         <div>
-          <h1 style={{ margin: '0 0 4px', fontSize: '22px', fontWeight: 700, color: '#0f172a', display: 'flex', alignItems: 'center', gap: '10px' }}>
-            <FiBell color="#2563eb" /> Notification Center
+          <h1 style={{ margin: '0 0 4px', fontSize: '22px', fontWeight: 700, color: 'var(--ws-ink)', display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '10px' }}>
+            <FiBell color="#2563eb" /> {t('Notification Center')}
             {unreadCount > 0 && (
               <span style={{ background: '#2563eb', color: '#fff', fontSize: '12px', padding: '2px 9px', borderRadius: '999px' }}>
-                {unreadCount} Unread
+                {unreadCount} {t('Unread')}
               </span>
             )}
           </h1>
-          <p style={{ margin: 0, fontSize: '13px', color: '#64748b' }}>
+          <p style={{ margin: 0, fontSize: '13px', color: 'var(--ws-muted)' }}>
             Follow-up reminders, AI call callbacks, SLA escalations, and WhatsApp replies in one timeline.
           </p>
         </div>
 
         <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
+          <BrowserAlerts />
           <button type="button" className="btn btn-secondary btn-sm" onClick={loadNotifications}>
-            <FiRefreshCw /> Refresh
+            <FiRefreshCw /> {t('Refresh')}
           </button>
           {unreadCount > 0 && (
             <button type="button" className="btn btn-primary btn-sm" onClick={handleMarkAllRead}>
-              <FiCheckCircle /> Mark All Read
+              <FiCheckCircle /> {t('Mark all as read')}
             </button>
           )}
           {notifications.length > 0 && (
             <button type="button" className="btn btn-secondary btn-sm" onClick={handleClearAll} style={{ color: '#dc2626' }}>
-              <FiTrash2 /> Clear All
+              <FiTrash2 /> {t('Clear All')}
             </button>
           )}
         </div>
       </div>
 
-      <div style={{ display: 'flex', gap: '8px', marginBottom: '14px' }}>
+      {error && <p role="alert">{error}</p>}
+      {(filter === 'unread' ? unreadCount : total) > 100 && <p>Showing the latest 100 matching notifications.</p>}
+      <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px', marginBottom: '14px' }}>
         <button
           type="button"
           className={`btn btn-sm ${filter === 'all' ? 'btn-primary' : 'btn-secondary'}`}
           onClick={() => setFilter('all')}
         >
-          All ({notifications.length})
+          {t('All')} ({total})
         </button>
         <button
           type="button"
           className={`btn btn-sm ${filter === 'unread' ? 'btn-primary' : 'btn-secondary'}`}
           onClick={() => setFilter('unread')}
         >
-          Unread ({unreadCount})
+          {t('Unread')} ({unreadCount})
         </button>
       </div>
 
       <div
         style={{
-          background: '#ffffff',
-          border: '1px solid #e2e8f0',
+          background: 'var(--ws-panel)',
+          border: '1px solid var(--ws-rule)',
           borderRadius: '14px',
           overflow: 'hidden',
         }}
       >
         {loading ? (
-          <div style={{ padding: '28px', textAlign: 'center', color: '#64748b' }}>Loading notifications...</div>
+          <div style={{ padding: '28px', textAlign: 'center', color: 'var(--ws-muted)' }}>Loading notifications...</div>
         ) : visible.length === 0 ? (
-          <div style={{ padding: '40px', textAlign: 'center', color: '#64748b' }}>
+          <div style={{ padding: '40px', textAlign: 'center', color: 'var(--ws-muted)' }}>
             <FiBell size={32} style={{ marginBottom: '8px', opacity: 0.5 }} />
-            <div>No notifications in this view.</div>
+            <div>{t('No notifications in this view.')}</div>
           </div>
         ) : (
           visible.map((item) => (
@@ -151,12 +176,12 @@ const NotificationsPage = () => {
               key={item._id}
               onClick={() => {
                 if (!item.isRead) handleMarkRead(item._id);
-                if (item.actionUrl) navigate(item.actionUrl);
+                if (item.actionUrl && navigator.onLine) navigate(item.actionUrl);
               }}
               style={{
-                padding: '14px 18px',
-                borderBottom: '1px solid #f1f5f9',
-                background: item.isRead ? '#ffffff' : '#eff6ff',
+                padding: '14px', flexWrap: 'wrap', overflowWrap: 'anywhere',
+                borderBottom: '1px solid var(--ws-rule)',
+                background: item.isRead ? 'var(--ws-panel)' : 'var(--ws-tint)',
                 display: 'flex',
                 justifyContent: 'space-between',
                 alignItems: 'flex-start',
@@ -164,13 +189,13 @@ const NotificationsPage = () => {
                 cursor: item.actionUrl ? 'pointer' : 'default',
               }}
             >
-              <div>
-                <div style={{ fontWeight: item.isRead ? 600 : 700, fontSize: '14px', color: '#0f172a' }}>
+              <div style={{ flex: '1 1 190px', minWidth: 0 }}>
+                <div style={{ fontWeight: item.isRead ? 600 : 700, fontSize: '14px', color: 'var(--ws-ink)' }}>
                   {item.title}
                 </div>
-                <div style={{ fontSize: '13px', color: '#475569', marginTop: '3px' }}>{item.message}</div>
-                <div style={{ fontSize: '11.5px', color: '#94a3b8', marginTop: '4px' }}>
-                  {new Date(item.createdAt).toLocaleString('en-IN', { dateStyle: 'medium', timeStyle: 'short' })}
+                <div style={{ fontSize: '13px', color: 'var(--ws-muted)', marginTop: '3px' }}>{item.message}</div>
+                <div style={{ fontSize: '11.5px', color: 'var(--ws-muted)', marginTop: '4px' }}>
+                  {new Date(item.createdAt).toLocaleString(lang === 'hi' ? 'hi-IN' : 'en-IN', { dateStyle: 'medium', timeStyle: 'short' })}
                 </div>
               </div>
               <div style={{ display: 'flex', gap: '8px', flexShrink: 0 }}>

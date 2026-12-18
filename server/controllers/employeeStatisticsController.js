@@ -153,11 +153,35 @@ exports.getEmployeeStatistics = asyncHandler(async (req, res) => {
     },
   ]);
 
+  // Match the local start-of-day convention used when attendance is recorded.
+  const today = new Date();
+  today.setHours(0, 0, 0, 0);
+  const firstDay = new Date(today);
+  firstDay.setDate(firstDay.getDate() - 13);
+  const tomorrow = new Date(today);
+  tomorrow.setDate(tomorrow.getDate() + 1);
+  const employeeIds = await Employee.distinct('_id', query);
+  const daily = await Attendance.aggregate([
+    { $match: { employee: { $in: employeeIds }, date: { $gte: firstDay, $lt: tomorrow } } },
+    { $group: {
+      _id: { $dateToString: { date: '$date', format: '%Y-%m-%d', timezone: Intl.DateTimeFormat().resolvedOptions().timeZone } },
+      total: { $sum: 1 },
+      present: { $sum: { $cond: [{ $eq: ['$status', 'present'] }, 1, 0] } },
+      absent: { $sum: { $cond: [{ $eq: ['$status', 'absent'] }, 1, 0] } },
+      late: { $sum: { $cond: [{ $or: [{ $eq: ['$status', 'late'] }, { $eq: ['$isLate', true] }] }, 1, 0] } },
+      open: { $sum: { $cond: [{ $and: ['$checkIn', { $not: ['$checkOut'] }] }, 1, 0] } },
+    } },
+    { $sort: { _id: 1 } },
+  ]);
+  const todayKey = [today.getFullYear(), today.getMonth() + 1, today.getDate()].map(n => String(n).padStart(2, '0')).join('-');
+  const pendingRequests = await Leave.countDocuments({ employee: { $in: employeeIds }, status: 'pending' });
+
   // Response
   res.status(200).json({
     success: true,
     data: {
       overview: {
+        pendingRequests,
         total: totalEmployees,
         active: activeEmployees,
         inactive: totalEmployees - activeEmployees,
@@ -183,6 +207,8 @@ exports.getEmployeeStatistics = asyncHandler(async (req, res) => {
         count: item.count,
       })),
       attendance: {
+        daily,
+        today: daily.find(day => day._id === todayKey) || { total: 0, present: 0, late: 0, open: 0 },
         totalDays: totalAttendanceDays,
         presentDays: totalPresentDays,
         averageRate: Math.round(averageAttendanceRate * 100) / 100,

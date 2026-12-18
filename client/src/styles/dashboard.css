@@ -439,7 +439,7 @@
   color: var(--error);
 }
 
-/* ========== LOADER ========== */
+/* ========== LOADER & SKELETON SHIMMER ========== */
 .loader {
   display: flex;
   align-items: center;
@@ -447,9 +447,83 @@
   min-height: 400px;
 }
 
+.loader-skeleton-shell {
+  display: block;
+  min-height: 320px;
+  padding: 20px 24px;
+  max-width: 1280px;
+  margin: 0 auto;
+}
+
+.skeleton-stage {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+}
+
+.skeleton-head-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+}
+
+.skeleton-line.skeleton-title {
+  width: min(260px, 55%);
+  height: 26px;
+  border-radius: 10px;
+}
+
+.skeleton-line.skeleton-chip {
+  width: 110px;
+  height: 32px;
+  border-radius: 10px;
+}
+
+.skeleton-kpi-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 200px), 1fr));
+  gap: 14px;
+}
+
+.skeleton-kpi-card {
+  height: 88px;
+  border-radius: 14px;
+  border: 1px solid var(--border, #e2e8f0);
+}
+
+.skeleton-table-card {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 18px;
+  border-radius: 16px;
+  background: var(--ws-panel, var(--surface, #ffffff));
+  border: 1px solid var(--border, #e2e8f0);
+}
+
+.skeleton-row {
+  height: 18px;
+  width: 100%;
+  border-radius: 8px;
+}
+
+.skeleton-row.short {
+  width: 68%;
+}
+
+.loader-status-text {
+  margin-top: 4px;
+  text-align: center;
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--text-secondary, #64748b);
+}
+
 .spinner {
   width: 40px;
   height: 40px;
+  margin: 0 auto 12px;
   border: 4px solid var(--border);
   border-top-color: var(--primary-color);
   border-radius: 50%;

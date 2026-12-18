@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react';
+import { useCallback, useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { FiPlus, FiEye, FiEdit2, FiSend, FiCheck, FiX, FiClock, FiFileText } from 'react-icons/fi';
 import { hrmService } from '../../../services/hrmService';
@@ -19,13 +19,7 @@ const OfferList = () => {
         search: ''
     });
 
-    useEffect(() => {
-        if (user) {
-            fetchOffers();
-        }
-    }, [filters, user]);
-
-    const fetchOffers = async () => {
+    const fetchOffers = useCallback(async () => {
         try {
             setLoading(true);
             setUnauthorized(false);
@@ -68,7 +62,13 @@ const OfferList = () => {
         } finally {
             setLoading(false);
         }
-    };
+    }, [filters.department, filters.search, filters.status, roleSlug, user?.modulesAccess?.hrm]);
+
+    useEffect(() => {
+        if (user) {
+            fetchOffers();
+        }
+    }, [fetchOffers, filters, user]);
 
     if (unauthorized) {
         return (

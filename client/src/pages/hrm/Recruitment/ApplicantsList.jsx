@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef } from 'react';
+import { useCallback, useState, useEffect, useRef } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { FiSearch, FiFileText, FiFilter, FiUserPlus, FiShare2, FiChevronDown, FiX, FiCheckCircle } from 'react-icons/fi';
 import { hrmService } from '../../../services/hrmService';
@@ -25,14 +25,8 @@ const ApplicantsList = () => {
   const filterRef = useRef(null);
 
   // Debounce search
-  useEffect(() => {
-    const timeout = setTimeout(() => {
-      fetchApplicants();
-    }, filters.search ? 500 : 300);
-    return () => clearTimeout(timeout);
-  }, [pagination.page, filters]);
 
-  const fetchApplicants = async () => {
+  const fetchApplicants = useCallback(async () => {
     try {
       setLoading(true);
       const params = { page: pagination.page, limit: pagination.limit };
@@ -45,18 +39,25 @@ const ApplicantsList = () => {
       const res = await hrmService.getApplicants(params);
       if (res.data.success) {
         setApplicants(res.data.data || []);
-        setPagination({
-          ...pagination,
+        setPagination(prev => ({
+          ...prev,
           total: res.data.total || 0,
           pages: res.data.pages || 0,
-        });
+        }));
       }
     } catch (error) {
       console.error('Error fetching applicants:', error);
     } finally {
       setLoading(false);
     }
-  };
+  }, [filters.applicantType, filters.atsStage, filters.jobId, filters.search, filters.status, pagination.limit, pagination.page]);
+
+  useEffect(() => {
+    const timeout = setTimeout(() => {
+      fetchApplicants();
+    }, filters.search ? 500 : 300);
+    return () => clearTimeout(timeout);
+  }, [pagination.page, filters, fetchApplicants]);
 
   const handleStatusChange = async (applicantId, status) => {
     try {

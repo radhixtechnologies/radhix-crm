@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react';
+import { useCallback, useState, useEffect } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import QuotationForm from '../../components/Sales/QuotationForm';
 import { salesService } from '../../services/salesService';
@@ -10,13 +10,7 @@ const CreateQuotation = () => {
     const [quotation, setQuotation] = useState(null);
     const [loading, setLoading] = useState(!!id); // Load if ID exists
 
-    useEffect(() => {
-        if (id) {
-            fetchQuotation();
-        }
-    }, [id]);
-
-    const fetchQuotation = async () => {
+    const fetchQuotation = useCallback(async () => {
         try {
             setLoading(true);
             const res = await salesService.getQuotation(id);
@@ -33,7 +27,13 @@ const CreateQuotation = () => {
         } finally {
             setLoading(false);
         }
-    };
+    }, [id, navigate]);
+
+    useEffect(() => {
+        if (id) {
+            fetchQuotation();
+        }
+    }, [fetchQuotation, id]);
 
     const handleSubmit = async (data) => {
         try {

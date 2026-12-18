@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react';
+import { useRef, useCallback, useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext';
 import { FiPlus, FiDownload, FiSearch, FiCalendar, FiMail, FiCheckCircle, FiClock, FiDollarSign, FiTrash2, FiUsers, FiTrendingUp, FiCreditCard } from 'react-icons/fi';
@@ -13,12 +13,10 @@ import '../../styles/finance/expenses.css';
 
 const SalarySlipList = () => {
   const navigate = useNavigate();
-  const { isAdmin, isSuperAdmin, user } = useAuth();
+  const { isAdmin, isSuperAdmin } = useAuth();
 
-  // Debug: Check role values
-  useEffect(() => {
-    console.log('SalarySlipList - User role:', user?.role, 'isAdmin:', isAdmin, 'isSuperAdmin:', isSuperAdmin);
-  }, [user, isAdmin, isSuperAdmin]);
+  const request = useRef(0);
+  const [error, setError] = useState('');
   const [salarySlips, setSalarySlips] = useState([]);
   const [initialLoading, setInitialLoading] = useState(true);
   const [loading, setLoading] = useState(false);
@@ -41,56 +39,44 @@ const SalarySlipList = () => {
     clearSelection,
   } = useBulkSelect(salarySlips);
 
-  // Initial load
-  useEffect(() => {
-    fetchSalarySlips(true);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
-
-  // Debug: Check role values on mount
-  useEffect(() => {
-    console.log('SalarySlipList mounted - User role:', user?.role, 'isAdmin:', isAdmin, 'isSuperAdmin:', isSuperAdmin);
-  }, []);
-
-  // Debounce search and filter changes
-  useEffect(() => {
-    if (initialLoading) return; // Skip if initial load hasn't completed
-
-    const timeout = setTimeout(() => {
-      fetchSalarySlips(false);
-    }, filters.search ? 500 : 300);
-    return () => clearTimeout(timeout);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [filters]);
-
-  const fetchSalarySlips = async (isInitialLoad = false) => {
+  const fetchSalarySlips = useCallback(async (isInitialLoad = false) => {
+    const id = ++request.current;
+    setError('');
+    if (isInitialLoad) setInitialLoading(true);
+    else setLoading(true);
     try {
-      if (isInitialLoad) {
-        setInitialLoading(true);
-      } else {
-        setLoading(true);
+      if (filters.year && !/^[1-9][0-9]{3}$/.test(filters.year)) {
+        setSalarySlips([]);
+        setError('Enter a four-digit year.');
+        return;
       }
-      const params = {
-        ...filters,
-      };
-      if (!params.month) delete params.month;
-      if (!params.year) delete params.year;
-      if (!params.employeeId) delete params.employeeId;
-
+      const params = Object.fromEntries(Object.entries(filters).filter(([, value]) => value));
       const res = await financeService.getSalarySlips(params);
-      if (res.data.success) {
-        setSalarySlips(res.data.data || []);
+      if (id !== request.current) return;
+      if (!res.data.success) throw new Error('Could not load slips');
+      const rows = res.data.data || [];
+      setSalarySlips(rows);
+      setSelectedIds(old => old.filter(key => rows.some(row => row._id === key)));
+    } catch {
+      if (id === request.current) {
+        setSalarySlips([]);
+        setSelectedIds([]);
+        setError('Could not load salary slips. Please retry.');
       }
-    } catch (error) {
-      console.error('Error fetching salary slips:', error);
     } finally {
-      if (isInitialLoad) {
+      if (id === request.current) {
         setInitialLoading(false);
-      } else {
         setLoading(false);
       }
     }
-  };
+  }, [filters, setSelectedIds]);
+
+  useEffect(() => {
+    setInitialLoading(true);
+    clearSelection();
+    const timeout = setTimeout(() => fetchSalarySlips(true), filters.search || filters.year ? 350 : 0);
+    return () => { clearTimeout(timeout); request.current += 1; };
+  }, [fetchSalarySlips, filters.search, filters.year, clearSelection]);
 
   const handleDownload = (pdfUrl) => {
     if (pdfUrl) {
@@ -124,7 +110,7 @@ const SalarySlipList = () => {
 
   const handleStatusUpdate = async (id, newStatus) => {
     const statusLabels = {
-      pending: 'Pending',
+      draft: 'Draft',
       processed: 'Processed',
       paid: 'Paid',
     };
@@ -203,12 +189,12 @@ const SalarySlipList = () => {
 
   const getStatusBadge = (status) => {
     const statusConfig = {
-      pending: { label: 'Pending', class: 'badge-warning', icon: <FiClock /> },
+      draft: { label: 'Draft', class: 'badge-warning', icon: <FiClock /> },
       processed: { label: 'Processed', class: 'badge-info', icon: <FiCheckCircle /> },
       paid: { label: 'Paid', class: 'badge-success', icon: <FiDollarSign /> },
     };
 
-    const config = statusConfig[status] || statusConfig.pending;
+    const config = statusConfig[status] || statusConfig.draft;
     return (
       <span className={`badge ${config.class}`} title={status}>
         {config.icon} {config.label}
@@ -258,7 +244,7 @@ const SalarySlipList = () => {
       </div>
 
       {/* Stats Cards */}
-      <div style={{
+      <div className="workspace-metrics" style={{
         display: 'grid',
         gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))',
         gap: '16px',
@@ -399,7 +385,7 @@ const SalarySlipList = () => {
       </div>
 
       {/* Horizontal Toolbar */}
-      <div className="expenses-toolbar-horizontal">
+      <div className="expenses-toolbar-horizontal hr-slip-toolbar">
         <div className="toolbar-search">
           <FiSearch className="search-icon" />
           <input
@@ -441,12 +427,13 @@ const SalarySlipList = () => {
               border: "1px solid var(--border)",
               borderRadius: "8px",
               fontSize: "13px",
-              minWidth: "120px"
+              minWidth: 0, width: "100%"
             }}
           />
         </div>
       </div>
 
+      {error && <p role="alert" className="hr-feedback">{error} <button className="btn btn-outline" onClick={() => fetchSalarySlips(true)}>Retry</button></p>}
       {initialLoading ? (
         <Loader />
       ) : (
@@ -575,17 +562,17 @@ const SalarySlipList = () => {
                             }
                           </td>
                           <td>
-                            {getStatusBadge(slip.status || 'pending')}
+                            {getStatusBadge(slip.status || 'draft')}
                             {(isAdmin || isSuperAdmin) && (
                               <div style={{ marginTop: '8px', display: 'flex', gap: '4px', flexWrap: 'wrap' }}>
-                                {slip.status !== 'pending' && (
+                                {slip.status !== 'draft' && (
                                   <button
                                     className="btn btn-sm btn-secondary"
-                                    onClick={() => handleStatusUpdate(slip._id, 'pending')}
-                                    title="Mark as Pending"
+                                    onClick={() => handleStatusUpdate(slip._id, 'draft')}
+                                    title="Mark as Draft"
                                     style={{ fontSize: '11px', padding: '4px 8px' }}
                                   >
-                                    Pending
+                                    Draft
                                   </button>
                                 )}
                                 {slip.status !== 'processed' && (

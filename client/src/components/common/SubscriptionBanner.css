@@ -1,0 +1,186 @@
+.saas-trial-strip {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px;
+  padding: 9px 20px;
+  background: linear-gradient(90deg, rgba(79, 70, 229, 0.1) 0%, rgba(124, 58, 237, 0.08) 100%);
+  border-bottom: 1px solid rgba(99, 102, 241, 0.25);
+  color: #312e81;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.saas-trial-strip.is-urgent {
+  background: linear-gradient(90deg, rgba(239, 68, 68, 0.12) 0%, rgba(245, 158, 11, 0.1) 100%);
+  border-bottom-color: rgba(239, 68, 68, 0.3);
+  color: #991b1b;
+}
+
+.saas-trial-strip-left {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.saas-trial-strip-right {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.saas-trial-upgrade-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 5px 12px;
+  border-radius: 999px;
+  background: #4f46e5;
+  color: #ffffff;
+  font-size: 12px;
+  font-weight: 700;
+  text-decoration: none;
+  white-space: nowrap;
+}
+
+.saas-trial-strip.is-urgent .saas-trial-upgrade-link {
+  background: #dc2626;
+}
+
+.saas-trial-close-btn {
+  border: none;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  padding: 2px;
+  opacity: 0.7;
+}
+
+.saas-trial-close-btn:hover {
+  opacity: 1;
+}
+
+[data-theme='dark'] .saas-trial-strip {
+  background: rgba(79, 70, 229, 0.2);
+  border-bottom-color: rgba(129, 140, 248, 0.3);
+  color: #e0e7ff;
+}
+
+[data-theme='dark'] .saas-trial-strip.is-urgent {
+  background: rgba(220, 38, 38, 0.2);
+  border-bottom-color: rgba(248, 113, 113, 0.35);
+  color: #fecaca;
+}
+
+/* Expired Workspace Paywall */
+.saas-paywall-shell {
+  min-height: calc(100vh - 80px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24px;
+}
+
+.saas-paywall-card {
+  max-width: 520px;
+  width: 100%;
+  background: var(--surface, #ffffff);
+  border: 1px solid var(--border, #e2e8f0);
+  border-radius: 20px;
+  padding: 36px 28px;
+  text-align: center;
+  box-shadow: 0 20px 40px -12px rgba(15, 23, 42, 0.12);
+}
+
+.saas-paywall-icon {
+  width: 64px;
+  height: 64px;
+  border-radius: 16px;
+  background: linear-gradient(135deg, #fee2e2, #fecaca);
+  color: #dc2626;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  margin-bottom: 16px;
+}
+
+.saas-paywall-badge {
+  display: inline-block;
+  padding: 4px 12px;
+  border-radius: 999px;
+  background: rgba(220, 38, 38, 0.1);
+  color: #dc2626;
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  margin-bottom: 12px;
+}
+
+.saas-paywall-card h2 {
+  margin: 0 0 10px;
+  font-size: 22px;
+  font-weight: 800;
+  color: var(--text-primary, #0f172a);
+}
+
+.saas-paywall-card p {
+  margin: 0 0 24px;
+  font-size: 14px;
+  line-height: 1.6;
+  color: var(--text-secondary, #475569);
+}
+
+.saas-paywall-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.saas-paywall-primary-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 13px 20px;
+  border-radius: 10px;
+  background: linear-gradient(135deg, #4f46e5, #7c3aed);
+  color: #ffffff;
+  font-weight: 700;
+  font-size: 14.5px;
+  text-decoration: none;
+}
+
+.saas-paywall-secondary-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 10px 18px;
+  border-radius: 10px;
+  border: 1px solid var(--border, #cbd5e1);
+  background: transparent;
+  color: var(--text-secondary, #475569);
+  font-weight: 600;
+  font-size: 13.5px;
+  cursor: pointer;
+}
+
+.saas-paywall-employee-note {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+@media (max-width: 640px) {
+  .saas-trial-strip {
+    padding: 10px 14px;
+    font-size: 12px;
+  }
+
+  .saas-paywall-card {
+    padding: 26px 18px;
+  }
+}

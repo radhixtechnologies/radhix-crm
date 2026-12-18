@@ -1,0 +1,126 @@
+.sales-planner {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 18px;
+  color: var(--ws-ink);
+  max-width: 1340px;
+  margin: auto;
+  padding: 12px clamp(12px, 3cqw, 36px) 40px;
+}
+.sales-planner > header, .sp-block footer, .sp-controls, .sales-planner .page-title {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+.sales-planner > header, .sp-block footer { justify-content: space-between; }
+.sales-planner .page-title svg { color: var(--primary-color); }
+.sales-planner h2 { font-size: 18px; margin: 0; letter-spacing: -.025em; }
+.sales-planner :is(p, small, footer, label) {
+  color: var(--ws-muted);
+  font-size: 13px;
+  line-height: 1.55;
+  margin: 4px 0;
+}
+.sales-planner small { display: block; margin: 0; }
+.sales-planner :is(a, summary) { font-size: 14px; font-weight: 650; cursor: pointer; }
+.sales-planner summary { padding: 8px 0; }
+.sales-planner a:hover { text-decoration: underline; text-underline-offset: 3px; }
+.sp-block, .sp-options, .sp-controls select {
+  border-radius: 16px;
+  padding: clamp(14px, 2cqw, 26px);
+  color: var(--ws-ink);
+  background: var(--ws-panel);
+  border: 1px solid var(--ws-rule);
+  box-shadow: var(--ws-depth);
+}
+.sp-options { padding-block: 6px; }
+.sp-options summary svg { vertical-align: middle; margin-inline: 6px; }
+.sp-options .sp-controls { padding-block: 6px; }
+.sp-options input { vertical-align: middle; accent-color: var(--primary-color); }
+.sp-controls select { padding: 9px 12px; border-radius: 10px; min-height: 40px; }
+.sp-currencies {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 245px), 1fr));
+  gap: 14px;
+  margin-block: 18px;
+}
+.sp-currencies article {
+  display: grid;
+  gap: 5px;
+  padding: 18px;
+  background: var(--ws-canvas);
+  border-radius: 14px;
+  color: var(--ws-muted);
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+.sp-currencies strong { color: var(--ws-ink); font-size: clamp(19px, 2cqw, 26px); font-variant-numeric: tabular-nums; }
+.sp-currencies progress { width: 100%; height: 10px; margin-block: 6px; accent-color: var(--primary-color); }
+.sp-block footer a { color: var(--ws-ink); }
+.sp-queue { padding: 0; margin: 8px 0 0; list-style: none; }
+.sp-queue li {
+  display: grid;
+  grid-template-columns: 46px minmax(0, 1fr) 145px auto;
+  align-items: center;
+  gap: 14px;
+  padding: 14px 8px;
+  border-top: 1px solid var(--ws-rule);
+  transition: background-color .18s;
+}
+.sp-queue li:is(:hover, :focus-within) { background: var(--ws-canvas); }
+.sp-score { display: grid; place-items: center; height: 42px; border-radius: 12px; background: var(--ws-tint); }
+.sp-lead { overflow-wrap: anywhere; }
+.sp-due { font-size: 13px; font-weight: 650; }
+.sp-due small { font-weight: 400; }
+.sp-due[data-urgency="40"] { color: #bd3428; }
+[data-theme="dark"] .sp-due[data-urgency="40"] { color: #fda49c; }
+.sp-block table { min-width: 690px; margin-top: 12px; }
+@container workspace (max-width: 650px) {
+  .sp-queue li { grid-template-columns: 38px minmax(0, 1fr); padding-inline: 0; gap: 10px; }
+  .sp-queue .sp-due { grid-column: 2; }
+  .sp-queue li button { grid-column: 1 / -1; justify-content: center; }
+  .sp-score { height: 38px; }
+  .sp-controls { gap: 7px; }
+  .sp-controls select { font-size: 14px; padding-inline: 7px; }
+  .sp-controls .btn { padding-inline: 9px; }
+}
+
+.sp-brief { display: grid; grid-template-columns: repeat(4,minmax(0,1fr)); gap: 10px; margin: 14px 0; }
+.sp-brief > div { display: grid; gap: 3px; background: var(--ws-canvas); border-radius: 14px; padding: 14px; overflow-wrap: anywhere; }
+.sp-brief strong { font-size: 23px; font-variant-numeric: tabular-nums; }
+.sp-brief > div:first-child { background: var(--ws-tint); }
+.sp-source { display: grid; grid-template-columns: minmax(0,1fr) minmax(0,1.5fr) auto; align-items: center; gap: 12px; padding-block: 10px; border-top: 1px solid var(--ws-rule); overflow-wrap: anywhere; }
+.sp-source progress { width: 100%; accent-color: var(--primary-color); }
+.sp-lead .sp-draft { font-size: 13px; margin: 8px 0 0; padding: 0; }
+.sp-draft textarea { width: 100%; resize: vertical; padding: 10px; border-radius: 10px; border: 1px solid var(--ws-rule); color: var(--ws-ink); background: var(--ws-panel); margin: 8px 0; font: inherit; }
+@container workspace (max-width: 650px) {
+  .sp-brief { grid-template-columns: repeat(2,minmax(0,1fr)); }
+  .sp-brief > div { padding: 10px; }
+  .sp-draft textarea { font-size: 16px; }
+}
+
+.sp-suggestion { background: var(--ws-tint); border-radius: 12px; padding: 12px; }
+.sp-suggestion p { white-space: pre-wrap; }
+.sp-draft .sp-controls { margin-block: 10px; }
+.sp-draft .sp-controls > * { max-width: 100%; white-space: normal; height: auto; min-height: 42px; }
+
+.sp-arrange { display:grid; gap:6px; margin:10px 0; }
+.sp-arrange > div { display:flex; align-items:center; gap:6px; cursor:grab; background:var(--ws-panel); border:1px solid var(--ws-rule); border-radius:12px; padding:4px 10px; font-size:14px; }
+.sp-arrange span { margin-right:auto; }
+.sp-arrange button { width:44px; height:44px; font-size:20px; border:0; border-radius:10px; color:var(--ws-ink); background:var(--ws-tint); cursor:pointer; }
+.sp-arrange button:disabled { opacity:.4; cursor:default; }
+
+.customer-events { min-width: 0; overflow-wrap: anywhere; margin-bottom: 18px; }
+.customer-events article { padding: 10px 0; border-bottom: 1px solid var(--ws-rule); }
+.customer-events article p { margin: 4px 0; white-space: pre-wrap; }
+.customer-events article button { cursor: pointer; display:block; color:var(--primary-color); background:none; border:0; text-align:left; padding:5px 0; font:inherit; }
+.customer-events summary { cursor:pointer; font-weight:600; padding:12px 0; }
+.sp-draft input, .sp-currencies input, .customer-events .sp-controls :is(input,select) {
+  display:block; width:100%; min-width:0; padding:10px; border:1px solid var(--ws-rule); border-radius:10px;
+  background:var(--ws-panel); color:var(--ws-ink); font-size:16px; box-sizing:border-box;
+}
+.customer-events .sp-controls :is(input,select) { flex:1 1 145px; }
+.sp-draft .btn { margin: 4px 4px 4px 0; white-space:normal; }
+.sp-draft small { display:block; margin-top:6px; }
+.sp-currencies label { display:block; margin-top:10px; }

@@ -17,6 +17,8 @@ const ProductList = () => {
     const [searchTerm, setSearchTerm] = useState('');
     const [selectedCategory, setSelectedCategory] = useState('');
     const [stockModal, setStockModal] = useState({ open: false, product: null, type: '' });
+    const [stockBusy, setStockBusy] = useState(false);
+    const [loadError, setLoadError] = useState(false);
     const [stockQuantity, setStockQuantity] = useState('');
     const [stockNotes, setStockNotes] = useState('');
     const [deleteModal, setDeleteModal] = useState({ open: false, product: null });
@@ -30,13 +32,13 @@ const ProductList = () => {
     const fetchProducts = async () => {
         try {
             setLoading(true);
+            setLoadError(false);
             const res = await api.get('/inventory/products');
-            if (res.data.success) {
-                setProducts(res.data.data || []);
-            }
+            if (!res.data.success || !Array.isArray(res.data.data)) throw new Error();
+            setProducts(res.data.data);
         } catch (error) {
             console.error('Error fetching products:', error);
-            alert('Failed to fetch products');
+            setLoadError(true);
         } finally {
             setLoading(false);
         }
@@ -56,15 +58,22 @@ const ProductList = () => {
     };
 
     const handleStockAction = async () => {
-        if (!stockQuantity || stockQuantity <= 0) {
-            alert('Please enter a valid quantity');
+        if (stockBusy) return;
+        const quantity = Number(stockQuantity);
+        if (!Number.isSafeInteger(quantity) || quantity < 1) {
+            alert('Quantity must be a positive whole number');
             return;
         }
 
         try {
+            if (stockModal.type === 'out' && quantity > stockModal.product.stockQuantity) {
+                alert('Quantity exceeds available stock');
+                return;
+            }
+            setStockBusy(true);
             const endpoint = stockModal.type === 'in' ? 'stock-in' : 'stock-out';
             const res = await api.post(`/inventory/products/${stockModal.product._id}/${endpoint}`, {
-                quantity: parseInt(stockQuantity),
+                quantity,
                 notes: stockNotes
             });
 
@@ -78,6 +87,8 @@ const ProductList = () => {
         } catch (error) {
             console.error('Error updating stock:', error);
             alert(error.response?.data?.message || 'Failed to update stock');
+        } finally {
+            setStockBusy(false);
         }
     };
 
@@ -118,7 +129,9 @@ const ProductList = () => {
 
     const isLowStock = (product) => product.stockQuantity <= product.minStockLevel;
 
+    useEffect(() => { setSelectedIds([]); }, [searchTerm, selectedCategory, setSelectedIds]);
     if (loading) return <Loader />;
+    if (loadError) return <div role="alert">Could not load products. <button className="btn btn-outline" onClick={fetchProducts}>Retry</button></div>;
 
     return (
         <div className="product-list-page">
@@ -133,7 +146,7 @@ const ProductList = () => {
             </div>
 
             {/* Stats Cards */}
-            <div style={{
+            <div className="workspace-metrics" style={{
                 display: 'grid',
                 gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))',
                 gap: '16px',
@@ -421,6 +434,7 @@ const ProductList = () => {
             <Modal
                 isOpen={stockModal.open}
                 onClose={() => {
+                    if (stockBusy) return;
                     setStockModal({ open: false, product: null, type: '' });
                     setStockQuantity('');
                     setStockNotes('');
@@ -460,6 +474,7 @@ const ProductList = () => {
                         <button
                             className="btn-secondary"
                             onClick={() => {
+                                if (stockBusy) return;
                                 setStockModal({ open: false, product: null, type: '' });
                                 setStockQuantity('');
                                 setStockNotes('');
@@ -469,7 +484,7 @@ const ProductList = () => {
                         </button>
                         <button
                             className={`btn-primary ${stockModal.type === 'out' ? 'btn-danger' : ''}`}
-                            onClick={handleStockAction}
+                            disabled={stockBusy} onClick={handleStockAction}
                         >
                             {stockModal.type === 'in' ? 'Add Stock' : 'Remove Stock'}
                         </button>

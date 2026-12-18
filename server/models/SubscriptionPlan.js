@@ -77,6 +77,10 @@ const subscriptionPlanSchema = new mongoose.Schema(
       type: [String],
       default: () => ['dashboard', 'employee', 'sales', 'hrm', 'finance'],
     },
+    isCustomized: {
+      type: Boolean,
+      default: false,
+    },
   },
   { timestamps: true }
 );

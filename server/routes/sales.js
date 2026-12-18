@@ -138,6 +138,20 @@ const uploadLeadImport = withTenantStorageQuota(upload.single('file'));
 
 // Protect all routes - require authentication
 router.use(protect);
+
+const assistant = require('../services/salesAssistant');
+router.post('/assistant/draft', checkModuleAccess('sales'), require('express-rate-limit').rateLimit({
+  windowMs: 60000, limit: 8, keyGenerator: req => String(req.user._id),
+}), async (req, res) => {
+  res.set('Cache-Control', 'no-store');
+  try {
+    const text = await assistant.generate(req.body);
+    res.json({ success: true, text });
+  } catch (error) {
+    const code = [400, 503].includes(error.statusCode) ? error.statusCode : 502;
+    res.status(code).json({ success: false, message: 'Draft unavailable. Use the local template.' });
+  }
+});
 // NOTE: Module access check removed from global - applied per route group below
 
 // Lead Import routes - Must come BEFORE /leads/:id to avoid route conflicts

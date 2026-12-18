@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import {
   FiBookOpen,
   FiCheck,
@@ -46,14 +46,7 @@ const JustdialSyncModal = ({ isOpen, onClose, onLeadCreated, onOpenImport }) => 
     company: 'Verma Enterprises',
   });
 
-  useEffect(() => {
-    if (isOpen) {
-      loadConfig();
-      setTestResult(null);
-    }
-  }, [isOpen]);
-
-  const loadConfig = async () => {
+  const loadConfig = useCallback(async () => {
     try {
       setLoadingConfig(true);
       const res = await growthService.getRoutingConfig();
@@ -72,7 +65,14 @@ const JustdialSyncModal = ({ isOpen, onClose, onLeadCreated, onOpenImport }) => 
     } finally {
       setLoadingConfig(false);
     }
-  };
+  }, [fallbackUrl]);
+
+  useEffect(() => {
+    if (isOpen) {
+      loadConfig();
+      setTestResult(null);
+    }
+  }, [isOpen, loadConfig]);
 
   if (!isOpen) return null;
 

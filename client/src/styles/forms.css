@@ -63,14 +63,14 @@
 .form-input:hover,
 .form-textarea:hover,
 .form-select:hover {
-  border-color: #9ca3af;
+  border-color: var(--primary-light, #818cf8);
 }
 
 .form-input:focus,
 .form-textarea:focus,
 .form-select:focus {
   border-color: var(--primary-color, #6366f1);
-  background-color: #ffffff;
+  background-color: var(--surface, var(--background, #ffffff));
   box-shadow: 0 0 0 3.5px rgba(99, 102, 241, 0.16);
   outline: none;
 }
@@ -116,10 +116,42 @@
 }
 
 .btn-primary {
+  position: relative;
+  overflow: hidden;
   background: linear-gradient(180deg, var(--primary-light, #818cf8) 0%, var(--primary-color, #6366f1) 100%);
   color: #ffffff;
   border: 1px solid rgba(0, 0, 0, 0.05);
   box-shadow: 0 1px 3px rgba(0, 0, 0, 0.08), 0 3px 8px -1px rgba(99, 102, 241, 0.35);
+}
+
+.btn-primary::after,
+.btn-success::after {
+  content: '';
+  position: absolute;
+  top: -40%;
+  left: -130%;
+  width: 60%;
+  height: 180%;
+  background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.28), transparent);
+  transform: rotate(22deg);
+  transition: left 0.55s cubic-bezier(0.16, 1, 0.3, 1);
+  pointer-events: none;
+}
+
+.btn-primary:hover:not(:disabled)::after,
+.btn-success:hover:not(:disabled)::after {
+  left: 150%;
+}
+
+.btn-primary svg,
+.btn-success svg,
+.btn-secondary svg {
+  transition: transform 0.2s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.btn-primary:hover:not(:disabled) svg,
+.btn-success:hover:not(:disabled) svg {
+  transform: scale(1.08) translateX(1.5px);
 }
 
 .btn-primary:hover:not(:disabled) {
@@ -155,6 +187,8 @@
 }
 
 .btn-success {
+  position: relative;
+  overflow: hidden;
   background: linear-gradient(180deg, #34d399 0%, var(--success, #10b981) 100%);
   color: white;
   box-shadow: 0 1px 3px rgba(0, 0, 0, 0.08), 0 3px 8px -1px rgba(16, 185, 129, 0.35);
@@ -238,8 +272,9 @@
   left: 0;
   right: 0;
   bottom: 0;
-  background-color: rgba(0, 0, 0, 0.5);
-  backdrop-filter: blur(2px);
+  background-color: rgba(15, 23, 42, 0.56);
+  backdrop-filter: blur(6px);
+  -webkit-backdrop-filter: blur(6px);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -248,14 +283,16 @@
 }
 
 .modal-content {
-  background-color: var(--background);
-  border-radius: var(--radius-lg);
+  background-color: var(--surface, var(--background, #ffffff));
+  border: 1px solid var(--border, #e2e8f0);
+  border-radius: 16px;
   padding: 24px;
   max-width: 600px;
   width: 90%;
   max-height: 90vh;
   overflow-y: auto;
-  animation: slideUp 0.3s ease-in-out;
+  box-shadow: 0 24px 48px -12px rgba(2, 6, 23, 0.28);
+  animation: slideUp 0.25s cubic-bezier(0.16, 1, 0.3, 1);
 }
 
 @keyframes slideUp {
@@ -434,7 +471,7 @@
 }
 
 .table tbody tr:hover {
-  background-color: var(--surface);
+  background-color: var(--surface-hover, rgba(99, 102, 241, 0.04));
 }
 
 .table tbody tr:last-child td {
@@ -444,10 +481,12 @@
 .badge {
   display: inline-flex;
   align-items: center;
+  gap: 5px;
   padding: 4px 10px;
-  font-size: 12px;
-  font-weight: 500;
-  border-radius: 12px;
+  font-size: 11.5px;
+  font-weight: 600;
+  border-radius: 999px;
+  letter-spacing: 0.01em;
   text-transform: capitalize;
 }
 

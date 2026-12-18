@@ -91,6 +91,12 @@
   transform: translateY(-1px);
 }
 
+[data-theme='dark'] .btn-action-impersonate {
+  background: rgba(162, 28, 175, 0.18);
+  border-color: rgba(240, 171, 252, 0.35);
+  color: #f5d0fe;
+}
+
 .btn-action-manage {
   display: inline-flex;
   align-items: center;
@@ -99,16 +105,16 @@
   height: 28px;
   border-radius: 7px;
   font-size: 13px;
-  background: #f1f5f9;
-  color: #475569;
-  border: 1px solid #cbd5e1;
+  background: var(--surface-hover, #f1f5f9);
+  color: var(--text-secondary, #475569);
+  border: 1px solid var(--border, #cbd5e1);
   cursor: pointer;
   transition: all 0.2s ease;
 }
 
 .btn-action-manage:hover {
-  background: #e2e8f0;
-  color: #1e293b;
+  background: var(--border, #e2e8f0);
+  color: var(--text-primary, #1e293b);
 }
 
 .btn-action-key {
@@ -124,6 +130,12 @@
   border: 1px solid #fde68a;
   cursor: pointer;
   transition: all 0.2s ease;
+}
+
+[data-theme='dark'] .btn-action-key {
+  background: rgba(245, 158, 11, 0.16);
+  border-color: rgba(251, 191, 36, 0.35);
+  color: #fcd34d;
 }
 
 .btn-action-key:hover {
@@ -438,8 +450,8 @@
 
 /* Industry Spotlight Card */
 .spotlight-card {
-  background: linear-gradient(135deg, #f8fafc 0%, #f1f5f9 100%);
-  border: 1px solid #cbd5e1;
+  background: var(--ws-canvas, linear-gradient(135deg, #f8fafc 0%, #f1f5f9 100%));
+  border: 1px solid var(--border, #cbd5e1);
   border-radius: 14px;
   padding: 20px;
   margin-bottom: 24px;
@@ -449,6 +461,8 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px;
   margin-bottom: 16px;
 }
 
@@ -469,8 +483,8 @@
 }
 
 .spotlight-item {
-  background: #ffffff;
-  border: 1px solid #e2e8f0;
+  background: var(--surface, #ffffff);
+  border: 1px solid var(--border, #e2e8f0);
   border-radius: 10px;
   padding: 12px;
   text-align: center;
@@ -478,7 +492,7 @@
 
 .spotlight-item .s-label {
   font-size: 11px;
-  color: #64748b;
+  color: var(--text-secondary, #64748b);
   font-weight: 600;
   text-transform: uppercase;
 }
@@ -486,7 +500,7 @@
 .spotlight-item .s-value {
   font-size: 18px;
   font-weight: 800;
-  color: #4f46e5;
+  color: var(--primary-color, #4f46e5);
   margin-top: 4px;
 }
 
@@ -598,5 +612,30 @@
   padding: 12px 14px;
   border-bottom: 1px solid var(--border);
   color: var(--text-primary);
+}
+
+@media (max-width: 640px) {
+  .drawer-header {
+    padding: 16px;
+    flex-wrap: wrap;
+    gap: 12px;
+  }
+
+  .spotlight-chips-grid {
+    grid-template-columns: repeat(2, 1fr);
+  }
+
+  .owner-details-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .health-countdown-box {
+    flex-direction: column;
+    align-items: flex-start;
+  }
+
+  .tenant-actions-cell {
+    flex-wrap: wrap;
+  }
 }
 

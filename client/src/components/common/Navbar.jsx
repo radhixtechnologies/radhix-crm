@@ -1,20 +1,62 @@
+import { useLanguage, setLanguage } from '../../utils/language';
 import { useState, useRef, useEffect } from 'react';
 import { createPortal } from 'react-dom';
-import { useNavigate } from 'react-router-dom';
+import api from '../../services/api';
+import { useNavigate, useLocation } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext';
 import { useSidebar } from '../../context/SidebarContext';
 import { useIndustrySuite } from '../../context/IndustrySuiteContext';
-import { FiSearch, FiBell, FiUser, FiLogOut, FiMenu, FiX, FiLock, FiMessageCircle, FiGlobe, FiCreditCard, FiLayers } from 'react-icons/fi';
+import { FiMessageCircle, FiSearch, FiBell, FiUser, FiLogOut, FiMenu, FiX, FiLock, FiStar, FiGlobe, FiCreditCard, FiLayers, FiHelpCircle, FiKey, FiZap } from 'react-icons/fi';
 import { getInitials } from '../../utils/format';
 import ThemeToggle from './ThemeToggle';
 import NotificationDropdown from './NotificationDropdown';
 import { notificationService } from '../../services/notificationService';
 import GlobalSearch from './GlobalSearch';
 import IndustrySuiteSwitcher from './IndustrySuiteSwitcher';
+import HelpCenterDrawer from './HelpCenterDrawer';
 import '../../styles/dashboard.css';
 import './Header.css';
 
+function ChatNotice({ userId, companyId }) {
+  const { pathname } = useLocation();
+  const navigate = useNavigate();
+  const [unread, setUnread] = useState(false);
+  const key = 'chat:last:' + companyId + ':' + userId;
+  useEffect(() => {
+    let current = true;
+    let pending = false;
+    const update = async () => {
+      if (document.hidden || pending || !navigator.onLine) return;
+      pending = true;
+      try {
+        const { data } = await api.get('/team-chat', { params: { latest: 1 } });
+        if (!current) return;
+        const latest = data.data?._id;
+        const viewed = localStorage.getItem(key);
+        if (!viewed) localStorage.setItem(key, latest || 'empty');
+        setUnread(Boolean(latest && viewed && viewed !== latest));
+      } catch { /* Optional indicator can retry on next refresh. */ }
+      finally { pending = false; }
+    };
+    if (pathname === '/team-chat') return;
+    update();
+    const timer = setInterval(update, 15000);
+    document.addEventListener('visibilitychange', update);
+    return () => {
+      current = false;
+      clearInterval(timer);
+      document.removeEventListener('visibilitychange', update);
+    };
+  }, [key, pathname]);
+  if (!unread || pathname === '/team-chat') return null;
+  return <button type="button" className="navbar-action-btn" title="New team messages"
+    aria-label="New team messages" onClick={() => navigate('/team-chat')}>
+    <FiMessageCircle /><span className="notification-badge">!</span>
+  </button>;
+}
+
 const Navbar = () => {
+  const { t, lang } = useLanguage();
   const { user, logout, isSuperAdmin, hasModuleAccess, roleSlug } = useAuth();
   const { isOpen, toggleSidebar } = useSidebar();
   const { currentSuite } = useIndustrySuite();
@@ -23,6 +65,7 @@ const Navbar = () => {
   const navigate = useNavigate();
   const [userMenuOpen, setUserMenuOpen] = useState(false);
   const [notificationOpen, setNotificationOpen] = useState(false);
+  const [helpOpen, setHelpOpen] = useState(false);
   const [unreadCount, setUnreadCount] = useState(0);
   const [mobileSearchOpen, setMobileSearchOpen] = useState(false);
   // Track viewport for responsive behavior
@@ -96,8 +139,15 @@ const Navbar = () => {
     };
 
     fetchUnreadCount();
+    const update = event => setUnreadCount(event.detail);
+    window.addEventListener('notification-count', update);
+    window.addEventListener('notifications-changed', fetchUnreadCount);
     const interval = setInterval(fetchUnreadCount, 30000); // Poll every 30 seconds
-    return () => clearInterval(interval);
+    return () => {
+      clearInterval(interval);
+      window.removeEventListener('notification-count', update);
+      window.removeEventListener('notifications-changed', fetchUnreadCount);
+    };
   }, []);
 
   // Keyboard shortcut for spotlight command palette (Ctrl+K) & sidebar toggle (Ctrl+B)
@@ -169,6 +219,24 @@ const Navbar = () => {
       </div>
 
       <div className="navbar-right">
+        {!isSuperAdmin && canManageCompanyAdmin && user?.company?.subscription && (() => {
+          const sub = user.company.subscription;
+          const isTrial = sub.status === 'trial';
+          const expiry = isTrial ? (sub.trialEndsAt || sub.currentPeriodEnd) : sub.currentPeriodEnd;
+          const daysLeft = expiry ? Math.max(0, Math.ceil((new Date(expiry) - new Date()) / 86400000)) : 0;
+          const label = isTrial ? `TRIAL · ${daysLeft}d` : String(sub.planSlug || 'PRO').toUpperCase();
+          return (
+            <button
+              type="button"
+              className={`navbar-plan-pill ${isTrial ? 'is-trial' : ''}`}
+              onClick={() => navigate('/subscription')}
+              title="Manage Subscription & Plan Quotas"
+            >
+              <FiZap size={12} />
+              <span>{label}</span>
+            </button>
+          );
+        })()}
         <div className="navbar-actions">
           {isMobile && (
             <button
@@ -179,11 +247,13 @@ const Navbar = () => {
               <FiSearch />
             </button>
           )}
+          {hasModuleAccess('employee') && Boolean(user?.company) &&
+            <ChatNotice userId={user._id || user.id} companyId={user.company._id || user.company.id || user.company} />}
           <ThemeToggle />
           <div style={{ position: 'relative' }}>
             <button
               className="navbar-action-btn"
-              title="Notifications"
+              title={t('Notifications')}
               onClick={() => setNotificationOpen(!notificationOpen)}
             >
               <FiBell />
@@ -198,15 +268,23 @@ const Navbar = () => {
               onClose={() => setNotificationOpen(false)}
             />
           </div>
-          {!isMobile && (
-            <button className="navbar-action-btn" title="Chat">
-              <FiMessageCircle />
-            </button>
-          )}
+          <button
+            type="button"
+            className="navbar-action-btn"
+            title="Help & Keyboard Shortcuts"
+            aria-label="Help and shortcuts"
+            onClick={() => setHelpOpen(true)}
+          >
+            <FiHelpCircle />
+          </button>
+          <button type="button" className="navbar-action-btn workspace-launch" title="Quick access" aria-label="Quick access" aria-haspopup="dialog" aria-controls="workspace-tools"
+            onClick={() => window.dispatchEvent(new CustomEvent('open-quick-access'))}>
+            <FiStar />
+          </button>
         </div>
 
         <div className="user-menu" ref={userMenuRef}>
-          <div
+          <button type="button" aria-label="Account menu" aria-expanded={userMenuOpen}
             className="user-avatar"
             onClick={() => setUserMenuOpen(!userMenuOpen)}
           >
@@ -215,7 +293,7 @@ const Navbar = () => {
             ) : (
               getInitials(user?.name || 'U')
             )}
-          </div>
+          </button>
 
           {userMenuOpen && (
             <div className="user-dropdown animate-fade-in">
@@ -234,6 +312,15 @@ const Navbar = () => {
                   </div>
                 </div>
               </div>
+              <label className="user-dropdown-item language-picker">
+                <FiGlobe /> Language
+                <select aria-label="Language" value={lang} onChange={event => setLanguage(event.target.value)}>
+                  <option value="en">English</option><option value="hi">&#2361;&#2367;&#2344;&#2381;&#2342;&#2368;</option>
+                </select>
+              </label>
+              <button type="button" className="user-dropdown-item" onClick={() => { setUserMenuOpen(false); navigate('/notifications'); }}>
+                <FiBell /> {t('Notifications')}
+              </button>
               {canManageCompanyAdmin && (
                 <>
                   <div className="user-dropdown-item" onClick={() => { navigate('/subscription'); setUserMenuOpen(false); }}>
@@ -244,18 +331,28 @@ const Navbar = () => {
                     <FiLayers />
                     White-Label &amp; Brand
                   </div>
+                  <div className="user-dropdown-item" onClick={() => { navigate('/settings/integrations'); setUserMenuOpen(false); }}>
+                    <FiKey />
+                    SMTP, API &amp; Backups
+                  </div>
                 </>
               )}
+              {hasModuleAccess('employee') && Boolean(user?.company) && <button type="button" className="user-dropdown-item" onClick={() => { setUserMenuOpen(false); navigate('/team-chat'); }}>
+                <FiMessageCircle /> {t('Team chat')}
+              </button>}
+              <button type="button" className="user-dropdown-item" onClick={() => { setUserMenuOpen(false); navigate('/account/security'); }}>
+                <FiLock /> {t('Account security')}
+              </button>
               <div className="user-dropdown-item" onClick={() => navigate('/change-password')}>
                 <FiLock />
-                Change Password
+                {t('Change Password')}
               </div>
               <div className="user-dropdown-item" onClick={async () => {
                 await logout();
                 navigate('/login');
               }}>
                 <FiLogOut />
-                Logout
+                {t('Logout')}
               </div>
             </div>
           )}
@@ -281,6 +378,7 @@ const Navbar = () => {
         </div>,
         document.body
       )}
+      <HelpCenterDrawer isOpen={helpOpen} onClose={() => setHelpOpen(false)} />
     </nav>
   );
 };

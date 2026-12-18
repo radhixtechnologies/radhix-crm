@@ -93,7 +93,7 @@
 
 .followup-table td {
   padding: 15px 20px;
-  border-bottom: 1px solid #f1f5f9;
+  border-bottom: 1px solid var(--border, #e2e8f0);
   color: var(--text-primary);
   font-size: 13.5px;
 }

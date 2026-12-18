@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useRef, useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import {
   FiArrowLeft, FiCalendar, FiCheckCircle, FiClock, FiFlag, FiPlus,
@@ -69,29 +69,37 @@ const Projects = () => {
     const options = [...employees, ...(project?.team || [])];
     return [...new Map(options.map((employee) => [String(employee._id), employee])).values()];
   }, [employees, project?.team]);
+  const request = useRef(0);
+  const [loadFailed, setLoadFailed] = useState(false);
   const fetchProjects = useCallback(async () => {
+    const token = ++request.current;
+    setLoadFailed(false);
     setLoading(true);
     setError('');
     try {
       if (id) {
         const response = await projectService.getProject(id);
+        if (token !== request.current) return;
         setProject(response.data.data);
       } else {
         const response = await projectService.getProjects({ search: search.trim(), status: statusFilter });
+        if (token !== request.current) return;
         setProjects(response.data.data || []);
       }
     } catch (requestError) {
-      console.error('Error loading projects:', requestError);
+      if (token !== request.current) return;
+      setLoadFailed(true);
+      setProjects([]);
       setError(requestError.response?.data?.message || 'Could not load projects.');
       setProject(null);
     } finally {
-      setLoading(false);
+      if (token === request.current) setLoading(false);
     }
   }, [id, search, statusFilter]);
 
   useEffect(() => {
     const timer = setTimeout(fetchProjects, id ? 0 : 250);
-    return () => clearTimeout(timer);
+    return () => { clearTimeout(timer); request.current += 1; };
   }, [fetchProjects, id]);
 
   useEffect(() => {
@@ -316,10 +324,12 @@ const Projects = () => {
     }
   };
 
-  if (loading) return <div className="projects-page"><Loader /></div>;
+  if (loading && id) return <div className="projects-page"><Loader /></div>;
 
   return (
     <main className="projects-page">
+      {!id && loading && <div role="status">Loading projects...</div>}
+      {loadFailed && <button className="projects-secondary" onClick={fetchProjects}>Retry loading projects</button>}
       {error && <div className="projects-alert" role="alert">{error}<button onClick={() => setError('')} aria-label="Dismiss"><FiX /></button></div>}
 
       {!id ? (

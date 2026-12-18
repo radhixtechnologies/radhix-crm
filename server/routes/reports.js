@@ -14,6 +14,7 @@ const {
 } = require('../controllers/leaveReportController');
 
 const {
+  getTeamReport, getInvoiceReport,
   getLeadConversionReport,
   getSalesPerformanceReport,
   getMarketingROIReport
@@ -30,6 +31,9 @@ router.get('/leaves/department', checkModuleAccess('employee'), authorize('super
 router.get('/leaves/employee', checkModuleAccess('employee'), authorize('super_admin', 'admin', 'hrm_admin', 'hrm_manager'), getEmployeeLeaveReport);
 router.get('/leaves/yearly-trend', checkModuleAccess('employee'), authorize('super_admin', 'admin', 'hrm_admin', 'hrm_manager'), getYearlyTrend);
 router.get('/leaves/:employeeId', checkModuleAccess('employee'), getPersonalLeaveReport);
+
+router.get('/team', checkModuleAccess('hrm'), authorize('super_admin', 'admin', 'hrm_admin', 'hrm_manager'), getTeamReport);
+router.get('/invoices', checkModuleAccess('finance'), authorize('super_admin', 'admin', 'finance_admin', 'finance_manager'), getInvoiceReport);
 
 // CRM Reports
 router.get('/leads/conversion', checkModuleAccess('sales'), getLeadConversionReport);

@@ -1,11 +1,11 @@
-import { useState, useEffect } from 'react';
+import { useCallback, useState, useEffect } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import { employeeService } from '../../services/employeeService';
 
 import { useAuth } from '../../context/AuthContext';
 import Loader from '../../components/common/Loader';
 import Modal from '../../components/common/Modal';
-import EmployeeForm from '../../components/Employees/EmployeeForm';
+import EmployeeForm from '../../components/Employees/EditEmployeeForm';
 import ResetUserPasswordModal from '../../components/common/ResetUserPasswordModal';
 import { formatDate, formatCurrency } from '../../utils/format';
 import {
@@ -18,7 +18,7 @@ import '../../styles/employee/employee-profile.css';
 const EmployeeProfile = () => {
   const { id } = useParams();
   const navigate = useNavigate();
-  const { user, isAdmin, isSuperAdmin, roleSlug, loading: authLoading } = useAuth();
+  const { user, updateUser, isSuperAdmin, roleSlug, loading: authLoading } = useAuth();
   const profileId = (!id || id === 'undefined') ? 'me' : id;
   const [showResetPwdModal, setShowResetPwdModal] = useState(false);
 
@@ -40,16 +40,9 @@ const EmployeeProfile = () => {
     skill: { name: '', proficiency: 'intermediate' }
   });
 
-  useEffect(() => {
-    if (authLoading) return;
-    fetchEmployee();
-  }, [profileId, authLoading, user?._id]);
-
-  useEffect(() => { if (employee) fetchRelatedData(); }, [employee]);
-
   const [error, setError] = useState(null);
 
-  const fetchEmployee = async () => {
+  const fetchEmployee = useCallback(async () => {
     try {
       setError(null);
       const res = profileId === 'me'
@@ -135,9 +128,14 @@ const EmployeeProfile = () => {
         setError('Failed to load employee profile. Please try again.');
       }
     } finally { setLoading(false); }
-  };
+  }, [profileId, user]);
 
-  const fetchRelatedData = async () => {
+  useEffect(() => {
+    if (authLoading) return;
+    fetchEmployee();
+  }, [profileId, authLoading, user._id, fetchEmployee]);
+
+  const fetchRelatedData = useCallback(async () => {
     if (!employee) return;
 
     const employeeId = employee._id || (profileId === 'me' ? user?._id : profileId);
@@ -151,31 +149,38 @@ const EmployeeProfile = () => {
         employeeService.getAssets({ employeeId })
       ]);
 
-      const newData = { ...data };
+      const newData = {};
       if (responses[0].status === 'fulfilled' && responses[0].value.data.success) newData.attendance = responses[0].value.data.data.slice(0, 5);
       if (responses[1].status === 'fulfilled' && responses[1].value.data.success) newData.leaves = responses[1].value.data.data.filter(l => l.employee?._id === employeeId).slice(0, 5);
       if (responses[2].status === 'fulfilled' && responses[2].value.data.success) newData.tasks = responses[2].value.data.data.filter(t => t.assignedTo?._id === employeeId).slice(0, 5);
       if (responses[3].status === 'fulfilled' && responses[3].value.data.success) newData.assets = responses[3].value.data.data;
 
-      setData(newData);
+      setData(prev => ({ ...prev, ...newData }));
     } catch (e) { console.error(e); }
-  };
+  }, [employee, profileId, user?._id]);
 
+  useEffect(() => { if (employee) fetchRelatedData(); }, [employee, fetchRelatedData]);
+
+  const [saving, setSaving] = useState(false);
   const handleUpdate = async (formData) => {
     try {
-      setLoading(true);
+      setSaving(true);
       const targetId = employee?._id || profileId;
       const res = await employeeService.updateEmployee(targetId, formData);
       if (res.data.success) {
+        const linked = res.data.data.user;
+        if (linked?._id && linked._id === user?._id) {
+          updateUser({ ...user, name: linked.name, email: linked.email });
+        }
         setEmployee(res.data.data);
         setModals(prev => ({ ...prev, edit: false }));
         alert('Profile updated successfully');
       }
     } catch (e) {
       console.error(e);
-      alert(e.response?.data?.message || 'Failed to update profile');
+      alert(e.response?.data?.message || e.message || 'Failed to update profile');
     } finally {
-      setLoading(false);
+      setSaving(false);
     }
   };
 
@@ -206,7 +211,7 @@ const EmployeeProfile = () => {
     </div>
   );
 
-  const canEdit = isAdmin || isSuperAdmin || user?._id === employee.user?._id;
+  const canEdit = ['super_admin', 'admin', 'hrm_admin'].includes(roleSlug) || user?._id === employee.user?._id;
   const targetUserRole = typeof employee.user?.role === 'object' ? employee.user?.role?.slug : employee.user?.role;
   const canGeneratePassword =
     Boolean(employee.user?._id) &&
@@ -276,7 +281,7 @@ const EmployeeProfile = () => {
       </nav>
 
       {/* Stats Cards */}
-      <div style={{
+      <div className="workspace-metrics" style={{
         display: 'grid',
         gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))',
         gap: '16px',
@@ -549,7 +554,8 @@ const EmployeeProfile = () => {
         <EmployeeForm
           initialData={employee}
           onSubmit={handleUpdate}
-          loading={loading}
+          onCancel={() => setModals(prev => ({ ...prev, edit: false }))}
+          loading={saving}
         />
       </Modal>
 

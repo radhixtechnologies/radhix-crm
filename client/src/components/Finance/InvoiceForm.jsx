@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef } from 'react';
+import { useCallback, useState, useEffect, useRef } from 'react';
 import { financeService } from '../../services/financeService';
 import { productService } from '../../services/productService';
 import { FiPlus, FiTrash2, FiCopy, FiUpload, FiX, FiEye, FiSend, FiSave } from 'react-icons/fi';
@@ -108,12 +108,7 @@ const InvoiceForm = ({ invoice, onSubmit, onCancel }) => {
     if (!invoice) {
       generateInvoiceNumber();
     }
-  }, []);
-
-
-  useEffect(() => {
-    calculateTotals();
-  }, [formData.items, formData.taxRate, formData.discount, formData.discountType, formData.taxMode, formData.shipping, formData.additionalCharges, formData.amountPaid]);
+  }, [invoice]);
 
   // Close dropdown when clicking outside
   useEffect(() => {
@@ -176,7 +171,7 @@ const InvoiceForm = ({ invoice, onSubmit, onCancel }) => {
     }
   };
 
-  const calculateTotals = () => {
+  const calculateTotals = useCallback(() => {
     // Calculate item subtotal with per-item taxes
     let itemsSubtotal = 0;
     let itemsTax = 0;
@@ -223,7 +218,11 @@ const InvoiceForm = ({ invoice, onSubmit, onCancel }) => {
       total,
       balanceDue,
     });
-  };
+  }, [formData.additionalCharges, formData.amountPaid, formData.discount, formData.discountType, formData.items, formData.shipping, formData.taxMode, formData.taxRate]);
+
+  useEffect(() => {
+    calculateTotals();
+  }, [formData.items, formData.taxRate, formData.discount, formData.discountType, formData.taxMode, formData.shipping, formData.additionalCharges, formData.amountPaid, calculateTotals]);
 
   const handleItemChange = (index, field, value) => {
     const newItems = [...formData.items];
@@ -334,8 +333,6 @@ const InvoiceForm = ({ invoice, onSubmit, onCancel }) => {
   const handlePreview = () => {
     setShowPreviewModal(true);
   };
-
-  
 
   return (
     <div className="invoice-form-main">

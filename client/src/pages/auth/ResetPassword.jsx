@@ -3,6 +3,7 @@ import { useParams, useNavigate, Link } from 'react-router-dom';
 import { authService } from '../../services/authService';
 import '../../styles/forms.css';
 import '../../styles/globals.css';
+import '../../styles/login.css';
 
 const ResetPassword = () => {
   const { resettoken: rawToken } = useParams();
@@ -84,136 +85,94 @@ const ResetPassword = () => {
   };
 
   return (
-    <div
-      style={{
-        minHeight: '100vh',
-        display: 'flex',
-        alignItems: 'center',
-        justifyContent: 'center',
-        background: '#ffffff',
-        padding: '20px',
-      }}
-    >
-      <div
-        className="card"
-        style={{
-          maxWidth: '400px',
-          width: '100%',
-          animation: 'slideInUp 0.5s ease-in-out',
-        }}
-      >
-        <div style={{ textAlign: 'center', marginBottom: '32px' }}>
-          <h1 style={{ fontSize: '28px', fontWeight: 700, marginBottom: '8px' }}>
-            Reset Password
-          </h1>
-          <p style={{ color: 'var(--text-secondary)' }}>
-            Enter your new password below
-          </p>
-        </div>
+    <div className="login-container">
+      <div className="login-center-shell">
+        <div className="login-auth-card">
+          <div style={{ display: 'flex', justifyContent: 'center', marginBottom: '18px' }}>
+            <img
+              src="/radhix-logo.png"
+              alt="Radhix Technologies"
+              className="login-card-logo"
+            />
+          </div>
 
-        {error && (
-          <div
-            style={{
-              padding: '12px',
-              marginBottom: '20px',
-              backgroundColor: 'rgba(239, 68, 68, 0.1)',
-              color: 'var(--error)',
-              borderRadius: 'var(--radius)',
-              fontSize: '14px',
-            }}
-          >
-            {error}
-            {(error.includes('Invalid') || error.includes('expired') || error.includes('token')) && (
-              <div style={{ marginTop: '12px' }}>
-                <Link
-                  to="/forgot-password"
-                  style={{
-                    color: 'var(--primary)',
-                    textDecoration: 'underline',
-                    fontSize: '13px',
-                  }}
-                >
+          <div className="login-card-header centered">
+            <h2>Reset Password</h2>
+            <p>Create a strong new password for your workspace</p>
+          </div>
+
+          {error && (
+            <div className="login-alert login-alert-error">
+              <div>{error}</div>
+              {(error.includes('Invalid') || error.includes('expired') || error.includes('token')) && (
+                <Link to="/forgot-password" className="login-alert-link">
                   Request a new password reset link
                 </Link>
+              )}
+            </div>
+          )}
+
+          {success && (
+            <div className="login-alert login-alert-success">
+              Password reset successfully! Redirecting to login page...
+            </div>
+          )}
+
+          {!success && resettoken && (
+            <form onSubmit={handleSubmit} className="login-form">
+              <div className="login-field">
+                <label htmlFor="reset-password">New Password</label>
+                <div className="login-input-wrap no-icon">
+                  <input
+                    id="reset-password"
+                    type="password"
+                    name="password"
+                    value={formData.password}
+                    onChange={handleChange}
+                    required
+                    placeholder="Enter new password"
+                    disabled={loading}
+                    minLength={6}
+                  />
+                </div>
               </div>
-            )}
-          </div>
-        )}
 
-        {success && (
-          <div
-            style={{
-              padding: '12px',
-              marginBottom: '20px',
-              backgroundColor: 'rgba(34, 197, 94, 0.1)',
-              color: '#22c55e',
-              borderRadius: 'var(--radius)',
-              fontSize: '14px',
-            }}
-          >
-            Password reset successfully! Redirecting to login page...
-          </div>
-        )}
+              <div className="login-field">
+                <label htmlFor="reset-confirm-password">Confirm Password</label>
+                <div className="login-input-wrap no-icon">
+                  <input
+                    id="reset-confirm-password"
+                    type="password"
+                    name="confirmPassword"
+                    value={formData.confirmPassword}
+                    onChange={handleChange}
+                    required
+                    placeholder="Confirm new password"
+                    disabled={loading}
+                    minLength={6}
+                  />
+                </div>
+              </div>
 
-        {!success && resettoken && (
-          <form onSubmit={handleSubmit}>
-            <div className="form-group">
-              <label className="form-label">New Password</label>
-              <input
-                type="password"
-                name="password"
-                className="form-input"
-                value={formData.password}
-                onChange={handleChange}
-                required
-                placeholder="Enter new password"
+              <button
+                type="submit"
+                className="login-submit-btn"
                 disabled={loading}
-                minLength={6}
-              />
+              >
+                {loading ? 'Resetting...' : 'Reset Password'}
+              </button>
+            </form>
+          )}
+
+          {!success && !resettoken && !error && (
+            <div style={{ textAlign: 'center', padding: '16px', color: '#64748b', fontSize: '13.5px' }}>
+              <p style={{ margin: 0 }}>Validating reset token...</p>
             </div>
+          )}
 
-            <div className="form-group">
-              <label className="form-label">Confirm Password</label>
-              <input
-                type="password"
-                name="confirmPassword"
-                className="form-input"
-                value={formData.confirmPassword}
-                onChange={handleChange}
-                required
-                placeholder="Confirm new password"
-                disabled={loading}
-                minLength={6}
-              />
-            </div>
-
-            <button
-              type="submit"
-              className="btn btn-primary"
-              style={{ width: '100%', marginTop: '8px' }}
-              disabled={loading}
-            >
-              {loading ? 'Resetting...' : 'Reset Password'}
-            </button>
-          </form>
-        )}
-
-        {!success && !resettoken && !error && (
-          <div style={{ textAlign: 'center', padding: '20px', color: 'var(--text-secondary)' }}>
-            <p>Loading reset token...</p>
+          <div className="login-card-footer">
+            <Link to="/login">← Back to Sign In</Link>
           </div>
-        )}
-
-        <div style={{ marginTop: '24px', textAlign: 'center', fontSize: '14px' }}>
-          <Link
-            to="/login"
-            style={{
-              color: 'var(--primary)',
-              textDecoration: 'none',
-            }}
-          >
-            Back to Login
-          </Link>
         </div>
       </div>
     </div>

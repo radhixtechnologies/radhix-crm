@@ -98,8 +98,11 @@ export const BrandingProvider = ({ children }) => {
 
   useEffect(() => {
     applyThemeToDOM(branding);
+  }, [applyThemeToDOM, branding]);
+
+  useEffect(() => {
     fetchBranding();
-  }, [applyThemeToDOM, fetchBranding]);
+  }, [fetchBranding]);
 
   const updateBranding = async (newSettings) => {
     try {

@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react';
+import { useCallback, useState, useEffect } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import {
     FiPhone, FiMail, FiMessageCircle, FiEdit, FiCalendar,
@@ -24,11 +24,7 @@ const DealDetails = () => {
     const [activeActivityTab, setActiveActivityTab] = useState('activities');
     const [refreshActivityTrigger, setRefreshActivityTrigger] = useState(0);
 
-    useEffect(() => {
-        fetchDeal();
-    }, [id]);
-
-    const fetchDeal = async () => {
+    const fetchDeal = useCallback(async () => {
         try {
             setLoading(true);
             const res = await salesService.getDeal(id);
@@ -40,7 +36,11 @@ const DealDetails = () => {
         } finally {
             setLoading(false);
         }
-    };
+    }, [id]);
+
+    useEffect(() => {
+        fetchDeal();
+    }, [fetchDeal, id]);
 
     const handleStageChange = async (newStage) => {
         try {

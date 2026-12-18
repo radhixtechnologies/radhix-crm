@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react';
+import { useCallback, useState, useEffect } from 'react';
 import { FiPlus } from 'react-icons/fi';
 import { useAuth } from '../../../context/AuthContext';
 import { employeeService } from '../../../services/employeeService';
@@ -16,13 +16,7 @@ const AttendanceTab = ({ employeeId }) => {
   const [startDate, setStartDate] = useState(new Date(Date.now() - 30 * 24 * 60 * 60 * 1000).toISOString().split('T')[0]);
   const [endDate, setEndDate] = useState(new Date().toISOString().split('T')[0]);
 
-  useEffect(() => {
-    if (employeeId) {
-      fetchAttendance();
-    }
-  }, [employeeId, startDate, endDate]);
-
-  const fetchAttendance = async () => {
+  const fetchAttendance = useCallback(async () => {
     try {
       setLoading(true);
       const response = await employeeService.getAttendance(employeeId, {
@@ -37,7 +31,13 @@ const AttendanceTab = ({ employeeId }) => {
     } finally {
       setLoading(false);
     }
-  };
+  }, [employeeId, endDate, startDate]);
+
+  useEffect(() => {
+    if (employeeId) {
+      fetchAttendance();
+    }
+  }, [employeeId, startDate, endDate, fetchAttendance]);
 
   const handleOldAttendanceAdded = async (_record, addedDate) => {
     const needsStart = addedDate && addedDate < startDate;

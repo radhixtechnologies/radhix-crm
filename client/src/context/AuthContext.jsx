@@ -1,3 +1,4 @@
+import { storageKey } from '../utils/stageQueue.mjs';
 import { createContext, useContext, useState, useEffect } from 'react';
 import { authService } from '../services/authService';
 
@@ -24,6 +25,8 @@ const SESSION_STORAGE_KEYS = [
 const clearSessionArtifacts = () => {
   try {
     SESSION_STORAGE_KEYS.forEach((key) => localStorage.removeItem(key));
+    sessionStorage.removeItem(storageKey);
+    sessionStorage.removeItem('crm:notification-reads:v1');
   } catch {
     // ignore storage errors
   }
@@ -59,14 +62,15 @@ export const AuthProvider = ({ children }) => {
           // Fetch logged-in user info from backend in background to keep data fresh
           const response = await authService.getMe();
 
-          if (response.success) {
+          if (response.success && token === localStorage.getItem('token')) {
             setUser(response.data);
             localStorage.setItem('user', JSON.stringify(response.data));
           }
-        } catch {
-          // Token invalid -> clear session storage artifacts
-          clearSessionArtifacts();
-          setUser(null);
+        } catch (error) {
+          if (error.response?.status === 401 && (!localStorage.getItem('token') || token === localStorage.getItem('token'))) {
+            clearSessionArtifacts();
+            setUser(null);
+          }
         }
       }
 
@@ -74,12 +78,18 @@ export const AuthProvider = ({ children }) => {
     };
 
     initAuth();
+    const sessionChanged = event => {
+      if (event.key !== 'token' && event.key !== null) return;
+      if (event.oldValue === event.newValue && event.key !== null) return;
+      window.location.reload();
+    };
+    window.addEventListener('storage', sessionChanged);
+    return () => window.removeEventListener('storage', sessionChanged);
   }, []);
 
-  const login = async (email, password) => {
+  const login = async (email, password, verificationCode) => {
     try {
-      const response = await authService.login(email, password);
-      console.log("Login response in context:", response);
+      const response = await authService.login(email, password, verificationCode);
 
       if (response.success) {
         // Clear any leftover suite/branding/impersonation cache from previous login
@@ -92,22 +102,55 @@ export const AuthProvider = ({ children }) => {
 
         setUser(response.data);
 
-        // Log user role info
-        console.log('🔐 Logged in as:', {
-          name: response.data.name,
-          email: response.data.email,
-          role: response.data.role?.name,
-          roleSlug: response.data.role?.slug,
-          modules: response.data.role?.modules,
-        });
       }
 
       return response;
     } catch (error) {
-      console.error("Login error in context:", error);
       return {
         success: false,
         message: error.response?.data?.message || "Login failed",
+      };
+    }
+  };
+
+  const signupWorkspace = async (workspaceData) => {
+    try {
+      const response = await authService.signupWorkspace(workspaceData);
+      if (response.success) {
+        clearSessionArtifacts();
+        localStorage.setItem('token', response.token);
+        if (response.sessionId) {
+          localStorage.setItem('sessionId', response.sessionId);
+        }
+        localStorage.setItem('user', JSON.stringify(response.data));
+        setUser(response.data);
+      }
+      return response;
+    } catch (error) {
+      return {
+        success: false,
+        message: error.response?.data?.message || 'Workspace signup failed',
+      };
+    }
+  };
+
+  const acceptInvite = async (token, payload) => {
+    try {
+      const response = await authService.acceptInvite(token, payload);
+      if (response.success) {
+        clearSessionArtifacts();
+        localStorage.setItem('token', response.token);
+        if (response.sessionId) {
+          localStorage.setItem('sessionId', response.sessionId);
+        }
+        localStorage.setItem('user', JSON.stringify(response.data));
+        setUser(response.data);
+      }
+      return response;
+    } catch (error) {
+      return {
+        success: false,
+        message: error.response?.data?.message || 'Unable to accept invitation',
       };
     }
   };
@@ -303,6 +346,8 @@ export const AuthProvider = ({ children }) => {
       value={{
         user,
         login,
+        signupWorkspace,
+        acceptInvite,
         logout,
         logoutAll,
         updateUser,

@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react';
+import { useCallback, useState, useEffect } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import { marketingService } from '../../services/marketingService';
 import Loader from '../../components/common/Loader';
@@ -27,11 +27,7 @@ const SegmentDetails = () => {
     const [refreshing, setRefreshing] = useState(false);
     const [activeTab, setActiveTab] = useState('all');
 
-    useEffect(() => {
-        fetchSegmentData();
-    }, [id]);
-
-    const fetchSegmentData = async () => {
+    const fetchSegmentData = useCallback(async () => {
         try {
             setLoading(true);
 
@@ -55,7 +51,11 @@ const SegmentDetails = () => {
         } finally {
             setLoading(false);
         }
-    };
+    }, [id]);
+
+    useEffect(() => {
+        fetchSegmentData();
+    }, [fetchSegmentData, id]);
 
     const handleRefresh = async () => {
         try {

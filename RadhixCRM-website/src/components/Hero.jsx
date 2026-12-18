@@ -3,6 +3,7 @@ import { Link } from "react-router-dom";
 import { gsap } from "gsap";
 import { useGSAP } from "@gsap/react";
 import heroCards from "../data/heroCards.json";
+import { getSignupUrl } from "../config/crmLinks";
 
 // Import images
 import hero1 from "../assets/hero1.jpg";
@@ -142,17 +143,17 @@ function Hero() {
 
                     {/* CTA Buttons */}
                     <div className="animate-item flex flex-col sm:flex-row gap-4">
-                        <Link
-                            to="/pricing"
+                        <a
+                            href={getSignupUrl("pro", "monthly")}
                             className="inline-flex justify-center items-center px-8 py-4 text-base font-bold text-white bg-indigo-600 rounded-2xl hover:bg-indigo-500 transition-all hover:-translate-y-1"
                         >
-                            Get Started Free
-                        </Link>
+                            Start 14-Day Free Trial
+                        </a>
                         <Link
-                            to="/contact-us"
+                            to="/pricing"
                             className="inline-flex justify-center items-center px-8 py-4 text-base font-bold text-white bg-white/10 border border-white/20 rounded-2xl backdrop-blur-md hover:bg-white/20 transition-all hover:-translate-y-1"
                         >
-                            Watch Demo
+                            View Plans &amp; Pricing
                         </Link>
                     </div>
 

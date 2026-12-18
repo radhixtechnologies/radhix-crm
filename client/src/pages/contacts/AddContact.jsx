@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react';
+import { useCallback, useState, useEffect } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { FiArrowLeft } from 'react-icons/fi';
 import { contactService } from '../../services/contactService';
@@ -13,13 +13,7 @@ const AddContact = () => {
     const [contact, setContact] = useState(null);
     const [fetching, setFetching] = useState(!!id);
 
-    useEffect(() => {
-        if (id) {
-            fetchContact();
-        }
-    }, [id]);
-
-    const fetchContact = async () => {
+    const fetchContact = useCallback(async () => {
         try {
             setFetching(true);
             const res = await contactService.getContact(id);
@@ -33,7 +27,13 @@ const AddContact = () => {
         } finally {
             setFetching(false);
         }
-    };
+    }, [id, navigate]);
+
+    useEffect(() => {
+        if (id) {
+            fetchContact();
+        }
+    }, [fetchContact, id]);
 
     const handleSubmit = async (data) => {
         try {

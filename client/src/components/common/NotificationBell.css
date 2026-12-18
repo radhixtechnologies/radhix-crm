@@ -18,8 +18,17 @@
 }
 
 .notification-bell-btn:hover {
-    background: #e5e7eb;
-    color: #111827;
+    background: #eef2ff;
+    color: #4f46e5;
+    transform: translateY(-1px);
+}
+
+.notification-bell-btn svg {
+    transition: transform 0.22s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.notification-bell-btn:hover svg {
+    transform: rotate(-10deg) scale(1.08);
 }
 
 .notification-badge {
@@ -38,6 +47,7 @@
     align-items: center;
     justify-content: center;
     border: 2px solid white;
+    animation: navUnreadPulse 2.2s infinite;
 }
 
 .notification-dropdown {

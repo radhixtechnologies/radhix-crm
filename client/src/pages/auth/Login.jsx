@@ -3,7 +3,7 @@ import { useNavigate, Link } from "react-router-dom";
 import { useAuth } from "../../context/AuthContext";
 
 import { MdEmail, MdLock, MdVisibility, MdVisibilityOff } from "react-icons/md";
-import { FiLogIn } from "react-icons/fi";
+import { FiCheckCircle, FiLogIn } from "react-icons/fi";
 import { IoShieldCheckmark } from "react-icons/io5";
 import "../../styles/forms.css";
 import "../../styles/globals.css";
@@ -15,6 +15,8 @@ const Login = () => {
     password: "",
     rememberMe: false,
   });
+  const [requiresCode, setRequiresCode] = useState(false);
+  const [code, setCode] = useState('');
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
   const [showPassword, setShowPassword] = useState(false);
@@ -23,6 +25,7 @@ const Login = () => {
 
   const handleChange = (e) => {
     const { name, value, type, checked } = e.target;
+    if (name === "email" || name === "password") { setCode(""); setRequiresCode(false); }
     setFormData({
       ...formData,
       [name]: type === "checkbox" ? checked : value,
@@ -36,8 +39,13 @@ const Login = () => {
     setLoading(true);
 
     try {
-      const response = await login(formData.email, formData.password);
-      console.log("Login response in Login component:", response);
+      const response = await login(formData.email, formData.password, code);
+      if (response?.requiresTwoFactor) {
+        setRequiresCode(true);
+        setCode('');
+        if (code) setError(response.message);
+        return;
+      }
 
       if (response && response.success) {
         // Wait a moment for context to update
@@ -50,7 +58,6 @@ const Login = () => {
         );
       }
     } catch (err) {
-      console.error("Login catch error:", err);
       setError(
         err.response?.data?.message ||
         err.message ||
@@ -63,326 +70,148 @@ const Login = () => {
 
   return (
     <div className="login-container">
-      {/* Dark Overlay */}
-      <div
-        style={{
-          position: "absolute",
-          top: 0,
-          left: 0,
-          right: 0,
-          bottom: 0,
-          backgroundColor: "rgba(0, 0, 0, 0.25)",
-          zIndex: 1,
-        }}
-      />
-
-      {/* Login Card - Overlaid on Image */}
-      <div className="login-card-wrapper">
-        <div
-          style={{
-            width: "100%",
-            maxWidth: "420px",
-          }}
-        >
-          {/* Header */}
-          <div
-            style={{
-              backgroundColor: "#3b82f6",
-              color: "white",
-              padding: "30px 24px",
-              borderRadius: "12px 12px 0 0",
-              textAlign: "center",
-              marginBottom: 0,
-            }}
-          >
+      <div className="login-split-shell">
+        <div className="login-hero-pane">
+          <div className="login-brand-bar">
             <img
               src="/radhix-logo.png"
               alt="Radhix Technologies"
-              style={{
-                height: "84px",
-                width: "auto",
-                background: "#fff",
-                borderRadius: "12px",
-                padding: "8px 18px",
-              }}
+              className="login-logo-pill"
             />
-            <p
-              style={{
-                fontSize: "14px",
-                margin: 0,
-                marginTop: "8px",
-                opacity: 0.95,
-              }}
-            >
-              Welcome back! Please sign in to your account.
-            </p>
+            <span className="login-edition-badge">Enterprise SaaS Platform</span>
           </div>
 
-          {/* Form Card */}
-          <div
-            style={{
-              backgroundColor: "#fdfbf7",
-              padding: "32px 24px",
-              borderRadius: "0 0 12px 12px",
-              boxShadow: "0 10px 40px rgba(0, 0, 0, 0.12)",
-            }}
-          >
-            {error && (
-              <div
-                style={{
-                  padding: "12px 14px",
-                  marginBottom: "20px",
-                  backgroundColor: "rgba(239, 68, 68, 0.1)",
-                  color: "#dc2626",
-                  borderRadius: "6px",
-                  fontSize: "13px",
-                  border: "1px solid rgba(239, 68, 68, 0.2)",
-                }}
-              >
-                {error}
-              </div>
-            )}
+          <h1>Run your entire revenue engine from one command center.</h1>
+          <p className="login-hero-subtitle">
+            Track daily team calling, automate lead follow-ups, generate GST invoices, and monitor
+            multi-industry operations in real time.
+          </p>
 
-            <form onSubmit={handleSubmit}>
-              {/* Email Field */}
-              <div style={{ marginBottom: "20px" }}>
-                <label
-                  style={{
-                    display: "block",
-                    marginBottom: "8px",
-                    fontSize: "13px",
-                    fontWeight: 600,
-                    color: "#374151",
-                  }}
-                >
-                  Email Address
-                </label>
-                <div
-                  style={{
-                    position: "relative",
-                    display: "flex",
-                    alignItems: "center",
-                  }}
-                >
-                  <MdEmail
-                    style={{
-                      position: "absolute",
-                      left: "14px",
-                      color: "#9ca3af",
-                      fontSize: "18px",
-                      pointerEvents: "none",
-                    }}
-                  />
-                  <input
-                    type="email"
-                    name="email"
-                    value={formData.email}
-                    onChange={handleChange}
-                    required
-                    placeholder="Email here"
-                    style={{
-                      width: "100%",
-                      padding: "11px 14px 11px 40px",
-                      fontSize: "13px",
-                      border: "1px solid #e5e7eb",
-                      borderRadius: "6px",
-                      backgroundColor: "#fafaf9",
-                      color: "#1f2937",
-                      transition: "all 0.3s ease",
-                      outline: "none",
-                    }}
-                    onFocus={(e) => {
-                      e.target.style.borderColor = "#3b82f6";
-                      e.target.style.backgroundColor = "#fff";
-                    }}
-                    onBlur={(e) => {
-                      e.target.style.borderColor = "#e5e7eb";
-                      e.target.style.backgroundColor = "#fafaf9";
-                    }}
-                  />
-                </div>
-              </div>
+          <ul className="login-feature-list">
+            <li>
+              <FiCheckCircle /> Daily Sales Activity, Call Tracking & Follow-up Timeline
+            </li>
+            <li>
+              <FiCheckCircle /> Multi-Industry Pipelines, Quotations & 18% GST Billing
+            </li>
+            <li>
+              <FiCheckCircle /> Role-Based Team Access, API Keys & Automated Reminders
+            </li>
+          </ul>
 
-              {/* Password Field */}
-              <div style={{ marginBottom: "16px" }}>
-                <label
-                  style={{
-                    display: "block",
-                    marginBottom: "8px",
-                    fontSize: "13px",
-                    fontWeight: 600,
-                    color: "#374151",
-                  }}
-                >
-                  Password
-                </label>
-                <div
-                  style={{
-                    position: "relative",
-                    display: "flex",
-                    alignItems: "center",
-                  }}
-                >
-                  <MdLock
-                    style={{
-                      position: "absolute",
-                      left: "14px",
-                      color: "#9ca3af",
-                      fontSize: "18px",
-                      pointerEvents: "none",
-                    }}
-                  />
-                  <input
-                    type={showPassword ? "text" : "password"}
-                    name="password"
-                    value={formData.password}
-                    onChange={handleChange}
-                    required
-                    placeholder="Password here"
-                    style={{
-                      width: "100%",
-                      padding: "11px 40px 11px 40px",
-                      fontSize: "13px",
-                      border: "1px solid #e5e7eb",
-                      borderRadius: "6px",
-                      backgroundColor: "#fafaf9",
-                      color: "#1f2937",
-                      transition: "all 0.3s ease",
-                      outline: "none",
-                    }}
-                    onFocus={(e) => {
-                      e.target.style.borderColor = "#3b82f6";
-                      e.target.style.backgroundColor = "#fff";
-                    }}
-                    onBlur={(e) => {
-                      e.target.style.borderColor = "#e5e7eb";
-                      e.target.style.backgroundColor = "#fafaf9";
-                    }}
-                  />
-                  <button
-                    type="button"
-                    onClick={() => setShowPassword(!showPassword)}
-                    style={{
-                      position: "absolute",
-                      right: "12px",
-                      background: "none",
-                      border: "none",
-                      cursor: "pointer",
-                      color: "#6b7280",
-                      fontSize: "18px",
-                      padding: "0",
-                      display: "flex",
-                      alignItems: "center",
-                      justifyContent: "center",
-                    }}
-                  >
-                    {showPassword ? (
-                      <MdVisibility size={18} />
-                    ) : (
-                      <MdVisibilityOff size={18} />
-                    )}
-                  </button>
-                </div>
-              </div>
+          <div className="login-trust-pill">
+            <IoShieldCheckmark size={16} color="#34d399" />
+            <span>256-bit TLS Encrypted Workspace • 2FA Ready</span>
+          </div>
+        </div>
 
-              {/* Remember Me */}
-              <div
-                style={{
-                  display: "flex",
-                  alignItems: "center",
-                  marginBottom: "24px",
-                  gap: "8px",
-                }}
-              >
+        <div className="login-auth-card">
+          <div className="login-mobile-brand">
+            <img
+              src="/radhix-logo.png"
+              alt="Radhix Technologies"
+              className="login-card-logo"
+            />
+          </div>
+
+          <div className="login-card-header">
+            <h2>Welcome back</h2>
+            <p>Sign in to access your team workspace</p>
+          </div>
+
+          {error && (
+            <div className="login-alert login-alert-error">
+              {error}
+            </div>
+          )}
+
+          <form onSubmit={handleSubmit} className="login-form">
+            <div className="login-field">
+              <label htmlFor="login-email">Email Address</label>
+              <div className="login-input-wrap">
+                <MdEmail className="login-input-icon" />
+                <input
+                  id="login-email"
+                  type="email"
+                  name="email"
+                  value={formData.email}
+                  onChange={handleChange}
+                  required
+                  placeholder="name@company.com"
+                />
+              </div>
+            </div>
+
+            <div className="login-field">
+              <label htmlFor="login-password">Password</label>
+              <div className="login-input-wrap">
+                <MdLock className="login-input-icon" />
+                <input
+                  id="login-password"
+                  type={showPassword ? "text" : "password"}
+                  name="password"
+                  value={formData.password}
+                  onChange={handleChange}
+                  required
+                  placeholder="Enter your password"
+                />
+                <button
+                  type="button"
+                  className="login-eye-btn"
+                  onClick={() => setShowPassword(!showPassword)}
+                  aria-label={showPassword ? "Hide password" : "Show password"}
+                >
+                  {showPassword ? <MdVisibility size={18} /> : <MdVisibilityOff size={18} />}
+                </button>
+              </div>
+            </div>
+
+            <div className="login-options-row">
+              <label className="login-remember-label" htmlFor="rememberMe">
                 <input
                   type="checkbox"
                   name="rememberMe"
                   id="rememberMe"
                   checked={formData.rememberMe}
                   onChange={handleChange}
-                  style={{
-                    width: "16px",
-                    height: "16px",
-                    cursor: "pointer",
-                  }}
                 />
-                <label
-                  htmlFor="rememberMe"
-                  style={{
-                    fontSize: "13px",
-                    color: "#6b7280",
-                    cursor: "pointer",
-                    margin: 0,
-                    fontWeight: 500,
-                  }}
-                >
-                  Remember me
-                </label>
-                <Link
-                  to="/forgot-password"
-                  style={{
-                    fontSize: "13px",
-                    color: "#3b82f6",
-                    textDecoration: "none",
-                    marginLeft: "auto",
-                    fontWeight: 500,
-                  }}
-                >
-                  Forgot password?
-                </Link>
-              </div>
-
-              {/* Sign In Button */}
-              <button
-                type="submit"
-                disabled={loading}
-                style={{
-                  width: "100%",
-                  padding: "11px 16px",
-                  backgroundColor: "#3b82f6",
-                  color: "white",
-                  fontSize: "14px",
-                  fontWeight: 600,
-                  border: "none",
-                  borderRadius: "6px",
-                  cursor: loading ? "not-allowed" : "pointer",
-                  transition: "all 0.3s ease",
-                  opacity: loading ? 0.7 : 1,
-                  display: "flex",
-                  alignItems: "center",
-                  justifyContent: "center",
-                  gap: "8px",
-                }}
-                onMouseEnter={(e) => {
-                  if (!loading) e.target.style.backgroundColor = "#2563eb";
-                }}
-                onMouseLeave={(e) => {
-                  e.target.style.backgroundColor = "#3b82f6";
-                }}
-              >
-                {!loading && <FiLogIn size={16} />}
-                {loading ? "Signing in..." : "Sign In"}
-              </button>
-            </form>
-
-            {/* Footer Text */}
-            <div
-              style={{
-                marginTop: "20px",
-                paddingTop: "16px",
-                borderTop: "1px solid #e5e7eb",
-                textAlign: "center",
-                fontSize: "12px",
-                color: "#6b7280",
-                display: "flex",
-                alignItems: "center",
-                justifyContent: "center",
-                gap: "6px",
-              }}
-            >
-              <IoShieldCheckmark size={14} color="#10b981" />
-              <p style={{ margin: 0 }}>Your data is secure with us</p>
+                <span>Remember me</span>
+              </label>
+              <Link to="/forgot-password" className="login-forgot-link">
+                Forgot password?
+              </Link>
             </div>
+
+            {requiresCode && (
+              <div className="login-2fa-box">
+                <label htmlFor="login-2fa-code">Authenticator or recovery code</label>
+                <input
+                  id="login-2fa-code"
+                  autoFocus
+                  required
+                  autoComplete="one-time-code"
+                  maxLength={32}
+                  value={code}
+                  onChange={(event) => setCode(event.target.value.trim())}
+                  placeholder="Enter 6-digit code"
+                />
+              </div>
+            )}
+
+            <button type="submit" disabled={loading} className="login-submit-btn">
+              {!loading && <FiLogIn size={16} />}
+              {loading ? "Signing in..." : requiresCode ? "Verify and sign in" : "Sign In"}
+            </button>
+          </form>
+
+          <div className="login-card-footer">
+            <span>New business? </span>
+            <Link to="/signup">Start 14-Day Free Trial →</Link>
+          </div>
+
+          <div className="login-security-footnote">
+            <IoShieldCheckmark size={14} color="#10b981" />
+            <span>Your workspace data is protected & encrypted</span>
           </div>
         </div>
       </div>

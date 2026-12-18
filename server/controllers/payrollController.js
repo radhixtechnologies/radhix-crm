@@ -18,9 +18,9 @@ const resolveEmployeeForUser = async (req, requestedEmployeeId) => {
 	return Employee.findOne(await applyTenantScope(empQuery, req.user, 'employee'));
 };
 
-const list = async (req, res) => {
+const list = async (req, res, personal = false) => {
 	try {
-		const isAdmin = isPayrollAdmin(req.user);
+		const isAdmin = !personal && isPayrollAdmin(req.user);
 		let employeeId = isAdmin ? req.query.employeeId : null;
 
 		if (employeeId && !mongoose.isValidObjectId(employeeId)) {
@@ -52,7 +52,13 @@ const list = async (req, res) => {
 			'attendance'
 		);
 
-		let slips = await Payroll.find(payrollFilter)
+		const { month, year, status } = req.query;
+		if (month && !/^(0?[1-9]|1[0-2])$/.test(month)) return res.status(400).json({ success: false, message: 'Invalid month' });
+		if (year && !/^[1-9][0-9]{3}$/.test(year)) return res.status(400).json({ success: false, message: 'Invalid year' });
+		if (month) payrollFilter.month = Number(month);
+		if (year) payrollFilter.year = Number(year);
+		if (status) payrollFilter.status = String(status);
+		const slips = await Payroll.find(payrollFilter)
 			.populate({
 				path: 'employee',
 				select: 'employeeId department designation employmentType salary salaryStructure user',
@@ -60,72 +66,19 @@ const list = async (req, res) => {
 			})
 			.sort({ year: -1, month: -1 });
 
-		// If no slips exist yet for this employee, create recent slips using employee work details/salary
-		if ((!slips || slips.length === 0) && employeeId) {
-			const emp = await Employee.findOne(
-				await applyTenantScope({ _id: employeeId, deletedAt: null }, req.user, 'employee')
-			).populate('user', 'name email');
-			if (emp && emp.salary) {
-				const monthlyGross = Math.round(emp.salary / 12);
-				const basic = Math.round(monthlyGross * 0.5);
-				const pf = Math.round(basic * 0.12);
-				const deductions = pf;
-				const netSalary = monthlyGross - deductions;
-
-				const now = new Date();
-				const currentYear = now.getFullYear();
-				const currentMonth = now.getMonth() + 1;
-				const prevMonth = currentMonth === 1 ? 12 : currentMonth - 1;
-				const prevYear = currentMonth === 1 ? currentYear - 1 : currentYear;
-
-				await Payroll.findOneAndUpdate(
-					{ employee: emp._id, month: prevMonth, year: prevYear },
-					{
-						employee: emp._id,
-						month: prevMonth,
-						year: prevYear,
-						basicSalary: basic,
-						grossSalary: monthlyGross,
-						deductions,
-						netSalary,
-						status: 'paid',
-						paidAt: new Date(prevYear, prevMonth - 1, 28)
-					},
-					{ upsert: true, new: true }
-				);
-
-				await Payroll.findOneAndUpdate(
-					{ employee: emp._id, month: currentMonth, year: currentYear },
-					{
-						employee: emp._id,
-						month: currentMonth,
-						year: currentYear,
-						basicSalary: basic,
-						grossSalary: monthlyGross,
-						deductions,
-						netSalary,
-						status: 'processed'
-					},
-					{ upsert: true, new: true }
-				);
-
-				slips = await Payroll.find({ employee: emp._id })
-					.populate({
-						path: 'employee',
-						select: 'employeeId department designation employmentType salary salaryStructure user',
-						populate: { path: 'user', select: 'name email' }
-					})
-					.sort({ year: -1, month: -1 });
-			}
-		}
-
-		res.json({ success: true, data: slips });
+		const search = String(req.query.search || '').trim().toLowerCase();
+		const data = search ? slips.filter(slip => {
+			const label = new Date(Date.UTC(slip.year, slip.month - 1, 1)).toLocaleString('en-US', { month: 'long', timeZone: 'UTC' });
+			return [label, slip.year, slip.status, slip.employee?.employeeId, slip.employee?.user?.name]
+				.join(' ').toLowerCase().includes(search);
+		}) : slips;
+		res.json({ success: true, data });
 	} catch (error) {
 		res.status(500).json({ success: false, message: error.message });
 	}
 };
 
-exports.getSalarySlips = list;
+exports.getSalarySlips = (req, res) => list(req, res, true);
 exports.getSalarySlip = async (req, res) => {
 	try {
 		if (!mongoose.isValidObjectId(req.params.id)) {
@@ -159,6 +112,9 @@ exports.createSalarySlip = async (req, res) => {
 
 		const month = Number(req.body.month);
 		const year = Number(req.body.year);
+		if (!Number.isInteger(month) || month < 1 || month > 12 || !Number.isInteger(year) || year < 1000 || year > 9999) {
+			return res.status(400).json({ success: false, message: 'Invalid salary period' });
+		}
 		const structure = await SalaryStructure.findOne({ employee: employee._id, isActive: true }).sort({ effectiveFrom: -1 });
 		const earnings = req.body.earnings;
 		const submittedDeductions = req.body.deductions;
@@ -170,13 +126,17 @@ exports.createSalarySlip = async (req, res) => {
 			? Object.values(submittedDeductions).reduce((total, value) => total + Number(value || 0), 0)
 			: Number(structure?.deductions || 0);
 
+		if (![basicSalary, grossSalary, deductions].every(n => Number.isFinite(n) && n >= 0) || deductions > grossSalary) {
+			return res.status(400).json({ success: false, message: 'Check salary and deduction amounts' });
+		}
 		const slip = await Payroll.findOneAndUpdate(
-			{ employee: employee._id, month, year },
+			{ employee: employee._id, month, year, status: { $ne: 'paid' } },
 			{ employee: employee._id, month, year, basicSalary, grossSalary, deductions, netSalary: grossSalary - deductions, status: 'processed' },
 			{ upsert: true, new: true, runValidators: true }
 		);
 		res.status(201).json({ success: true, data: slip });
 	} catch (error) {
+		if (error.code === 11000) return res.status(409).json({ success: false, message: 'A paid or conflicting slip already exists for this period.' });
 		res.status(400).json({ success: false, message: error.message });
 	}
 };
@@ -322,7 +282,7 @@ exports.getPayrollEmployees = async (req, res) => {
 		res.status(500).json({ success: false, message: error.message });
 	}
 };
-exports.getAllSalarySlips = list;
+exports.getAllSalarySlips = (req, res) => list(req, res);
 exports.getSalarySlipCalculation = async (req, res) => {
 	try {
 		if (!mongoose.isValidObjectId(req.params.employeeId)) {

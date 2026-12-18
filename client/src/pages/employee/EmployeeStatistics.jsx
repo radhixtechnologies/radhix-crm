@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react';
+import { useCallback, useState, useEffect } from 'react';
 import { employeeService } from '../../services/employeeService';
 import { useAuth } from '../../context/AuthContext';
 import Loader from '../../components/common/Loader';
@@ -14,13 +14,7 @@ const EmployeeStatistics = () => {
     department: '',
   });
 
-  useEffect(() => {
-    if (isAdmin || isSuperAdmin) {
-      fetchStatistics();
-    }
-  }, [filters, isAdmin, isSuperAdmin]);
-
-  const fetchStatistics = async () => {
+  const fetchStatistics = useCallback(async () => {
     try {
       setLoading(true);
       const params = {};
@@ -37,7 +31,13 @@ const EmployeeStatistics = () => {
     } finally {
       setLoading(false);
     }
-  };
+  }, [filters.department, filters.year]);
+
+  useEffect(() => {
+    if (isAdmin || isSuperAdmin) {
+      fetchStatistics();
+    }
+  }, [fetchStatistics, filters, isAdmin, isSuperAdmin]);
 
   if (!isAdmin && !isSuperAdmin) {
     return (

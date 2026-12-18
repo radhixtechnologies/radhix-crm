@@ -201,7 +201,7 @@ const ExpenseTable = ({
             Showing {pagination.total === 0 ? 0 : (pagination.page - 1) * pagination.limit + 1}
             {'–'}{Math.min(pagination.page * pagination.limit, pagination.total)} of {pagination.total}
           </span>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap', maxWidth: '100%' }}>
             <label htmlFor="expense-page-size">Rows</label>
             <select
               id="expense-page-size"

@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react';
+import { useCallback, useState, useEffect } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import { FiCalendar, FiClock, FiMapPin, FiUsers, FiVideo, FiPhone } from 'react-icons/fi';
 import { hrmService } from '../../../services/hrmService';
@@ -20,11 +20,7 @@ const InterviewScheduling = () => {
     interviewers: [{ name: '', email: '', role: '' }],
   });
 
-  useEffect(() => {
-    fetchApplicant();
-  }, [id]);
-
-  const fetchApplicant = async () => {
+  const fetchApplicant = useCallback(async () => {
     try {
       const res = await hrmService.getApplicant(id);
       if (res.data.success) {
@@ -35,7 +31,11 @@ const InterviewScheduling = () => {
     } finally {
       setLoading(false);
     }
-  };
+  }, [id]);
+
+  useEffect(() => {
+    fetchApplicant();
+  }, [fetchApplicant, id]);
 
   const handleSubmit = async (e) => {
     e.preventDefault();

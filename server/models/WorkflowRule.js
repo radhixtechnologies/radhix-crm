@@ -36,6 +36,9 @@ const workflowRuleSchema = new mongoose.Schema(
       ],
     },
     actionConfig: {
+      stage: { type: String, enum: ['', 'new', 'contacted', 'qualified', 'converted', 'lost'], default: '' },
+      minScore: { type: Number, min: 0, max: 100, default: 0 },
+      minValue: { type: Number, min: 0, default: 50000 },
       followUpHours: { type: Number, default: 24 }, // e.g. schedule follow-up 24 hrs later
       targetTemperature: { type: String, enum: ['cold', 'warm', 'hot', 'qualified'], default: 'hot' },
       notificationTitle: { type: String, default: '' },

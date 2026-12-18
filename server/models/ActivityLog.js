@@ -13,7 +13,7 @@ const activityLogSchema = new mongoose.Schema({
   },
   module: {
     type: String,
-    enum: ['employee', 'finance', 'sales', 'hrm', 'auth', 'settings'],
+    enum: ['employee', 'finance', 'sales', 'marketing', 'hrm', 'auth', 'settings'],
     required: true,
   },
   entity: {

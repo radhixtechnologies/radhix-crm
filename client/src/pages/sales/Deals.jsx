@@ -1,4 +1,5 @@
-import { useState, useEffect, useRef } from 'react';
+import SavedFilters from '../../components/common/SavedFilters';
+import { useState, useEffect, useCallback, useRef } from 'react';
 import { FiPlus, FiSearch, FiFilter, FiDownload, FiChevronDown, FiChevronUp, FiTarget, FiCheckCircle, FiXCircle, FiTrendingUp } from 'react-icons/fi';
 import { salesService, normalizeSalesListResponse } from '../../services/salesService';
 import DealTable from '../../components/Sales/DealTable';
@@ -41,19 +42,10 @@ const Deals = () => {
     }, [searchQuery]);
 
     // Initial load
-    useEffect(() => {
-        fetchDeals(true);
-        // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, []);
 
-    // Fetch when search or filters change
-    useEffect(() => {
-        if (!initialLoading) {
-            fetchDeals(false);
-        }
-    }, [debouncedSearch, activeFilters, pagination.page]);
-
-    const fetchDeals = async (isInitialLoad = false) => {
+    const requestId = useRef(0);
+    const fetchDeals = useCallback(async (isInitialLoad = false) => {
+        const id = ++requestId.current;
         try {
             if (isInitialLoad) setInitialLoading(true);
             else setLoading(true);
@@ -66,6 +58,7 @@ const Deals = () => {
             };
 
             const res = await salesService.getDeals(params);
+            if (id !== requestId.current) return;
             const normalized = normalizeSalesListResponse(res);
             if (normalized.success) {
                 setDeals(normalized.data || []);
@@ -78,12 +71,20 @@ const Deals = () => {
                 }));
             }
         } catch (error) {
+            if (id !== requestId.current) return;
             console.error('Error fetching deals:', error);
         } finally {
-            if (isInitialLoad) setInitialLoading(false);
-            else setLoading(false);
+            if (id === requestId.current) {
+                setInitialLoading(false);
+                setLoading(false);
+            }
         }
-    };
+    }, [debouncedSearch, activeFilters, pagination.page, pagination.limit]);
+
+    useEffect(() => {
+        fetchDeals(requestId.current === 0);
+        return () => { requestId.current += 1; };
+    }, [fetchDeals]);
 
     const handleApplyFilters = () => {
         setActiveFilters(filterInputs);
@@ -92,6 +93,7 @@ const Deals = () => {
 
     const handleClearFilters = () => {
         const resetState = { sortBy: 'newest', stage: '', owner: '' };
+        setPagination(prev => ({ ...prev, page: 1 }));
         setFilterInputs(resetState);
         setActiveFilters(resetState);
         setSearchQuery('');
@@ -191,8 +193,21 @@ const Deals = () => {
                 </div>
             </div>
 
+            <SavedFilters
+              screen="deals"
+              filters={activeFilters}
+              onApply={next => {
+                setFilterInputs(next);
+                setActiveFilters(next);
+                setSearchQuery('');
+                setDebouncedSearch('');
+                setShowFilters(false);
+                setPagination(prev => ({ ...prev, page: 1 }));
+                setSelectedDeals([]);
+              }}
+            />
             {/* Stats Cards */}
-            <div style={{
+            <div className="workspace-metrics" style={{
                 display: 'grid',
                 gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))',
                 gap: '16px',
@@ -339,7 +354,10 @@ const Deals = () => {
                         type="text"
                         placeholder="Search deals..."
                         value={searchQuery}
-                        onChange={(e) => setSearchQuery(e.target.value)}
+                        onChange={(e) => {
+                            setPagination(prev => ({ ...prev, page: 1 }));
+                            setSearchQuery(e.target.value);
+                        }}
                     />
                 </div>
             </div>

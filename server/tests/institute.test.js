@@ -158,6 +158,7 @@ describe('Institute Admissions MVP Test Suite', () => {
 
       // Create test course & batch
       testCourse = await Course.create({
+        createdBy: testUser._id,
         name: 'Data Science Bootcamp',
         code: `DS-${Date.now()}`,
         duration: '6 Months',
@@ -165,6 +166,7 @@ describe('Institute Admissions MVP Test Suite', () => {
       });
 
       testBatch = await Batch.create({
+        createdBy: testUser._id,
         name: 'Batch Alpha',
         course: testCourse._id,
         startDate: new Date('2026-07-01'),
@@ -175,6 +177,7 @@ describe('Institute Admissions MVP Test Suite', () => {
 
       // Create test lead inquiry
       testLead = await Lead.create({
+        createdBy: testUser._id,
         name: 'Rohan Sharma',
         phone: '9876543210',
         email: 'rohan.sharma@example.com',
@@ -239,6 +242,7 @@ describe('Institute Admissions MVP Test Suite', () => {
       if (mongoose.connection.readyState !== 1) return t.skip('Database offline');
 
       const tightBatch = await Batch.create({
+        createdBy: testUser._id,
         name: 'Single Seat Batch',
         course: testCourse._id,
         startDate: new Date('2026-08-01'),
@@ -289,6 +293,7 @@ describe('Institute Admissions MVP Test Suite', () => {
       if (mongoose.connection.readyState !== 1) return t.skip('Database offline');
 
       const lead = await Lead.create({
+        createdBy: testUser._id,
         name: 'Proxy Lead',
         phone: '9555555555',
         email: 'proxy.lead@example.com',
@@ -481,6 +486,7 @@ describe('Institute Admissions MVP Test Suite', () => {
       if (mongoose.connection.readyState !== 1) return t.skip('Database offline');
 
       const lead = await Lead.create({
+        createdBy: testUser._id,
         name: 'Amit Patel',
         phone: '9444444444',
         email: 'amit.patel@example.com',

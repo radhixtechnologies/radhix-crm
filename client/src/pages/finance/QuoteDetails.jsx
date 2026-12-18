@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useCallback, useState, useEffect } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import axios from 'axios';
 import '../../styles/finance/quoteDetails.css';
@@ -11,11 +11,7 @@ const QuoteDetails = () => {
     const [loading, setLoading] = useState(true);
     const [actionLoading, setActionLoading] = useState(false);
 
-    useEffect(() => {
-        fetchQuoteDetails();
-    }, [id]);
-
-    const fetchQuoteDetails = async () => {
+    const fetchQuoteDetails = useCallback(async () => {
         try {
             const token = localStorage.getItem('token');
             const response = await axios.get(`${API_URL}/finance/quotes/${id}`, {
@@ -27,7 +23,11 @@ const QuoteDetails = () => {
             console.error('Error fetching quote details:', error);
             setLoading(false);
         }
-    };
+    }, [id]);
+
+    useEffect(() => {
+        fetchQuoteDetails();
+    }, [fetchQuoteDetails, id]);
 
     const handleSendQuote = async () => {
         if (!window.confirm('Are you sure you want to send this quote to the customer?')) return;

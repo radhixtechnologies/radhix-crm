@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef } from 'react';
+import { useCallback, useState, useEffect, useRef } from 'react';
 import { FiChevronLeft, FiChevronRight, FiPlus, FiClock, FiMapPin, FiUser, FiFilter, FiChevronDown, FiChevronUp, FiCalendar as FiCalendarIcon, FiUsers as FiUsersIcon, FiCheckSquare, FiSun } from 'react-icons/fi';
 import { calendarService } from '../services/calendarService';
 import '../styles/employee/timesheets.css';
@@ -29,10 +29,6 @@ const Calendar = () => {
         status: '',
         priority: ''
     });
-
-    useEffect(() => {
-        fetchActivities();
-    }, [currentDate]);
 
     // Apply Filters Effect
     useEffect(() => {
@@ -82,7 +78,7 @@ const Calendar = () => {
         return count;
     };
 
-    const fetchActivities = async () => {
+    const fetchActivities = useCallback(async () => {
         setLoading(true);
         try {
             // Calculate date range: Previous month start to Next month end to cover all views comfortably
@@ -120,13 +116,11 @@ const Calendar = () => {
         } finally {
             setLoading(false);
         }
-    };
+    }, [currentDate]);
 
-    
-
-    
-
-    
+    useEffect(() => {
+        fetchActivities();
+    }, [currentDate, fetchActivities]);
 
     const getCalendarTitle = () => {
         if (view === 'day') {
@@ -444,7 +438,7 @@ const Calendar = () => {
             </div>
 
             {/* Stats Cards */}
-            <div style={{
+            <div className="workspace-metrics" style={{
                 display: 'grid',
                 gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))',
                 gap: '16px',

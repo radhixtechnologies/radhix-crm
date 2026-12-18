@@ -1,20 +1,12 @@
 import api, { SERVER_ORIGIN } from './api';
+import { saveEmployee } from './saveEmployee.mjs';
 
 export const employeeService = {
   getEmployees: (params) => api.get('/employees', { params }),
   getMyProfile: () => api.get('/employees/me'),
   getEmployee: (id) => api.get(`/employees/${id}`),
-  createEmployee: async (data) => {
-    console.log('Creating employee with data:', data);
-    try {
-      const response = await api.post('/employees', data);
-      return response;
-    } catch (error) {
-      console.error('Error in createEmployee service:', error);
-      throw error;
-    }
-  },
-  updateEmployee: (id, data) => api.put(`/employees/${id}`, data),
+  createEmployee: (data) => api.post('/employees', data),
+  updateEmployee: (id, data) => saveEmployee(api, id, data),
   deleteEmployee: (id) => api.delete(`/employees/${id}`),
 
   // Documents

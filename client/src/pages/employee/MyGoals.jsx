@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react';
+import { useCallback, useState, useEffect } from 'react';
 import { useAuth } from '../../context/AuthContext';
 import { employeeService } from '../../services/employeeService';
 import { FiTarget, FiPlus, FiCalendar } from 'react-icons/fi';
@@ -18,29 +18,19 @@ const MyGoals = () => {
   const [employeeId, setEmployeeId] = useState(null);
   const [statusFilter, setStatusFilter] = useState('');
 
-  useEffect(() => {
-    fetchEmployee();
-  }, []);
-
-  useEffect(() => {
-    if (employeeId) {
-      fetchGoals();
-    }
-  }, [employeeId, statusFilter]);
-
-  const fetchEmployee = async () => {
+  const fetchEmployee = useCallback(async () => {
     try {
       const response = await employeeService.getEmployees();
       if (response.data.success && response.data.data.length > 0) {
         const userId = user?._id || user?.id;
         const userIdString = userId?.toString();
-        
+
         const emp = response.data.data.find(e => {
           const empUserId = e.user?._id || e.user?.id;
           const empUserIdString = empUserId?.toString();
           return empUserIdString === userIdString;
         });
-        
+
         if (emp) {
           setEmployeeId(emp._id);
         }
@@ -48,9 +38,13 @@ const MyGoals = () => {
     } catch (error) {
       console.error('Error fetching employee:', error);
     }
-  };
+  }, [user?._id, user?.id]);
 
-  const fetchGoals = async () => {
+  useEffect(() => {
+    fetchEmployee();
+  }, [fetchEmployee]);
+
+  const fetchGoals = useCallback(async () => {
     if (!employeeId) return;
 
     try {
@@ -68,7 +62,13 @@ const MyGoals = () => {
     } finally {
       setLoading(false);
     }
-  };
+  }, [employeeId, statusFilter]);
+
+  useEffect(() => {
+    if (employeeId) {
+      fetchGoals();
+    }
+  }, [employeeId, fetchGoals, statusFilter]);
 
   const getFilteredGoals = (status) => {
     if (!status) return goals;

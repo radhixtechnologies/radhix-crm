@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react';
+import { useCallback, useState, useEffect } from 'react';
 import { employeeService } from '../../../services/employeeService';
 
 import LeaveCard from '../../../components/Employees/LeaveCard';
@@ -8,13 +8,7 @@ const LeaveTab = ({ employeeId }) => {
   const [leaves, setLeaves] = useState([]);
   const [loading, setLoading] = useState(true);
 
-  useEffect(() => {
-    if (employeeId) {
-      fetchLeaves();
-    }
-  }, [employeeId]);
-
-  const fetchLeaves = async () => {
+  const fetchLeaves = useCallback(async () => {
     try {
       setLoading(true);
       const response = await employeeService.getLeaves();
@@ -27,7 +21,13 @@ const LeaveTab = ({ employeeId }) => {
     } finally {
       setLoading(false);
     }
-  };
+  }, [employeeId]);
+
+  useEffect(() => {
+    if (employeeId) {
+      fetchLeaves();
+    }
+  }, [employeeId, fetchLeaves]);
 
   if (loading) {
     return <div style={{ textAlign: 'center', padding: '40px' }}>Loading leaves...</div>;

@@ -1,466 +1,175 @@
-import { useState, useEffect, useRef, useCallback } from 'react';
-import { reportService } from '../../services/reportService';
-import Loader from '../../components/common/Loader';
-import { FiBarChart2, FiPieChart, FiTrendingUp, FiCalendar, FiFilter, FiChevronDown, FiChevronUp, FiX } from 'react-icons/fi';
-import {
-    BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, Legend, ResponsiveContainer,
-    PieChart, Pie, Cell
-} from 'recharts';
-import { formatCurrency } from '../../utils/format';
-import '../../styles/employee/timesheets.css';
+import { useState, useEffect } from 'react';
+import { BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer, CartesianGrid, PieChart, Pie, Cell } from 'recharts';
+import { FiDownload, FiPrinter, FiRefreshCw } from 'react-icons/fi';
+import { useAuth } from '../../context/AuthContext';
+import { reportService as api } from '../../services/reportService';
+import { csv, previousRange, isoDay, total } from './reportTools.mjs';
+import './reports.css';
 
-const ReportsDashboard = () => {
-    const [loading, setLoading] = useState(true);
-
-    const [showFilters, setShowFilters] = useState(false);
-    const filterRef = useRef(null);
-    const buttonRef = useRef(null);
-
-    // UI State for inputs
-    const [filterInputs, setFilterInputs] = useState({
-        reportType: 'sales', // sales, leads, marketing
-        dateFrom: '',
-        dateTo: ''
-    });
-
-    const [activeFilters, setActiveFilters] = useState({
-        reportType: 'sales',
-        dateFrom: '',
-        dateTo: ''
-    });
-
-    const [salesData, setSalesData] = useState([]);
-    const [leadData, setLeadData] = useState([]);
-    const [marketingData, setMarketingData] = useState([]);
-    const [reportErrors, setReportErrors] = useState({});
-
-    const fetchReports = useCallback(async (filters = activeFilters) => {
-        try {
-            setLoading(true);
-            const params = {
-                ...(filters.dateFrom ? { startDate: filters.dateFrom } : {}),
-                ...(filters.dateTo ? { endDate: filters.dateTo } : {}),
-            };
-
-            const [salesRes, leadsRes, marketingRes] = await Promise.all([
-                reportService.getSalesPerformance(params).catch(error => ({ data: { success: false, message: error.response?.data?.message || error.message } })),
-                reportService.getLeadConversion(params).catch(error => ({ data: { success: false, message: error.response?.data?.message || error.message } })),
-                reportService.getMarketingROI(params).catch(error => ({ data: { success: false, message: error.response?.data?.message || error.message } })),
-            ]);
-
-            const sales = Array.isArray(salesRes.data?.data) ? salesRes.data.data : [];
-            const leads = Array.isArray(leadsRes.data?.data) ? leadsRes.data.data : [];
-            const campaigns = Array.isArray(marketingRes.data?.data) ? marketingRes.data.data : [];
-            setSalesData(sales);
-            setLeadData(leads.map(source => ({ ...source, name: source.name || source._id })));
-            setMarketingData(campaigns);
-            setReportErrors({
-                sales: salesRes.data?.success ? '' : salesRes.data?.message || 'Sales report could not be loaded.',
-                leads: leadsRes.data?.success ? '' : leadsRes.data?.message || 'Lead report could not be loaded.',
-                marketing: marketingRes.data?.success ? '' : marketingRes.data?.message || 'Marketing report could not be loaded.',
-            });
-        } catch (error) {
-            console.error('Error fetching reports:', error);
-        } finally {
-            setLoading(false);
-        }
-    }, [activeFilters]);
-
-    useEffect(() => {
-        fetchReports(activeFilters);
-    }, [activeFilters, fetchReports]);
-
-    const handleApplyFilters = () => {
-        setActiveFilters(filterInputs);
-    };
-
-    const handleClearFilters = () => {
-        const resetState = { reportType: 'sales', dateFrom: '', dateTo: '' };
-        setFilterInputs(resetState);
-        setActiveFilters(resetState);
-    };
-
-    const getActiveCount = () => {
-        let count = 0;
-        if (filterInputs.dateFrom) count++;
-        if (filterInputs.dateTo) count++;
-        return count;
-    };
-
-    const COLORS = ['#0088FE', '#00C49F', '#FFBB28', '#FF8042', '#8884d8'];
-
-    return (
-        <div className="timesheets-list-page">
-            {/* Header Row */}
-            <div className="timesheets-page-header">
-                <div className="header-title-group">
-                    <h1 className="page-title">Reports & Analytics</h1>
-                    <p className="page-subtitle">Unified insights across Sales, Marketing, and Leads</p>
-                </div>
-                <div className="header-actions">
-                    <button
-                        ref={buttonRef}
-                        className="btn filter-btn-mobile"
-                        onClick={() => setShowFilters(!showFilters)}
-                        style={{
-                            display: 'none',
-                            alignItems: 'center',
-                            gap: '8px',
-                            minWidth: '100px',
-                            justifyContent: 'center',
-                            background: showFilters ? '#eff6ff' : 'white',
-                            border: showFilters ? '1px solid #3b82f6' : '1px solid #d1d5db',
-                            color: showFilters ? '#2563eb' : '#374151',
-                            transition: 'all 0.2s'
-                        }}
-                    >
-                        <FiFilter style={{ color: showFilters ? '#2563eb' : '#6b7280' }} />
-                        <span style={{ fontWeight: 500 }}>Filters</span>
-                        {showFilters ? <FiChevronUp /> : <FiChevronDown />}
-                        {(getActiveCount() > 0) && (
-                            <span style={{
-                                background: '#3b82f6',
-                                color: 'white',
-                                padding: '1px 6px',
-                                borderRadius: '10px',
-                                fontSize: '10px',
-                                fontWeight: 700
-                            }}>
-                                {getActiveCount()}
-                            </span>
-                        )}
-                    </button>
-                </div>
-            </div>
-
-            {/* Toolbar Container - Relative for Filter Panel positioning */}
-            <div style={{ position: 'relative', zIndex: 50 }}>
-                {/* 1. Main Toolbar Row (Desktop) */}
-                <div className="toolbar-desktop" style={{ display: 'flex', justifyContent: 'flex-end' }}>
-                    {/* Right: Filter Toggle */}
-                    <button
-                        ref={buttonRef}
-                        className="btn"
-                        onClick={() => setShowFilters(!showFilters)}
-                        style={{
-                            display: 'flex',
-                            alignItems: 'center',
-                            gap: '8px',
-                            minWidth: '100px',
-                            justifyContent: 'center',
-                            background: showFilters ? '#eff6ff' : 'white',
-                            border: showFilters ? '1px solid #3b82f6' : '1px solid #d1d5db',
-                            color: showFilters ? '#2563eb' : '#374151',
-                            transition: 'all 0.2s'
-                        }}
-                    >
-                        <FiFilter style={{ color: showFilters ? '#2563eb' : '#6b7280' }} />
-                        <span style={{ fontWeight: 500 }}>Filters</span>
-                        {showFilters ? <FiChevronUp /> : <FiChevronDown />}
-                        {(getActiveCount() > 0) && (
-                            <span style={{
-                                background: '#3b82f6',
-                                color: 'white',
-                                padding: '1px 6px',
-                                borderRadius: '10px',
-                                fontSize: '10px',
-                                fontWeight: 700
-                            }}>
-                                {getActiveCount()}
-                            </span>
-                        )}
-                    </button>
-                </div>
-
-                {/* 2. Filter Panel (Absolute Overlay) */}
-                {showFilters && (
-                    <div className="filter-panel-overlay fade-in" ref={filterRef} style={{
-                        position: 'absolute',
-                        top: '100%',
-                        right: '0',
-                        width: '320px',
-                        background: '#f9fafb',
-                        padding: '24px',
-                        marginTop: '8px',
-                        border: '1px solid #e5e7eb',
-                        borderRadius: '12px',
-                        boxShadow: '0 20px 25px -5px rgba(0, 0, 0, 0.1), 0 10px 10px -5px rgba(0, 0, 0, 0.04)',
-                        zIndex: 2000,
-                        display: 'flex',
-                        flexDirection: 'column',
-                        gap: '24px'
-                    }}>
-                        <div style={{ display: 'flex', flexDirection: 'column', gap: '24px', width: '100%' }}>
-
-                            {/* Report Type Selector */}
-                            <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
-                                <label style={{ fontSize: '11px', fontWeight: 700, color: '#6b7280', textTransform: 'uppercase', letterSpacing: '0.5px' }}>Report Type</label>
-                                <div style={{ position: 'relative', width: '100%' }}>
-                                    <select
-                                        value={filterInputs.reportType}
-                                        onChange={(e) => setFilterInputs({ ...filterInputs, reportType: e.target.value })}
-                                        style={{
-                                            appearance: 'none',
-                                            width: '100%',
-                                            background: 'white',
-                                            border: '1px solid #d1d5db',
-                                            borderRadius: '6px',
-                                            padding: '0 32px 0 12px',
-                                            fontSize: '13px',
-                                            color: '#374151',
-                                            height: '38px',
-                                            cursor: 'pointer',
-                                            boxShadow: '0 1px 2px rgba(0,0,0,0.05)',
-                                            outline: 'none'
-                                        }}
-                                    >
-                                        <option value="sales">Sales Performance</option>
-                                        <option value="leads">Lead Conversion</option>
-                                        <option value="marketing">Marketing ROI</option>
-                                    </select>
-                                    <FiChevronDown style={{ position: 'absolute', right: '10px', top: '50%', transform: 'translateY(-50%)', color: '#9ca3af', pointerEvents: 'none' }} />
-                                </div>
-                            </div>
-
-                            {/* Date Range Filters */}
-                            <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
-                                <label style={{ fontSize: '11px', fontWeight: 700, color: '#6b7280', textTransform: 'uppercase', letterSpacing: '0.5px' }}>Date Range</label>
-                                <div style={{ display: 'flex', alignItems: 'center', gap: '8px', background: 'white', border: '1px solid #d1d5db', borderRadius: '6px', padding: '0 12px', height: '38px', boxShadow: '0 1px 2px rgba(0,0,0,0.05)' }}>
-                                    <input
-                                        type="date"
-                                        value={filterInputs.dateFrom}
-                                        onChange={(e) => setFilterInputs({ ...filterInputs, dateFrom: e.target.value })}
-                                        style={{ border: 'none', outline: 'none', fontSize: '13px', color: '#374151', background: 'transparent' }}
-                                    />
-                                    <span style={{ color: '#9ca3af' }}>→</span>
-                                    <input
-                                        type="date"
-                                        value={filterInputs.dateTo}
-                                        onChange={(e) => setFilterInputs({ ...filterInputs, dateTo: e.target.value })}
-                                        style={{ border: 'none', outline: 'none', fontSize: '13px', color: '#374151', background: 'transparent' }}
-                                    />
-                                </div>
-                            </div>
-
-                            {/* Actions */}
-                            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'flex-end', gap: '12px', height: '38px', marginTop: '8px' }}>
-                                <button
-                                    onClick={handleClearFilters}
-                                    style={{
-                                        fontSize: '13px',
-                                        fontWeight: 500,
-                                        color: '#6b7280',
-                                        background: 'transparent',
-                                        border: '1px solid transparent',
-                                        cursor: 'pointer',
-                                        padding: '0 12px',
-                                        borderRadius: '6px',
-                                        height: '100%',
-                                        display: 'flex',
-                                        alignItems: 'center',
-                                        transition: 'color 0.2s',
-                                        whiteSpace: 'nowrap'
-                                    }}
-                                    onMouseEnter={(e) => {
-                                        e.currentTarget.style.color = '#111827';
-                                        e.currentTarget.style.background = '#f3f4f6';
-                                    }}
-                                    onMouseLeave={(e) => {
-                                        e.currentTarget.style.color = '#6b7280';
-                                        e.currentTarget.style.background = 'transparent';
-                                    }}
-                                >
-                                    Reset
-                                </button>
-                                <button
-                                    onClick={() => { handleApplyFilters(); setShowFilters(false); }}
-                                    style={{
-                                        background: '#2563eb', // Primary Blue
-                                        color: 'white',
-                                        border: 'none',
-                                        padding: '0 20px',
-                                        fontSize: '13px',
-                                        fontWeight: 600,
-                                        borderRadius: '6px',
-                                        boxShadow: '0 1px 2px rgba(0,0,0,0.1)',
-                                        height: '100%',
-                                        display: 'flex',
-                                        alignItems: 'center',
-                                        cursor: 'pointer'
-                                    }}
-                                >
-                                    Apply
-                                </button>
-                            </div>
-
-                        </div>
-                    </div>
-                )}
-            </div>
-
-            {/* Visual Divider */}
-            <div style={{ height: '1px', background: '#e5e7eb', margin: '0' }}></div>
-
-            {/* Content - EXACT ORIGINAL CONTENT preserved inside the new wrapper */}
-            <div className="timesheets-content-wrapper">
-                {loading ? <div style={{ padding: '20px', textAlign: 'center' }}><Loader /></div> : (
-                    <>
-                        {/* Use activeFilters.reportType to switch views, effectively replacing tabs */}
-                        {(activeFilters.reportType === 'sales' || (!activeFilters.reportType && filterInputs.reportType === 'sales')) && (
-                            <div className="card">
-                                <h3>Sales Performance by Deal Value</h3>
-                                <div style={{ height: 400, marginTop: '20px' }}>
-                                    {salesData.length > 0 ? (
-                                        <ResponsiveContainer width="100%" height="100%">
-                                            <BarChart data={salesData}>
-                                                <CartesianGrid strokeDasharray="3 3" />
-                                                <XAxis dataKey="name" />
-                                                <YAxis />
-                                                <Tooltip formatter={(value) => formatCurrency(value)} />
-                                                <Legend />
-                                                <Bar dataKey="revenue" fill="#8884d8" name="Revenue Generated" />
-                                            </BarChart>
-                                        </ResponsiveContainer>
-                                    ) : (
-                                        <div style={{
-                                            display: 'flex',
-                                            flexDirection: 'column',
-                                            alignItems: 'center',
-                                            justifyContent: 'center',
-                                            height: '100%',
-                                            padding: '40px',
-                                            textAlign: 'center',
-                                            color: '#6b7280'
-                                        }}>
-                                            <FiBarChart2 style={{ fontSize: '64px', color: '#d1d5db', marginBottom: '16px' }} />
-                                            <h4 style={{ fontSize: '18px', fontWeight: 600, color: '#374151', marginBottom: '8px' }}>
-                                                {reportErrors.sales ? 'Sales Report Unavailable' : 'No Sales Data Available'}
-                                            </h4>
-                                            <p style={{ fontSize: '14px', color: '#6b7280', maxWidth: '400px', lineHeight: '1.6' }}>
-                                                {reportErrors.sales || 'Sales performance data will appear here once you have closed deals. Create deals and mark them as "Closed Won" to see performance metrics.'}
-                                            </p>
-                                        </div>
-                                    )}
-                                </div>
-                                {salesData.length > 0 && (
-                                    <div style={{ marginTop: '20px' }}>
-                                        <table className="table">
-                                            <thead>
-                                                <tr>
-                                                    <th>Employee</th>
-                                                    <th>Deals Won</th>
-                                                    <th>Total Revenue</th>
-                                                </tr>
-                                            </thead>
-                                            <tbody>
-                                                {salesData.map((item, idx) => (
-                                                    <tr key={idx}>
-                                                        <td>{item.name}</td>
-                                                        <td>{item.dealsWon}</td>
-                                                        <td>{formatCurrency(item.revenue)}</td>
-                                                    </tr>
-                                                ))}
-                                            </tbody>
-                                        </table>
-                                    </div>
-                                )}
-                            </div>
-                        )}
-
-                        {activeFilters.reportType === 'leads' && (
-                            <div className="card">
-                                <h3>Lead Source Distribution</h3>
-                                <div style={{ height: 400, marginTop: '20px' }}>
-                                    {leadData.length > 0 ? (
-                                        <ResponsiveContainer width="100%" height="100%">
-                                            <PieChart>
-                                                <Pie
-                                                    data={leadData}
-                                                    cx="50%"
-                                                    cy="50%"
-                                                    labelLine={false}
-                                                    label={({ name, percent }) => `${name} ${(percent * 100).toFixed(0)}%`}
-                                                    outerRadius={150}
-                                                    fill="#8884d8"
-                                                    dataKey="totalCount"
-                                                    nameKey="_id"
-                                                >
-                                                    {leadData.map((entry, index) => (
-                                                        <Cell key={`cell-${index}`} fill={COLORS[index % COLORS.length]} />
-                                                    ))}
-                                                </Pie>
-                                                <Tooltip />
-                                            </PieChart>
-                                        </ResponsiveContainer>
-                                    ) : (
-                                        <div style={{
-                                            display: 'flex',
-                                            flexDirection: 'column',
-                                            alignItems: 'center',
-                                            justifyContent: 'center',
-                                            height: '100%',
-                                            padding: '40px',
-                                            textAlign: 'center',
-                                            color: '#6b7280'
-                                        }}>
-                                            <FiPieChart style={{ fontSize: '64px', color: '#d1d5db', marginBottom: '16px' }} />
-                                            <h4 style={{ fontSize: '18px', fontWeight: 600, color: '#374151', marginBottom: '8px' }}>
-                                                {reportErrors.leads ? 'Lead Report Unavailable' : 'No Lead Data Available'}
-                                            </h4>
-                                            <p style={{ fontSize: '14px', color: '#6b7280', maxWidth: '400px', lineHeight: '1.6' }}>
-                                                {reportErrors.leads || 'Lead conversion data will appear here once you have leads in your system. Add leads from different sources to see conversion metrics.'}
-                                            </p>
-                                        </div>
-                                    )}
-                                </div>
-                            </div>
-                        )}
-
-                        {activeFilters.reportType === 'marketing' && (
-                            <div className="card">
-                                <h3>Campaign ROI Analysis</h3>
-                                <div style={{ height: 400, marginTop: '20px' }}>
-                                    {marketingData.length > 0 ? (
-                                        <ResponsiveContainer width="100%" height="100%">
-                                            <BarChart data={marketingData}>
-                                                <CartesianGrid strokeDasharray="3 3" />
-                                                <XAxis dataKey="name" />
-                                                <YAxis />
-                                                <Tooltip />
-                                                <Legend />
-                                                <Bar dataKey="budget" fill="#82ca9d" name="Budget" />
-                                                <Bar dataKey="actualSpend" fill="#8884d8" name="Actual Spend" />
-                                                <Bar dataKey="roi" fill="#ffc658" name="ROI %" />
-                                            </BarChart>
-                                        </ResponsiveContainer>
-                                    ) : (
-                                        <div style={{
-                                            display: 'flex',
-                                            flexDirection: 'column',
-                                            alignItems: 'center',
-                                            justifyContent: 'center',
-                                            height: '100%',
-                                            padding: '40px',
-                                            textAlign: 'center',
-                                            color: '#6b7280'
-                                        }}>
-                                            <FiTrendingUp style={{ fontSize: '64px', color: '#d1d5db', marginBottom: '16px' }} />
-                                            <h4 style={{ fontSize: '18px', fontWeight: 600, color: '#374151', marginBottom: '8px' }}>
-                                                {reportErrors.marketing ? 'Marketing Report Unavailable' : 'No Campaign Data Available'}
-                                            </h4>
-                                            <p style={{ fontSize: '14px', color: '#6b7280', maxWidth: '400px', lineHeight: '1.6' }}>
-                                                {reportErrors.marketing || 'Marketing campaign ROI data will appear here once you create campaigns. Create marketing campaigns to track budget, spend, and ROI metrics.'}
-                                            </p>
-                                        </div>
-                                    )}
-                                </div>
-                            </div>
-                        )}
-                    </>
-                )}
-            </div>
-        </div>
-    );
+const reports = {
+  sales: ['Sales performance', 'sales', api.getSalesPerformance, 'Owner', { revenue: 'Revenue', dealsWon: 'Deals won' }, 'Won deals by close date'],
+  leads: ['Lead conversion', 'sales', api.getLeadConversion, 'Source', { totalCount: 'Leads', convertedCount: 'Converted', conversionRate: 'Conversion %' }, 'Leads created in this period'],
+  marketing: ['Marketing ROI', 'marketing', api.getMarketingROI, 'Campaign', { actualSpend: 'Spend', budget: 'Budget', earned: 'Revenue', roi: 'ROI %' }, 'Campaigns created in this period'],
+  team: ['Team activity', 'hrm', api.team, 'Department', { hours: 'Hours logged', records: 'Attendance records', assigned: 'Tasks created', completed: 'Of these, completed' }, 'Attendance dates and current status of tasks created in this period'],
+  invoices: ['Invoice balances', 'finance', api.invoices, 'Status', { billed: 'Billed', received: 'Received', outstanding: 'Outstanding', invoices: 'Invoices' }, 'By issue date, excluding drafts and cancellations'],
 };
+const colors = ['#6366f1','#0891b2','#16a34a','#ea580c','#db2777'];
+const format = value => value == null ? 'N/A' : Number(value).toLocaleString('en-IN', { maximumFractionDigits: 2 });
+const normalize = rows => rows.map(row => ({
+  ...row, name: row.name || row._id || 'Unknown', earned: row.metrics?.revenue ?? 0,
+  roi: row.actualSpend ? row.roi : null,
+}));
 
-export default ReportsDashboard;
+function Results({ type, dates, reload }) {
+  const [title,,fetchRows, group, columns, note] = reports[type];
+  const [exporting, setExporting] = useState(false);
+  const [exportError, setExportError] = useState('');
+  const [metric, setMetric] = useState(Object.keys(columns)[0]);
+  const [currency, setCurrency] = useState('');
+  const [result, setResult] = useState(null);
+  const [error, setError] = useState('');
+  const [query, setQuery] = useState('');
+  const [shown, setShown] = useState(Object.keys(columns));
+  const [pie, setPie] = useState(type === 'leads');
+  const { startDate, endDate } = dates;
+  const prior = previousRange(startDate, endDate);
+
+  useEffect(() => {
+    let live = true;
+    const range = previousRange(startDate, endDate);
+    async function load(params) {
+      const { data } = await fetchRows(params);
+      if (!data.success || !Array.isArray(data.data)) throw new Error('Report unavailable');
+      return normalize(data.data);
+    }
+    Promise.all([load({ startDate, endDate }), range ? load(range) : []])
+      .then(([current, previous]) => { if (live) setResult({ current, previous }); })
+      .catch(err => { if (live) setError(err.response?.data?.message || 'Unable to load this report.'); });
+    return () => { live = false; };
+  }, [fetchRows, startDate, endDate]);
+
+  if (error) return <p role="alert">{error} <button onClick={reload}>Retry</button></p>;
+  if (!result) return <p role="status">Loading report...</p>;
+  const currencies = [...new Set([...result.current, ...result.previous].map(row => row.currency).filter(Boolean))];
+  const unit = currency || currencies[0];
+  const filter = row => (!unit || row.currency === unit) && row.name.toLowerCase().includes(query.trim().toLowerCase());
+  const rows = result.current.filter(filter).sort((a,b) => b[metric] - a[metric]);
+  const previous = result.previous.filter(filter);
+  const chart = rows.slice(0,10);
+  const keys = Object.keys(columns).filter(key => shown.includes(key));
+  const headers = [group, ...keys.map(key => columns[key])];
+  const period = (startDate || 'First record') + ' to ' + (endDate || 'Latest');
+  async function workbook() {
+    setExporting(true);
+    setExportError('');
+    try {
+      const response = await api.workbook(type, { startDate, endDate, currency: unit, search: query, columns: keys.join(','), metric });
+      const link = document.createElement('a');
+      link.href = URL.createObjectURL(response.data);
+      link.download = type + '.xlsx';
+      link.click();
+      setTimeout(() => URL.revokeObjectURL(link.href), 1000);
+    } catch { setExportError('Excel export failed. Retry or use CSV.'); }
+    finally { setExporting(false); }
+  }
+  function download() {
+    const lines = [[...headers, 'Currency', 'Period'], ...rows.map(row => [row.name, ...keys.map(key => row[key]), unit || '', period])];
+    const url = URL.createObjectURL(new Blob([csv(lines)], { type: 'text/csv;charset=utf-8' }));
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = [type, unit, startDate, endDate].filter(Boolean).join('-') + '.csv';
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  }
+  return <>
+    <section>
+      <h2>{title} {unit && '(' + unit + ')'}</h2>
+      <p>{note} &middot; {period} IST</p>
+      <div className="rp-tools">
+        <input aria-label={'Search by ' + group} type="search" placeholder={'Search by ' + group.toLowerCase()} value={query} onChange={e => setQuery(e.target.value)} />
+        {unit && <select aria-label="Currency" value={unit} onChange={e => setCurrency(e.target.value)}>{currencies.map(c => <option key={c}>{c}</option>)}</select>}
+        <button disabled={!rows.length || exporting} onClick={workbook}><FiDownload /> {exporting ? 'Preparing...' : 'Excel'}</button>
+        <button disabled={!rows.length} onClick={download}><FiDownload /> CSV</button>
+        <button disabled={!rows.length} onClick={() => window.print()}><FiPrinter /> Print / PDF</button>
+      </div>
+      {exportError && <p role="alert">{exportError}</p>}
+      {prior && <p>Compared with {prior.startDate} to {prior.endDate}</p>}
+      <div className="rp-kpis">
+        {Object.entries(columns).map(([key, label]) => {
+          const now = total(rows,key), before = total(previous,key);
+          return <button key={key} aria-pressed={key === metric} onClick={() => { setMetric(key); setPie(false); }}>
+            {label}<strong>{format(now)}</strong>
+            {prior && <small>Previous {format(before)} {now != null && before != null && '(' + (now > before ? '+' : '') + format(now - before) + ')'}</small>}
+          </button>;
+        })}
+      </div>
+    </section>
+    {!rows.length ? <section role="status">No matching records. Try another period or clear your search.</section> : <>
+      <section className="rp-chart">
+        <h2>{columns[metric]} by {group.toLowerCase()}</h2>
+        {rows.length > 10 && <p>Top 10 of {rows.length} results</p>}
+        {type === 'leads' && metric === 'totalCount' && <button onClick={() => setPie(!pie)}>{pie ? 'Bar chart' : 'Pie chart'}</button>}
+        <ResponsiveContainer width="100%" height={275}>
+          {pie ? <PieChart><Pie data={chart} dataKey={metric} nameKey="name" label outerRadius="72%">
+            {chart.map((row,i) => <Cell key={i} fill={colors[i % colors.length]} />)}
+          </Pie><Tooltip /></PieChart> :
+          <BarChart data={chart} margin={{ left: 10, top: 22 }}>
+            <CartesianGrid vertical={false} stroke="var(--ws-rule)" />
+            <XAxis dataKey="name" tick={{ fill: 'var(--ws-muted)', fontSize: 11 }} />
+            <YAxis width={60} tickFormatter={v => Intl.NumberFormat('en', { notation: 'compact' }).format(v)} />
+            <Tooltip formatter={format} contentStyle={{ background: 'var(--ws-panel)', color: 'var(--ws-ink)' }} />
+            <Bar dataKey={metric} name={columns[metric]} fill="var(--primary-color)" radius={[6,6,0,0]} maxBarSize={56} isAnimationActive={false} />
+          </BarChart>}
+        </ResponsiveContainer>
+      </section>
+      <section>
+        <h2>Details ({rows.length})</h2>
+        <details><summary>Table and CSV columns</summary>
+          {Object.entries(columns).map(([key,label]) => <label key={key}><input type="checkbox" checked={shown.includes(key)}
+            disabled={shown.length === 1 && shown.includes(key)}
+            onChange={e => setShown(e.target.checked ? [...shown,key] : shown.filter(k => k !== key))} /> {label}</label>)}
+        </details>
+        <div className="rp-scroll" tabIndex={0}>
+          <table><thead><tr>{headers.map(name => <th key={name}>{name}</th>)}</tr></thead>
+          <tbody>{rows.map((row,i) => <tr key={i}><td>{row.name}</td>{keys.map(key => <td key={key}>{format(row[key])}</td>)}</tr>)}</tbody></table>
+        </div>
+      </section>
+    </>}
+  </>;
+}
+
+export default function ReportsDashboard() {
+  const { roleSlug, hasModuleAccess } = useAuth();
+  const allowed = Object.keys(reports).filter(key => {
+    const module = reports[key][1];
+    return roleSlug === 'super_admin' || (hasModuleAccess(module) &&
+      (!['team','invoices'].includes(key) || ['admin', module + '_admin', module + '_manager'].includes(roleSlug)));
+  });
+  const [selected, setSelected] = useState('');
+  const type = allowed.includes(selected) ? selected : allowed[0];
+  const [dates, setDates] = useState({ startDate: '', endDate: '' });
+  const [draft, setDraft] = useState(dates);
+  const [version, setVersion] = useState(0);
+  const reload = () => setVersion(n => n + 1);
+  function preset(days) {
+    const now = Date.now() + 19800000;
+    const range = { startDate: days ? isoDay(now - (days - 1) * 86400000) : '', endDate: days ? isoDay(now) : '' };
+    setDraft(range);
+    setDates(range);
+  }
+  if (!type) return <p role="status">No reports available for this role.</p>;
+  return <main className="rp">
+    <h1 className="page-title">Reports &amp; analytics</h1>
+    <div className="rp-tools">
+      {allowed.map(key => <button key={key} aria-pressed={type === key} onClick={() => setSelected(key)}>{reports[key][0]}</button>)}
+    </div>
+    <form className="rp-tools" onSubmit={e => { e.preventDefault(); setDates(draft); }}>
+      <label>From<input type="date" max={draft.endDate} value={draft.startDate} onChange={e => setDraft({ ...draft, startDate: e.target.value })}/></label>
+      <label>To<input type="date" min={draft.startDate} value={draft.endDate} onChange={e => setDraft({ ...draft, endDate: e.target.value })}/></label>
+      <button type="submit">Apply</button>
+      {[7,30,90,0].map(n => <button key={n} type="button" onClick={() => preset(n)}>{n ? n + ' days' : 'All time'}</button>)}
+      <button type="button" onClick={reload}><FiRefreshCw /> Refresh</button>
+    </form>
+    <Results key={[type,dates.startDate,dates.endDate,version].join(':')} type={type} dates={dates} reload={reload} />
+  </main>;
+}

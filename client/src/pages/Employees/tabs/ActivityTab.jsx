@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react';
+import { useCallback, useState, useEffect } from 'react';
 import { employeeService } from '../../../services/employeeService';
 
 import Timeline from '../../../components/Employees/Timeline';
@@ -8,13 +8,7 @@ const ActivityTab = ({ employeeId }) => {
   const [activityLogs, setActivityLogs] = useState([]);
   const [loading, setLoading] = useState(true);
 
-  useEffect(() => {
-    if (employeeId) {
-      fetchActivityLogs();
-    }
-  }, [employeeId]);
-
-  const fetchActivityLogs = async () => {
+  const fetchActivityLogs = useCallback(async () => {
     try {
       setLoading(true);
       const response = await employeeService.getActivityLogs(employeeId);
@@ -26,7 +20,13 @@ const ActivityTab = ({ employeeId }) => {
     } finally {
       setLoading(false);
     }
-  };
+  }, [employeeId]);
+
+  useEffect(() => {
+    if (employeeId) {
+      fetchActivityLogs();
+    }
+  }, [employeeId, fetchActivityLogs]);
 
   if (loading) {
     return <div style={{ textAlign: 'center', padding: '40px' }}>Loading activity logs...</div>;

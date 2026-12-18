@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react';
+import { useCallback, useState, useEffect } from 'react';
 import { FiCalendar, FiClock, FiCheckCircle, FiPhone, FiMail, FiUsers, FiFileText, FiPlus, FiEdit2, FiRefreshCw, FiUserCheck, FiArrowRight } from 'react-icons/fi';
 import { activityService } from '../../services/activityService';
 import ActivityForm from './ActivityForm';
@@ -10,11 +10,7 @@ const ActivitySection = ({ relatedTo, activeTab = 'activities', leadNotes = [], 
     const [showForm, setShowForm] = useState(false);
     const [filter, setFilter] = useState('upcoming'); // upcoming, past, all
 
-    useEffect(() => {
-        fetchActivities();
-    }, [relatedTo, filter, refreshTrigger]);
-
-    const fetchActivities = async () => {
+    const fetchActivities = useCallback(async () => {
         try {
             setLoading(true);
             const params = {
@@ -47,7 +43,11 @@ const ActivitySection = ({ relatedTo, activeTab = 'activities', leadNotes = [], 
         } finally {
             setLoading(false);
         }
-    };
+    }, [filter, relatedTo.entityId, relatedTo.entityType]);
+
+    useEffect(() => {
+        fetchActivities();
+    }, [relatedTo, filter, refreshTrigger, fetchActivities]);
 
     const handleComplete = async (activityId) => {
         try {

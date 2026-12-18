@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef } from 'react';
+import { useCallback, useState, useEffect, useRef } from 'react';
 import { useAuth } from '../../context/AuthContext';
 import { employeeService } from '../../services/employeeService';
 import { FiPlus, FiEdit, FiTrash2, FiCalendar, FiSearch, FiFilter, FiChevronDown, FiChevronUp, FiX, FiDownload, FiClock, FiCheckCircle } from 'react-icons/fi';
@@ -74,22 +74,9 @@ const Timesheets = ({ hrmMode = false }) => {
   }, [searchQuery]);
 
   // Initial load
-  useEffect(() => {
-    fetchTimesheets(true);
-    if (isAdmin || isSuperAdmin) {
-      fetchEmployees();
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [hrmMode]);
 
-  // Fetch when Debounced Search OR Active Filters change
-  useEffect(() => {
-    if (!initialLoading) {
-      fetchTimesheets(false);
-    }
-  }, [debouncedSearch, activeFilters]);
 
-  const fetchTimesheets = async (isInitialLoad = false) => {
+  const fetchTimesheets = useCallback(async (isInitialLoad = false) => {
     try {
       if (isInitialLoad) setInitialLoading(true);
       else setLoading(true);
@@ -121,7 +108,17 @@ const Timesheets = ({ hrmMode = false }) => {
       if (isInitialLoad) setInitialLoading(false);
       else setLoading(false);
     }
-  };
+  }, [activeFilters.dateFrom, activeFilters.dateTo, activeFilters.employeeId, debouncedSearch, isAdmin, isMyView, isSuperAdmin]);
+
+  useEffect(() => {
+    fetchTimesheets(true);
+  }, [fetchTimesheets, hrmMode]);
+
+  useEffect(() => {
+    if (isAdmin || isSuperAdmin) {
+      fetchEmployees();
+    }
+  }, [isAdmin, isSuperAdmin]);
 
   const fetchEmployees = async () => {
     try {
@@ -322,7 +319,7 @@ const Timesheets = ({ hrmMode = false }) => {
       </div>
 
       {/* Stats Cards */}
-      <div style={{
+      <div className="workspace-metrics" style={{
         display: 'grid',
         gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))',
         gap: '16px',

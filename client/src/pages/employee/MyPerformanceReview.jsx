@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef } from 'react';
+import { useCallback, useState, useEffect, useRef } from 'react';
 import { useAuth } from '../../context/AuthContext';
 import { employeeService } from '../../services/employeeService';
 import { FiFileText, FiCheckCircle, FiClock, FiUser, FiTrendingUp, FiPlus, FiSearch, FiFilter, FiChevronDown, FiChevronUp, FiX } from 'react-icons/fi';
@@ -33,17 +33,6 @@ const MyPerformanceReview = () => {
     rating: 0,
   });
 
-  useEffect(() => {
-    fetchEmployee();
-    fetchCycles();
-  }, []);
-
-  useEffect(() => {
-    if (employeeId) {
-      fetchReviews();
-    }
-  }, [employeeId]);
-
   // Apply filters
   useEffect(() => {
     let filtered = reviews;
@@ -63,7 +52,7 @@ const MyPerformanceReview = () => {
     setFilteredReviews(filtered);
   }, [filters, reviews]);
 
-  const fetchEmployee = async () => {
+  const fetchEmployee = useCallback(async () => {
     try {
       const userId = user?._id || user?.id;
       if (!userId) {
@@ -85,7 +74,12 @@ const MyPerformanceReview = () => {
       console.error('Error fetching employee:', error);
       setLoading(false);
     }
-  };
+  }, [user?._id, user?.id]);
+
+  useEffect(() => {
+    fetchEmployee();
+    fetchCycles();
+  }, [fetchEmployee]);
 
   const fetchCycles = async () => {
     try {
@@ -106,7 +100,7 @@ const MyPerformanceReview = () => {
     }
   };
 
-  const fetchReviews = async () => {
+  const fetchReviews = useCallback(async () => {
     if (!employeeId) return;
 
     try {
@@ -121,7 +115,13 @@ const MyPerformanceReview = () => {
     } finally {
       setLoading(false);
     }
-  };
+  }, [employeeId]);
+
+  useEffect(() => {
+    if (employeeId) {
+      fetchReviews();
+    }
+  }, [employeeId, fetchReviews]);
 
   const handleSelfReviewSubmit = async (e) => {
     e.preventDefault();
@@ -229,7 +229,7 @@ const MyPerformanceReview = () => {
       </div>
 
       {/* Stats Cards */}
-      <div style={{
+      <div className="workspace-metrics" style={{
         display: 'grid',
         gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))',
         gap: '16px',

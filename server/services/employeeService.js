@@ -35,12 +35,13 @@ class EmployeeService {
       }
     });
 
-    console.log('EmployeeService.getEmployees - Filters:', filterFields, 'Options:', optionFields);
-
-    // Use query builder to build advanced filters
-    let { query, options: queryOptions } = buildQuery.buildEmployeeQuery({ ...filterFields, ...optionFields });
-
-    console.log('EmployeeService.getEmployees - Built query:', JSON.stringify(query, null, 2));
+    const base = { ...filterFields, ...optionFields };
+    for (const field of ['name','email','role','search','skills']) delete base[field];
+    const literal = value => String(value || '').trim().replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    let { query, options: queryOptions } = buildQuery.buildEmployeeQuery(base);
+    queryOptions.page = Math.max(1, queryOptions.page);
+    queryOptions.limit = Math.max(1, queryOptions.limit);
+    queryOptions.skip = (queryOptions.page - 1) * queryOptions.limit;
 
     // Use permission service to determine scope dynamic
     const scope = await permissionService.getPermissionScope(user, 'employee', 'read');
@@ -66,8 +67,8 @@ class EmployeeService {
 
     // Search user.name and user.email cleanly without breaking tenant $and/$or isolation
     const User = require('../models/User');
-    if (filterFields.search && filterFields.search.trim()) {
-      const searchTerm = filterFields.search.trim();
+    if (literal(filterFields.search)) {
+      const searchTerm = literal(filterFields.search);
       const searchRegex = { $regex: searchTerm, $options: 'i' };
       const matchingUsers = await User.find({
         $or: [{ name: searchRegex }, { email: searchRegex }],
@@ -84,22 +85,17 @@ class EmployeeService {
       query = query && Object.keys(query).length > 0 ? { $and: [query, searchClause] } : searchClause;
     }
 
-    if (filterFields.name) {
-      const matchingUsers = await User.find({ name: { $regex: filterFields.name, $options: 'i' } }).select('_id').lean();
-      const nameClause = { user: { $in: matchingUsers.map((u) => u._id) } };
-      query = query && Object.keys(query).length > 0 ? { $and: [query, nameClause] } : nameClause;
+    const { name, email, role, skills } = filterFields;
+    if (name || email || role) {
+      const fields = {};
+      if (name) fields.name = new RegExp(literal(name), 'i');
+      if (email) fields.email = new RegExp(literal(email), 'i');
+      if (role) fields.role = String(role);
+      const users = await User.distinct('_id', fields);
+      query = { $and: [query, { user: { $in: users } }] };
     }
-
-    if (filterFields.email) {
-      const matchingUsers = await User.find({ email: { $regex: filterFields.email, $options: 'i' } }).select('_id').lean();
-      const emailClause = { user: { $in: matchingUsers.map((u) => u._id) } };
-      query = query && Object.keys(query).length > 0 ? { $and: [query, emailClause] } : emailClause;
-    }
-
-    // Handle skills multi-select
-    if (filterFields.skills) {
-      const skills = Array.isArray(filterFields.skills) ? filterFields.skills : filterFields.skills.split(',');
-      query.skills = { $in: skills.map(s => s.trim()) };
+    if (skills) {
+      query['skills.name'] = { $in: String(skills).split(',').map(item => item.trim()).filter(Boolean) };
     }
 
     // Experience range
@@ -144,28 +140,15 @@ class EmployeeService {
       query.manager = filterFields.managerId;
     }
 
-    // Handle sorting for nested fields (user.name)
-    let sortQuery = queryOptions.sort;
-    if (options.sortBy) {
-      if (options.sortBy === 'user.name' || options.sortBy === 'name') {
-        // For nested field sorting, we need to sort after population
-        // MongoDB doesn't support direct sorting on populated fields
-        sortQuery = { 'user.name': options.sortOrder === 'asc' ? 1 : -1 };
-      } else {
-        sortQuery = { [options.sortBy]: options.sortOrder === 'asc' ? 1 : -1 };
-      }
+    const sort = { ...queryOptions.sort, _id: 1 };
+    if (sort.name) {
+      sort['user.name'] = sort.name;
+      delete sort.name;
     }
-
-    // Populate user and manager by default
-    const finalOptions = {
-      ...queryOptions,
-      populate: options.populate || 'user manager',
-      sort: sortQuery,
-    };
-
-    query = await applyTenantScope(query, user, 'employee');
-    const employees = await employeeRepository.findAll(query, finalOptions);
-    const total = await employeeRepository.count(query);
+    const [employees, total] = await Promise.all([
+      employeeRepository.findAll(query, { ...queryOptions, populate: options.populate || 'user manager', sort }),
+      employeeRepository.count({ ...query }),
+    ]);
 
     return {
       success: true,
@@ -456,69 +439,23 @@ class EmployeeService {
     // Get role slug
     const roleSlug = typeof user.role === 'object' ? user.role?.slug : user.role;
 
-    // Check access & enforce field restrictions for non-admin self-updates
-    const isAdminOrHr = ['super_admin', 'admin', 'hrm_admin'].includes(roleSlug);
-    if (!isAdminOrHr) {
-      const currentEmployee = await employeeRepository.findByUserId(user._id);
-      if (!currentEmployee || currentEmployee._id.toString() !== id) {
-        throw new AppError('Not authorized to update this employee', 403);
-      }
-      // Strip privileged fields so employees cannot escalate roles or alter salary/company
-      const sanitized = { ...data };
-      delete sanitized.role;
-      delete sanitized.department;
-      delete sanitized.designation;
-      delete sanitized.salary;
-      delete sanitized.salaryStructure;
-      delete sanitized.salaryChangeReason;
-      delete sanitized.company;
-      delete sanitized.status;
-      delete sanitized.employeeId;
-      delete sanitized.manager;
-      delete sanitized.joiningDate;
-      data = sanitized;
-    }
-
-    // Check if Admin is trying to update Super Admin employee or cross-tenant employee
-    const canAccess = await canAccessEmployeeResource(existingEmployee, user);
-    if (!canAccess) {
+    const canManage = ['super_admin', 'admin', 'hrm_admin'].includes(roleSlug);
+    const account = existingEmployee.user;
+    if (!account) throw new AppError('Employee user account not found', 404);
+    const own = String(account._id) === String(user._id);
+    if ((!canManage && !own) || !await canAccessEmployeeResource(existingEmployee, user)) {
       throw new AppError('Not authorized to update this employee', 403);
     }
-
-    // Check if employee ID already exists (if being changed)
-    if (data.employeeId && data.employeeId !== existingEmployee.employeeId) {
-      const exists = await employeeRepository.employeeIdExists(data.employeeId, id);
-      if (exists) {
-        throw new AppError('Employee ID already exists', 400);
+    const linked = await User.findById(account._id);
+    if (!linked) throw new AppError('Employee user account not found', 404);
+    if (!own && roleSlug !== 'super_admin') {
+      const company = await getTenantCompanyId(user);
+      const target = linked.company || existingEmployee.company;
+      if (!company || String(target) !== String(company) || linked.role === 'super_admin') {
+        throw new AppError('Not authorized to update this employee', 403);
       }
     }
-
-    // Handle salary history if salary is being updated (admin only)
-    if (isAdminOrHr && data.salary && data.salary !== existingEmployee.salary) {
-      const salaryHistoryEntry = {
-        effectiveDate: new Date(),
-        salary: data.salary,
-        salaryStructure: data.salaryStructure || existingEmployee.salaryStructure,
-        changedBy: user._id,
-        reason: data.salaryChangeReason || 'Salary update',
-      };
-      await employeeRepository.addSalaryHistory(id, salaryHistoryEntry);
-    }
-
-    // Update employee
-    const employee = await employeeRepository.updateById(id, data, {
-      populate: 'user manager',
-    });
-
-    if (isAdminOrHr && employee.user && (data.role || data.department)) {
-      await syncEmployeeUserRole(employee.user._id || employee.user, data.department, data.role);
-    }
-
-    return {
-      success: true,
-      data: employee,
-      message: 'Employee updated successfully',
-    };
+    return require('./employeeProfileUpdate')(existingEmployee, linked, data, user, roleSlug, canManage);
   }
 
   /**

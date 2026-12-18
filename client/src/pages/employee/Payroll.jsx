@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react';
+import { useCallback, useState, useEffect, useRef } from 'react';
 import { useAuth } from '../../context/AuthContext';
 import { employeeService } from '../../services/employeeService';
 import { FiDownload, FiPlus, FiEdit, FiTrash2, FiDollarSign, FiFileText, FiCheck, FiX } from 'react-icons/fi';
@@ -27,34 +27,38 @@ const Payroll = () => {
     receipt: { name: '', url: '' },
   });
 
-  useEffect(() => {
-    fetchData();
+  const request = useRef(0);
+  const [error, setError] = useState(false);
+  const [submitting, setSubmitting] = useState(false);
+  const fetchData = useCallback(async () => {
+    const id = ++request.current;
+    setLoading(true);
+    setError(false);
+    try {
+      const slips = activeTab === 'salary-slips';
+      const { data } = slips
+        ? await employeeService.getSalarySlips({})
+        : await employeeService.getReimbursements(statusFilter ? { status: statusFilter } : {});
+      if (id !== request.current) return;
+      if (!data.success || !Array.isArray(data.data)) throw new Error();
+      if (slips) setSalarySlips(data.data);
+      else setReimbursements(data.data);
+    } catch {
+      if (id === request.current) setError(true);
+    } finally {
+      if (id === request.current) setLoading(false);
+    }
   }, [activeTab, statusFilter]);
 
-  const fetchData = async () => {
-    try {
-      setLoading(true);
-      if (activeTab === 'salary-slips') {
-        const response = await employeeService.getSalarySlips({});
-        if (response.data.success) {
-          setSalarySlips(response.data.data);
-        }
-      } else {
-        const params = statusFilter ? { status: statusFilter } : {};
-        const response = await employeeService.getReimbursements(params);
-        if (response.data.success) {
-          setReimbursements(response.data.data);
-        }
-      }
-    } catch (error) {
-      console.error('Error fetching data:', error);
-    } finally {
-      setLoading(false);
-    }
-  };
+  useEffect(() => {
+    fetchData();
+    return () => { request.current += 1; };
+  }, [fetchData]);
 
   const handleSubmitReimbursement = async (e) => {
     e.preventDefault();
+    if (submitting) return;
+    setSubmitting(true);
     try {
       await employeeService.createReimbursement(reimbursementForm);
       setShowReimbursementModal(false);
@@ -70,6 +74,8 @@ const Payroll = () => {
       alert('Reimbursement claim submitted successfully!');
     } catch (error) {
       alert(error.response?.data?.message || 'Error submitting reimbursement');
+    } finally {
+      setSubmitting(false);
     }
   };
 
@@ -119,7 +125,7 @@ const Payroll = () => {
   return (
     <div className="fade-in">
       <div className="page-header">
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+        <div style={{ display: 'flex', flexWrap: 'wrap', gap: 12, justifyContent: 'space-between', alignItems: 'center' }}>
           <div>
             <h1 className="page-title">My Payroll</h1>
             <p className="page-subtitle">View and download your salary slips. Manage reimbursement claims.</p>
@@ -134,7 +140,7 @@ const Payroll = () => {
 
       <div className="page-content">
         {/* Tabs */}
-        <div style={{ marginBottom: '24px', display: 'flex', gap: '12px', borderBottom: '1px solid var(--border)' }}>
+        <div style={{ marginBottom: '24px', display: 'flex', flexWrap: 'wrap', gap: '12px', borderBottom: '1px solid var(--border)' }}>
           <button
             className={`btn ${activeTab === 'salary-slips' ? 'btn-primary' : 'btn-secondary'}`}
             onClick={() => setActiveTab('salary-slips')}
@@ -151,8 +157,9 @@ const Payroll = () => {
           </button>
         </div>
 
+        {error && <div role="alert">Unable to load payroll records. <button className="btn btn-outline" onClick={fetchData}>Retry</button></div>}
         {/* Salary Slips Tab */}
-        {activeTab === 'salary-slips' && (
+        {!error && activeTab === 'salary-slips' && (
           <div>
             {salarySlips.length > 0 ? (
               <div style={{ display: 'grid', gap: '20px' }}>
@@ -179,7 +186,7 @@ const Payroll = () => {
                       )}
                     </div>
 
-                    <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '24px' }}>
+                    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(min(100%,260px),1fr))', gap: '24px' }}>
                       {/* Earnings */}
                       <div>
                         <h4 style={{ marginBottom: '16px' }}>Earnings</h4>
@@ -280,7 +287,7 @@ const Payroll = () => {
         )}
 
         {/* Reimbursements Tab */}
-        {activeTab === 'reimbursements' && (
+        {!error && activeTab === 'reimbursements' && (
           <div>
             <div style={{ marginBottom: '24px' }}>
               <select
@@ -297,7 +304,7 @@ const Payroll = () => {
               </select>
             </div>
 
-            <div className="card">
+            <div className="card" style={{ overflowX: 'auto' }}>
               <table className="table">
                 <thead>
                   <tr>
@@ -485,8 +492,8 @@ const Payroll = () => {
               <button type="button" className="btn btn-secondary" onClick={() => setShowReimbursementModal(false)}>
                 Cancel
               </button>
-              <button type="submit" className="btn btn-primary">
-                Submit Claim
+              <button type="submit" disabled={submitting} className="btn btn-primary">
+                {submitting ? 'Submitting...' : 'Submit Claim'}
               </button>
             </div>
           </form>

@@ -18,6 +18,7 @@ class _LoginScreenState extends State<LoginScreen> {
   final _formKey = GlobalKey<FormState>();
   final _emailController = TextEditingController();
   final _passwordController = TextEditingController();
+  final _codeController = TextEditingController();
   bool _obscurePassword = true;
   bool _rememberMe = true;
   bool _isSubmitting = false;
@@ -36,6 +37,7 @@ class _LoginScreenState extends State<LoginScreen> {
   void dispose() {
     _emailController.dispose();
     _passwordController.dispose();
+    _codeController.dispose();
     super.dispose();
   }
 
@@ -51,6 +53,7 @@ class _LoginScreenState extends State<LoginScreen> {
         _emailController.text.trim(),
         _passwordController.text,
         remember: _rememberMe,
+        verificationCode: _codeController.text.trim(),
       );
 
       if (success && mounted) {
@@ -249,6 +252,15 @@ class _LoginScreenState extends State<LoginScreen> {
                   const SizedBox(height: 20),
 
                   // Submit Button
+                  TextFormField(
+                    controller: _codeController,
+                    autofillHints: const [AutofillHints.oneTimeCode],
+                    decoration: const InputDecoration(
+                      labelText: 'Authenticator or recovery code (if enabled)',
+                      prefixIcon: Icon(Icons.security_outlined),
+                    ),
+                  ),
+                  const SizedBox(height: 16),
                   CustomButton(
                     text: 'Sign In',
                     isLoading: isLoggingIn,

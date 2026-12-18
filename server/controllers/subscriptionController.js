@@ -7,6 +7,7 @@ const Employee = require('../models/Employee');
 const Lead = require('../models/Lead');
 const Branch = require('../models/Branch');
 const SubscriptionPayment = require('../models/SubscriptionPayment');
+const Coupon = require('../models/Coupon');
 const { getRazorpayCredentials, requestRazorpay, verifyHmacSignature } = require('../utils/razorpay');
 const { INDUSTRY_SUITE_IDS } = require('../utils/subscriptionEntitlements');
 const { getTenantStorageUsageBytes } = require('../utils/tenantStorage');
@@ -106,33 +107,28 @@ const ensureDefaultPlans = async () => {
     await SubscriptionPlan.insertMany(DEFAULT_PLANS);
     console.log('[SaaS Engine] Default subscription plans seeded successfully.');
   } else {
-    // Keep seeded catalog entitlements and quotas aligned with their advertised plans.
+    // Keep untouched seeded catalog entitlements and quotas aligned unless customized by SuperAdmin.
     for (const dp of DEFAULT_PLANS) {
-      await SubscriptionPlan.updateOne(
-        { slug: dp.slug },
-        {
-          $setOnInsert: {
-            name: dp.name,
-            tagline: dp.tagline,
-            priceMonthly: dp.priceMonthly,
-            priceYearly: dp.priceYearly,
-            currency: dp.currency,
-            isPopular: dp.isPopular,
-            isActive: dp.isActive,
-          },
-          $set: {
-            features: dp.features,
-            maxSuites: dp.maxSuites,
-            allowedSuites: dp.allowedSuites,
-            allowedModules: dp.allowedModules,
-            'limits.maxBranches': dp.limits.maxBranches,
-            'limits.maxEmployees': dp.limits.maxEmployees,
-            'limits.maxLeads': dp.limits.maxLeads,
-            'limits.maxStorageGB': dp.limits.maxStorageGB,
-          },
-        },
-        { upsert: true }
-      );
+      const existing = await SubscriptionPlan.findOne({ slug: dp.slug }).select('_id isCustomized').lean();
+      if (!existing) {
+        await SubscriptionPlan.create(dp);
+      } else if (!existing.isCustomized) {
+        await SubscriptionPlan.updateOne(
+          { _id: existing._id },
+          {
+            $set: {
+              features: dp.features,
+              maxSuites: dp.maxSuites,
+              allowedSuites: dp.allowedSuites,
+              allowedModules: dp.allowedModules,
+              'limits.maxBranches': dp.limits.maxBranches,
+              'limits.maxEmployees': dp.limits.maxEmployees,
+              'limits.maxLeads': dp.limits.maxLeads,
+              'limits.maxStorageGB': dp.limits.maxStorageGB,
+            },
+          }
+        );
+      }
     }
   }
 
@@ -428,7 +424,16 @@ const activateSubscriptionForPayment = async ({ orderId, paymentId, amountPaise,
         ? ['all']
         : (company.subscription.allowedSuites || []).filter((suite) => suite !== 'all');
       company.subscription.lastPaymentOrderId = orderId;
+      company.subscription.lastReminderType = '';
+      company.subscription.lastReminderSentAt = null;
       await company.save();
+    }
+
+    if (claimedPayment.couponCode) {
+      await Coupon.updateOne(
+        { code: claimedPayment.couponCode },
+        { $inc: { usedCount: 1 } }
+      ).catch(() => {});
     }
 
     await SubscriptionPayment.updateOne(
@@ -445,9 +450,89 @@ const activateSubscriptionForPayment = async ({ orderId, paymentId, amountPaise,
   }
 };
 
+const computeCouponDiscount = ({ coupon, planSlug, originalAmount }) => {
+  if (!coupon) {
+    return { valid: false, message: 'Promo code not found' };
+  }
+  if (!coupon.isActive) {
+    return { valid: false, message: 'This promo code is currently inactive' };
+  }
+  if (coupon.validUntil && new Date(coupon.validUntil) <= new Date()) {
+    return { valid: false, message: 'This promo code has expired' };
+  }
+  if (coupon.maxUses > 0 && (coupon.usedCount || 0) >= coupon.maxUses) {
+    return { valid: false, message: 'This promo code has reached its maximum usage limit' };
+  }
+  const allowed = Array.isArray(coupon.applicablePlans) ? coupon.applicablePlans.map((s) => String(s).toLowerCase()) : ['all'];
+  if (!allowed.includes('all') && !allowed.includes(String(planSlug).toLowerCase())) {
+    return { valid: false, message: `Promo code "${coupon.code}" does not apply to the ${planSlug.toUpperCase()} plan` };
+  }
+  if (coupon.minOrderAmount > 0 && originalAmount < coupon.minOrderAmount) {
+    return { valid: false, message: `Minimum order value ₹${coupon.minOrderAmount} required for this code` };
+  }
+
+  let discountAmount = 0;
+  if (coupon.discountType === 'flat') {
+    discountAmount = Number(coupon.discountValue) || 0;
+  } else {
+    discountAmount = Math.round((originalAmount * Math.min(100, Number(coupon.discountValue) || 0)) / 100);
+    if (coupon.maxDiscountAmount > 0) {
+      discountAmount = Math.min(discountAmount, Number(coupon.maxDiscountAmount));
+    }
+  }
+
+  // Ensure minimum Rs. 1 payable for Razorpay order
+  discountAmount = Math.max(0, Math.min(discountAmount, Math.max(0, originalAmount - 1)));
+  const finalAmount = Math.max(1, Number((originalAmount - discountAmount).toFixed(2)));
+
+  return {
+    valid: true,
+    code: coupon.code,
+    discountType: coupon.discountType,
+    discountValue: coupon.discountValue,
+    originalAmount,
+    discountAmount,
+    finalAmount,
+  };
+};
+
+exports.computeCouponDiscount = computeCouponDiscount;
+
+exports.validateCoupon = async (req, res) => {
+  try {
+    const cleanCode = String(req.body?.couponCode || '').trim().toUpperCase();
+    const planSlug = String(req.body?.planSlug || 'pro').trim().toLowerCase();
+    const billingCycle = req.body?.billingCycle === 'yearly' ? 'yearly' : 'monthly';
+
+    if (!cleanCode) {
+      return res.status(400).json({ success: false, message: 'Please enter a promo code' });
+    }
+
+    const plan = await SubscriptionPlan.findOne({ slug: planSlug, isActive: true });
+    if (!plan) {
+      return res.status(404).json({ success: false, message: 'Selected plan not found' });
+    }
+
+    const originalAmount = billingCycle === 'yearly' ? Number(plan.priceYearly) : Number(plan.priceMonthly);
+    const coupon = await Coupon.findOne({ code: cleanCode }).lean();
+    const evaluation = computeCouponDiscount({ coupon, planSlug: plan.slug, originalAmount });
+    if (!evaluation.valid) {
+      return res.status(400).json({ success: false, message: evaluation.message });
+    }
+
+    res.json({
+      success: true,
+      message: `Promo code "${cleanCode}" applied — you save ₹${evaluation.discountAmount.toLocaleString('en-IN')}!`,
+      data: evaluation,
+    });
+  } catch (error) {
+    res.status(500).json({ success: false, message: 'Failed to validate promo code' });
+  }
+};
+
 exports.createPaymentOrder = async (req, res) => {
   try {
-    const { planSlug, billingCycle = 'monthly' } = req.body;
+    const { planSlug, billingCycle = 'monthly', couponCode = '' } = req.body;
     if (!planSlug || !['monthly', 'yearly'].includes(billingCycle)) {
       return res.status(400).json({ success: false, message: 'A plan and valid billing cycle are required' });
     }
@@ -458,27 +543,44 @@ exports.createPaymentOrder = async (req, res) => {
     }
 
     const company = await getOrCreateCompanyForUser(req.user);
-    const amount = billingCycle === 'yearly' ? plan.priceYearly : plan.priceMonthly;
-    if (!Number.isFinite(amount) || amount <= 0 || plan.currency !== 'INR') {
+    const originalAmount = billingCycle === 'yearly' ? plan.priceYearly : plan.priceMonthly;
+    if (!Number.isFinite(originalAmount) || originalAmount <= 0 || plan.currency !== 'INR') {
       return res.status(400).json({ success: false, message: 'The selected plan has an invalid or unsupported price' });
+    }
+
+    let finalAmount = originalAmount;
+    let discountAmount = 0;
+    let appliedCouponCode = '';
+
+    const cleanCode = String(couponCode || '').trim().toUpperCase();
+    if (cleanCode) {
+      const coupon = await Coupon.findOne({ code: cleanCode }).lean();
+      const evaluation = computeCouponDiscount({ coupon, planSlug: plan.slug, originalAmount });
+      if (!evaluation.valid) {
+        return res.status(400).json({ success: false, message: evaluation.message });
+      }
+      finalAmount = evaluation.finalAmount;
+      discountAmount = evaluation.discountAmount;
+      appliedCouponCode = evaluation.code;
     }
 
     const receipt = `sub_${new mongoose.Types.ObjectId().toString()}`;
     const order = await requestRazorpay('/orders', {
       method: 'POST',
       body: {
-        amount: Math.round(amount * 100),
+        amount: Math.round(finalAmount * 100),
         currency: plan.currency,
         receipt,
         notes: {
           companyId: company._id.toString(),
           planSlug: plan.slug,
           billingCycle,
+          ...(appliedCouponCode ? { couponCode: appliedCouponCode } : {}),
         },
       },
     });
 
-    if (!order?.id || order.amount !== Math.round(amount * 100) || order.currency !== plan.currency) {
+    if (!order?.id || order.amount !== Math.round(finalAmount * 100) || order.currency !== plan.currency) {
       return res.status(502).json({ success: false, message: 'Payment provider returned an invalid order' });
     }
 
@@ -488,6 +590,9 @@ exports.createPaymentOrder = async (req, res) => {
       plan: plan._id,
       planSlug: plan.slug,
       billingCycle,
+      originalAmountPaise: Math.round(originalAmount * 100),
+      discountAmountPaise: Math.round(discountAmount * 100),
+      couponCode: appliedCouponCode,
       amountPaise: order.amount,
       currency: order.currency,
       orderId: order.id,
@@ -501,6 +606,8 @@ exports.createPaymentOrder = async (req, res) => {
         amount: order.amount,
         currency: order.currency,
         planName: plan.name,
+        couponCode: appliedCouponCode,
+        discountAmount,
       },
     });
   } catch (error) {
@@ -1133,4 +1240,558 @@ exports.updateTenantCompanyProfile = async (req, res) => {
     res.status(500).json({ success: false, message: 'Failed to update company profile' });
   }
 };
+
+// Tenant Admin: Guided Workspace Onboarding Checklist progress computed from real DB records
+exports.getOnboardingStatus = async (req, res) => {
+  try {
+    const PipelineStage = require('../models/PipelineStage');
+    const company = await getOrCreateCompanyForUser(req.user);
+    const { userIds, employeeIds } = await getTenantUserAndEmployeeIds(company._id);
+
+    const [employeeCount, leadCount, stageCount] = await Promise.all([
+      Employee.countDocuments({
+        status: { $ne: 'terminated' },
+        $or: [{ company: company._id }, { user: { $in: userIds } }],
+      }),
+      Lead.countDocuments({
+        isDeleted: { $ne: true },
+        $or: [
+          { tenantCompany: company._id },
+          { createdBy: { $in: userIds } },
+          ...(employeeIds.length || userIds.length ? [{ assignedTo: { $in: [...employeeIds, ...userIds] } }] : []),
+        ],
+      }),
+      PipelineStage.countDocuments({ company: company._id, isActive: true }),
+    ]);
+
+    const steps = [
+      {
+        id: 'branding',
+        title: 'Customize Company Brand & Tax Details',
+        description: 'Upload your logo, GSTIN, or merchant UPI ID for invoices and quotations.',
+        done: Boolean(company.branding?.logo || company.gstin || (company.upiId && company.upiId !== 'merchant@upi')),
+        path: '/settings/branding',
+      },
+      {
+        id: 'team',
+        title: 'Add or Invite Your Team Members',
+        description: 'Create employee accounts or invite sales/HR staff to collaborate.',
+        done: employeeCount > 1,
+        path: '/hrm/employees',
+      },
+      {
+        id: 'pipeline',
+        title: 'Verify Your Sales Pipeline Stages',
+        description: 'Review or customize deal stages matching your sales workflow.',
+        done: stageCount > 0,
+        path: '/sales/pipeline',
+      },
+      {
+        id: 'leads',
+        title: 'Add or Import Your First Lead',
+        description: 'Add a lead manually, import via CSV/Notes, or connect public forms.',
+        done: leadCount > 0,
+        path: '/sales/leads',
+      },
+      {
+        id: 'subscription',
+        title: 'Activate Paid Plan for Uninterrupted Access',
+        description: 'Upgrade before trial expiry to lock in your seats, suites, and storage quota.',
+        done: company.subscription?.status === 'active',
+        path: '/subscription',
+      },
+    ];
+
+    const completedCount = steps.filter((s) => s.done).length;
+    res.json({
+      success: true,
+      data: {
+        dismissed: Boolean(company.onboardingChecklistDismissed),
+        completedCount,
+        totalSteps: steps.length,
+        percentage: Math.round((completedCount / steps.length) * 100),
+        steps,
+      },
+    });
+  } catch (error) {
+    console.error('Error computing onboarding status:', error);
+    res.status(500).json({ success: false, message: 'Failed to load workspace setup checklist' });
+  }
+};
+
+exports.dismissOnboarding = async (req, res) => {
+  try {
+    const company = await getOrCreateCompanyForUser(req.user);
+    company.onboardingChecklistDismissed = req.body?.dismissed !== undefined ? Boolean(req.body.dismissed) : true;
+    await company.save();
+    res.json({
+      success: true,
+      data: { dismissed: company.onboardingChecklistDismissed },
+    });
+  } catch (error) {
+    res.status(500).json({ success: false, message: 'Failed to update checklist preference' });
+  }
+};
+
+// Tenant or SuperAdmin: Payment & Billing History
+exports.getSubscriptionPayments = async (req, res) => {
+  try {
+    const roleSlug = typeof req.user?.role === 'object' ? req.user.role?.slug : req.user?.role;
+    const isSuper = roleSlug === 'super_admin';
+    const filter = {};
+
+    if (!isSuper || req.query.mine === 'true') {
+      const company = await getOrCreateCompanyForUser(req.user);
+      filter.company = company._id;
+    } else if (req.query.companyId && mongoose.isValidObjectId(req.query.companyId)) {
+      filter.company = req.query.companyId;
+    }
+
+    if (req.query.status) {
+      filter.status = String(req.query.status).trim();
+    }
+
+    const payments = await SubscriptionPayment.find(filter)
+      .populate('company', 'name email gstin')
+      .populate('plan', 'name slug')
+      .populate('user', 'name email')
+      .sort({ createdAt: -1 })
+      .limit(100)
+      .lean();
+
+    const normalized = payments.map((p) => ({
+      ...p,
+      invoiceNumber: `INV-${String(p._id).slice(-8).toUpperCase()}`,
+      amount: Number(((p.amountPaise || 0) / 100).toFixed(2)),
+    }));
+
+    res.json({ success: true, data: normalized });
+  } catch (error) {
+    console.error('Error loading subscription payments:', error);
+    res.status(500).json({ success: false, message: 'Failed to load billing history' });
+  }
+};
+
+// Downloadable GST Tax Invoice / Payment Receipt PDF for SaaS Subscription
+exports.downloadSubscriptionInvoicePdf = async (req, res) => {
+  try {
+    const { id } = req.params;
+    if (!mongoose.isValidObjectId(id)) {
+      return res.status(400).json({ success: false, message: 'Invalid payment record id' });
+    }
+
+    const payment = await SubscriptionPayment.findById(id)
+      .populate('company')
+      .populate('plan')
+      .populate('user', 'name email');
+    if (!payment) {
+      return res.status(404).json({ success: false, message: 'Subscription payment not found' });
+    }
+
+    const roleSlug = typeof req.user?.role === 'object' ? req.user.role?.slug : req.user?.role;
+    if (roleSlug !== 'super_admin') {
+      const myCompany = await getOrCreateCompanyForUser(req.user);
+      if (String(payment.company?._id || payment.company) !== String(myCompany._id)) {
+        return res.status(403).json({ success: false, message: 'Not authorized to access this invoice' });
+      }
+    }
+
+    const PDFDocument = require('pdfkit');
+    const invoiceNo = `INV-${String(payment._id).slice(-8).toUpperCase()}`;
+    const totalAmount = (payment.amountPaise || 0) / 100;
+    const taxableValue = Number((totalAmount / 1.18).toFixed(2));
+    const gstTotal = Number((totalAmount - taxableValue).toFixed(2));
+    const cgst = Number((gstTotal / 2).toFixed(2));
+    const sgst = Number((gstTotal - cgst).toFixed(2));
+
+    const platformName = process.env.PLATFORM_COMPANY_NAME || 'Radhix Technologies CRM SaaS';
+    const platformGstin = process.env.PLATFORM_GSTIN || 'Not Configured';
+    const platformEmail = process.env.PLATFORM_SUPPORT_EMAIL || process.env.EMAIL_USER || 'support@radhix.com';
+
+    res.setHeader('Content-Type', 'application/pdf');
+    res.setHeader('Content-Disposition', `attachment; filename="Subscription-Invoice-${invoiceNo}.pdf"`);
+
+    const doc = new PDFDocument({ size: 'A4', margin: 46 });
+    doc.pipe(res);
+
+    doc.rect(0, 0, doc.page.width, 94).fill('#312e81');
+    doc.fillColor('#ffffff').fontSize(20).font('Helvetica-Bold').text('TAX INVOICE / SUBSCRIPTION RECEIPT', 46, 28);
+    doc.fontSize(10).font('Helvetica').fillColor('#c7d2fe').text(`${platformName}  |  ${platformEmail}`, 46, 56);
+
+    doc.fillColor('#0f172a').fontSize(11).font('Helvetica-Bold').text(`Invoice #: ${invoiceNo}`, 46, 114);
+    doc.font('Helvetica').fontSize(10).fillColor('#475569');
+    doc.text(`Date: ${new Date(payment.paidAt || payment.createdAt).toLocaleDateString('en-IN')}`, 46, 132);
+    doc.text(`Payment Status: ${String(payment.status || 'created').toUpperCase()}`, 46, 148);
+    doc.text(`Order ID: ${payment.orderId}`, 46, 164);
+    if (payment.paymentId) {
+      doc.text(`Transaction / Payment ID: ${payment.paymentId}`, 46, 180);
+    }
+
+    doc.font('Helvetica-Bold').fontSize(11).fillColor('#0f172a').text('Billed To:', 330, 114);
+    doc.font('Helvetica').fontSize(10).fillColor('#334155');
+    doc.text(payment.company?.name || 'Customer Workspace', 330, 132);
+    doc.text(payment.company?.email || payment.user?.email || '', 330, 148);
+    if (payment.company?.gstin) {
+      doc.text(`GSTIN: ${payment.company.gstin}`, 330, 164);
+    }
+    doc.text(`Supplier GSTIN: ${platformGstin}`, 330, 180);
+
+    // Summary Table Header
+    const tableTop = 225;
+    doc.rect(46, tableTop, 503, 26).fill('#f1f5f9');
+    doc.fillColor('#1e293b').font('Helvetica-Bold').fontSize(10);
+    doc.text('Description (SAC 998314)', 56, tableTop + 8);
+    doc.text('Cycle', 285, tableTop + 8);
+    doc.text('Taxable', 365, tableTop + 8, { width: 70, align: 'right' });
+    doc.text('GST (18%)', 440, tableTop + 8, { width: 55, align: 'right' });
+    doc.text('Total', 498, tableTop + 8, { width: 45, align: 'right' });
+
+    const rowTop = tableTop + 34;
+    doc.fillColor('#0f172a').font('Helvetica').fontSize(10);
+    doc.text(`${payment.plan?.name || payment.planSlug.toUpperCase()} SaaS Subscription`, 56, rowTop, { width: 220 });
+    doc.text(payment.billingCycle === 'yearly' ? 'Annual' : 'Monthly', 285, rowTop);
+    doc.text(`Rs. ${taxableValue.toFixed(2)}`, 365, rowTop, { width: 70, align: 'right' });
+    doc.text(`Rs. ${gstTotal.toFixed(2)}`, 440, rowTop, { width: 55, align: 'right' });
+    doc.text(`Rs. ${totalAmount.toFixed(2)}`, 498, rowTop, { width: 45, align: 'right' });
+
+    doc.moveTo(46, rowTop + 32).lineTo(549, rowTop + 32).strokeColor('#cbd5e1').stroke();
+
+    const summaryTop = rowTop + 48;
+    doc.fontSize(10).fillColor('#475569');
+    if (payment.discountAmountPaise > 0) {
+      const discountRupees = (payment.discountAmountPaise / 100).toFixed(2);
+      doc.text(`Promo Discount (${payment.couponCode || 'COUPON'}):`, 310, summaryTop - 18);
+      doc.text(`- ${payment.currency} ${discountRupees}`, 460, summaryTop - 18, { width: 85, align: 'right' });
+    }
+    doc.text(`Taxable Value:`, 350, summaryTop);
+    doc.text(`${payment.currency} ${taxableValue.toFixed(2)}`, 460, summaryTop, { width: 85, align: 'right' });
+    doc.text(`CGST (9%):`, 350, summaryTop + 18);
+    doc.text(`${payment.currency} ${cgst.toFixed(2)}`, 460, summaryTop + 18, { width: 85, align: 'right' });
+    doc.text(`SGST (9%):`, 350, summaryTop + 36);
+    doc.text(`${payment.currency} ${sgst.toFixed(2)}`, 460, summaryTop + 36, { width: 85, align: 'right' });
+
+    doc.font('Helvetica-Bold').fontSize(12).fillColor('#0f172a');
+    doc.text(`Total Paid:`, 350, summaryTop + 60);
+    doc.text(`${payment.currency} ${totalAmount.toFixed(2)}`, 460, summaryTop + 60, { width: 85, align: 'right' });
+
+    doc.font('Helvetica').fontSize(9).fillColor('#64748b');
+    doc.text(
+      'This is a computer-generated subscription payment receipt & tax invoice. Thank you for choosing Radhix CRM.',
+      46,
+      summaryTop + 120,
+      { width: 503, align: 'center' }
+    );
+
+    doc.end();
+  } catch (error) {
+    console.error('Error generating subscription invoice PDF:', error);
+    if (!res.headersSent) {
+      res.status(500).json({ success: false, message: 'Failed to generate subscription invoice PDF' });
+    }
+  }
+};
+
+// SuperAdmin: Real SaaS Platform MRR, Revenue & Tenant Health Analytics
+exports.getSaasAnalytics = async (req, res) => {
+  try {
+    const [companies, dbPlans, paidPayments] = await Promise.all([
+      Company.find().select('name subscription createdAt').lean(),
+      SubscriptionPlan.find().lean(),
+      SubscriptionPayment.find({ status: 'paid' }).select('amountPaise billingCycle paidAt createdAt').lean(),
+    ]);
+
+    const plans = dbPlans.length > 0 ? dbPlans : DEFAULT_PLANS;
+
+    const planBySlug = new Map(plans.map((p) => [p.slug, p]));
+    const now = new Date();
+    const fiveDaysMs = 5 * 24 * 60 * 60 * 1000;
+    const monthStart = new Date(now.getFullYear(), now.getMonth(), 1);
+
+    let activePaidCount = 0;
+    let trialCount = 0;
+    let expiringSoonCount = 0;
+    let expiredOrSuspendedCount = 0;
+    let estimatedMRR = 0;
+
+    companies.forEach((c) => {
+      const sub = c.subscription || {};
+      const status = String(sub.status || 'trial').toLowerCase();
+      const rawEnd = status === 'trial' ? sub.trialEndsAt || sub.currentPeriodEnd : sub.currentPeriodEnd;
+      const endDate = rawEnd ? new Date(rawEnd) : null;
+      const isValidEnd = endDate && !Number.isNaN(endDate.getTime());
+      const msLeft = isValidEnd ? endDate.getTime() - now.getTime() : 0;
+
+      if (!['trial', 'active'].includes(status) || !isValidEnd || msLeft <= 0) {
+        expiredOrSuspendedCount += 1;
+        return;
+      }
+
+      if (msLeft <= fiveDaysMs) {
+        expiringSoonCount += 1;
+      }
+
+      if (status === 'trial') {
+        trialCount += 1;
+      } else if (status === 'active') {
+        activePaidCount += 1;
+        const plan = planBySlug.get(sub.planSlug) || plans[0];
+        if (plan) {
+          estimatedMRR += sub.billingCycle === 'yearly'
+            ? Number(plan.priceYearly || 0) / 12
+            : Number(plan.priceMonthly || 0);
+        }
+      }
+    });
+
+    const totalCollectedRevenue = paidPayments.reduce((sum, p) => sum + (p.amountPaise || 0) / 100, 0);
+    const currentMonthRevenue = paidPayments
+      .filter((p) => new Date(p.paidAt || p.createdAt) >= monthStart)
+      .reduce((sum, p) => sum + (p.amountPaise || 0) / 100, 0);
+
+    res.json({
+      success: true,
+      data: {
+        totalTenants: companies.length,
+        activePaidCount,
+        trialCount,
+        expiringSoonCount,
+        expiredOrSuspendedCount,
+        estimatedMRR: Math.round(estimatedMRR),
+        estimatedARR: Math.round(estimatedMRR * 12),
+        totalCollectedRevenue: Number(totalCollectedRevenue.toFixed(2)),
+        currentMonthRevenue: Number(currentMonthRevenue.toFixed(2)),
+        paidTransactionsCount: paidPayments.length,
+      },
+    });
+  } catch (error) {
+    console.error('Error computing SaaS analytics:', error);
+    res.status(500).json({ success: false, message: 'Failed to load SaaS analytics' });
+  }
+};
+
+// SuperAdmin: Manage all plans including inactive plans
+exports.getManagePlans = async (req, res) => {
+  try {
+    await ensureDefaultPlans();
+    const plans = await SubscriptionPlan.find().sort({ priceMonthly: 1 });
+    res.json({ success: true, data: plans });
+  } catch (error) {
+    res.status(500).json({ success: false, message: 'Failed to load plans catalog' });
+  }
+};
+
+// SuperAdmin: Create or Update a SaaS Subscription Plan
+exports.createOrUpdatePlan = async (req, res) => {
+  try {
+    const planId = req.params.id;
+    const body = req.body || {};
+
+    const name = String(body.name || '').trim();
+    if (!name) {
+      return res.status(400).json({ success: false, message: 'Plan name is required' });
+    }
+
+    const priceMonthly = Number(body.priceMonthly);
+    const priceYearly = Number(body.priceYearly);
+    if (!Number.isFinite(priceMonthly) || priceMonthly < 0 || !Number.isFinite(priceYearly) || priceYearly < 0) {
+      return res.status(400).json({ success: false, message: 'Valid monthly and yearly prices are required' });
+    }
+
+    const featuresList = Array.isArray(body.features)
+      ? body.features.map((f) => String(f).trim()).filter(Boolean)
+      : typeof body.featuresText === 'string'
+        ? body.featuresText.split('\n').map((f) => f.trim()).filter(Boolean)
+        : undefined;
+
+    const payload = {
+      name,
+      tagline: String(body.tagline || '').trim(),
+      priceMonthly,
+      priceYearly,
+      currency: String(body.currency || 'INR').toUpperCase(),
+      isPopular: Boolean(body.isPopular),
+      isActive: body.isActive !== undefined ? Boolean(body.isActive) : true,
+      maxSuites: Math.min(11, Math.max(1, Number(body.maxSuites) || 1)),
+      limits: {
+        maxEmployees: Math.max(1, Number(body.limits?.maxEmployees ?? body.maxEmployees) || 5),
+        maxLeads: Math.max(10, Number(body.limits?.maxLeads ?? body.maxLeads) || 1000),
+        maxStorageGB: Math.max(1, Number(body.limits?.maxStorageGB ?? body.maxStorageGB) || 5),
+        maxBranches: Math.max(1, Number(body.limits?.maxBranches ?? body.maxBranches) || 1),
+      },
+      isCustomized: true,
+      ...(featuresList !== undefined ? { features: featuresList } : {}),
+    };
+
+    if (Array.isArray(body.allowedModules) && body.allowedModules.length > 0) {
+      payload.allowedModules = body.allowedModules;
+    }
+
+    let plan;
+    if (planId) {
+      if (!mongoose.isValidObjectId(planId)) {
+        return res.status(400).json({ success: false, message: 'Invalid plan id' });
+      }
+      plan = await SubscriptionPlan.findByIdAndUpdate(planId, { $set: payload }, { new: true, runValidators: true });
+      if (!plan) {
+        return res.status(404).json({ success: false, message: 'Subscription plan not found' });
+      }
+    } else {
+      const rawSlug = String(body.slug || name)
+        .toLowerCase()
+        .replace(/[^a-z0-9-]+/g, '-')
+        .replace(/^-|-$/g, '');
+      if (!rawSlug) {
+        return res.status(400).json({ success: false, message: 'Valid plan slug is required' });
+      }
+      const exists = await SubscriptionPlan.exists({ slug: rawSlug });
+      if (exists) {
+        return res.status(409).json({ success: false, message: `Plan slug "${rawSlug}" already exists` });
+      }
+      plan = await SubscriptionPlan.create({
+        ...payload,
+        slug: rawSlug,
+        allowedSuites: ['all'],
+        allowedModules: payload.allowedModules || DEFAULT_PLANS[1].allowedModules,
+        features: payload.features || ['Custom Workspace Plan'],
+      });
+    }
+
+    res.status(planId ? 200 : 201).json({
+      success: true,
+      message: planId ? 'Subscription plan updated' : 'Subscription plan created',
+      data: plan,
+    });
+  } catch (error) {
+    console.error('Error saving subscription plan:', error);
+    res.status(500).json({ success: false, message: error.message || 'Failed to save subscription plan' });
+  }
+};
+
+// SuperAdmin: Quick Suspend / Reactivate Tenant Subscription
+exports.updateTenantStatus = async (req, res) => {
+  try {
+    const { id } = req.params;
+    const { status } = req.body || {};
+    if (!mongoose.isValidObjectId(id)) {
+      return res.status(400).json({ success: false, message: 'Invalid tenant company id' });
+    }
+    if (!['active', 'trial', 'past_due', 'canceled', 'expired'].includes(status)) {
+      return res.status(400).json({ success: false, message: 'Invalid subscription status' });
+    }
+
+    const company = await Company.findById(id);
+    if (!company) {
+      return res.status(404).json({ success: false, message: 'Company workspace not found' });
+    }
+
+    company.subscription.status = status;
+    // If reactivating an expired workspace without future end date, grant 30 days
+    if (status === 'active') {
+      const end = company.subscription.currentPeriodEnd ? new Date(company.subscription.currentPeriodEnd) : null;
+      if (!end || end <= new Date()) {
+        company.subscription.currentPeriodStart = new Date();
+        company.subscription.currentPeriodEnd = new Date(Date.now() + 30 * 24 * 60 * 60 * 1000);
+      }
+    }
+    await company.save();
+
+    res.json({
+      success: true,
+      message: `Workspace "${company.name}" status changed to ${status.toUpperCase()}`,
+      data: company,
+    });
+  } catch (error) {
+    console.error('Error updating tenant status:', error);
+    res.status(500).json({ success: false, message: 'Failed to update tenant status' });
+  }
+};
+
+// SuperAdmin: Promo Coupon CRUD
+exports.getCoupons = async (req, res) => {
+  try {
+    const coupons = await Coupon.find().sort({ createdAt: -1 }).lean();
+    res.json({ success: true, data: coupons });
+  } catch (error) {
+    res.status(500).json({ success: false, message: 'Failed to load promo coupons' });
+  }
+};
+
+exports.createCoupon = async (req, res) => {
+  try {
+    const body = req.body || {};
+    const code = String(body.code || '').trim().toUpperCase().replace(/[^A-Z0-9_-]/g, '');
+    if (!code || code.length < 3) {
+      return res.status(400).json({ success: false, message: 'Coupon code must be at least 3 alphanumeric characters' });
+    }
+
+    const discountType = body.discountType === 'flat' ? 'flat' : 'percent';
+    const discountValue = Number(body.discountValue);
+    if (!Number.isFinite(discountValue) || discountValue <= 0) {
+      return res.status(400).json({ success: false, message: 'Discount value must be greater than zero' });
+    }
+    if (discountType === 'percent' && discountValue > 99) {
+      return res.status(400).json({ success: false, message: 'Percentage discount cannot exceed 99%' });
+    }
+
+    const exists = await Coupon.exists({ code });
+    if (exists) {
+      return res.status(409).json({ success: false, message: `Coupon code "${code}" already exists` });
+    }
+
+    const coupon = await Coupon.create({
+      code,
+      description: String(body.description || '').trim(),
+      discountType,
+      discountValue,
+      maxDiscountAmount: Math.max(0, Number(body.maxDiscountAmount) || 0),
+      minOrderAmount: Math.max(0, Number(body.minOrderAmount) || 0),
+      applicablePlans: Array.isArray(body.applicablePlans) && body.applicablePlans.length ? body.applicablePlans : ['all'],
+      validUntil: body.validUntil ? new Date(body.validUntil) : null,
+      maxUses: Math.max(0, Number(body.maxUses) || 0),
+      isActive: body.isActive !== false,
+      createdBy: req.user._id,
+    });
+
+    res.status(201).json({ success: true, message: `Promo code "${code}" created!`, data: coupon });
+  } catch (error) {
+    console.error('Error creating coupon:', error);
+    res.status(500).json({ success: false, message: error.message || 'Failed to create promo coupon' });
+  }
+};
+
+exports.toggleCouponStatus = async (req, res) => {
+  try {
+    const { id } = req.params;
+    if (!mongoose.isValidObjectId(id)) {
+      return res.status(400).json({ success: false, message: 'Invalid coupon id' });
+    }
+    const coupon = await Coupon.findById(id);
+    if (!coupon) {
+      return res.status(404).json({ success: false, message: 'Coupon not found' });
+    }
+    coupon.isActive = req.body?.isActive !== undefined ? Boolean(req.body.isActive) : !coupon.isActive;
+    await coupon.save();
+    res.json({ success: true, message: `Coupon "${coupon.code}" ${coupon.isActive ? 'activated' : 'paused'}`, data: coupon });
+  } catch (error) {
+    res.status(500).json({ success: false, message: 'Failed to update coupon' });
+  }
+};
+
+exports.deleteCoupon = async (req, res) => {
+  try {
+    const { id } = req.params;
+    if (!mongoose.isValidObjectId(id)) {
+      return res.status(400).json({ success: false, message: 'Invalid coupon id' });
+    }
+    const deleted = await Coupon.findByIdAndDelete(id);
+    if (!deleted) {
+      return res.status(404).json({ success: false, message: 'Coupon not found' });
+    }
+    res.json({ success: true, message: `Coupon "${deleted.code}" deleted` });
+  } catch (error) {
+    res.status(500).json({ success: false, message: 'Failed to delete coupon' });
+  }
+};
+
+
 

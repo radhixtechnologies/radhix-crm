@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useCallback, useState, useEffect } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { hrmService } from '../../../services/hrmService';
 import '../../../styles/hrm/policies.css';
@@ -12,11 +12,7 @@ const PolicyDetails = () => {
     const [error, setError] = useState(null);
     const [activeTab, setActiveTab] = useState('content');
 
-    useEffect(() => {
-        fetchPolicy();
-    }, [id]);
-
-    const fetchPolicy = async () => {
+    const fetchPolicy = useCallback(async () => {
         try {
             setLoading(true);
             const response = await hrmService.getPolicy(id);
@@ -27,7 +23,11 @@ const PolicyDetails = () => {
         } finally {
             setLoading(false);
         }
-    };
+    }, [id]);
+
+    useEffect(() => {
+        fetchPolicy();
+    }, [fetchPolicy, id]);
 
     if (loading) {
         return (

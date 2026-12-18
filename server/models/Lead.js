@@ -57,7 +57,7 @@ const leadSchema = new mongoose.Schema({
   },
   source: {
     type: String,
-    enum: ['website', 'referral', 'social-media', 'email', 'phone', 'campaign', 'meta', 'indiamart', 'justdial', 'tradeindia', 'webhook', 'other'],
+    enum: ['website', 'referral', 'social-media', 'email', 'phone', 'campaign', 'meta', 'indiamart', 'justdial', 'tradeindia', 'webhook', 'api', 'other'],
     default: 'website',
   },
   metaLeadId: {
@@ -299,16 +299,14 @@ leadSchema.pre('save', function (next) {
 
   // Auto-calculate qualificationScore based on leadTemperature
   if (this.leadTemperature) {
-    const temperatureScoreMap = {
-      'cold': 25,
-      'warm': 50,
-      'hot': 75,
-      'qualified': 100
-    };
-    this.qualificationScore = temperatureScoreMap[this.leadTemperature] || 0;
+    this.qualificationScore = scoreTemperature(this.leadTemperature);
   }
 
   next();
 });
 
+function scoreTemperature(value) {
+  return { cold: 25, warm: 50, hot: 75, qualified: 100 }[value] || 0;
+}
+leadSchema.statics.scoreTemperature = scoreTemperature;
 module.exports = mongoose.model('Lead', leadSchema);
