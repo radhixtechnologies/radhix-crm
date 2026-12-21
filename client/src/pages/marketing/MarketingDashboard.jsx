@@ -25,10 +25,22 @@ const MarketingDashboard = () => {
                 marketingService.getCampaigns({ status: 'active', limit: 1 }),
             ]);
             if (res.data?.success) {
+                const payload = res.data.data || {};
                 const campaignData = activeCampaignsRes.data?.data;
+                const toCount = (val) => (typeof val === 'number' ? val : Number(val?.total ?? 0));
                 setOverview({
-                    ...res.data.data,
-                    activeCampaigns: campaignData?.pagination?.totalItems ?? campaignData?.campaigns?.length ?? 0,
+                    campaignsCount: toCount(payload.campaigns),
+                    activeCampaigns:
+                        Number(payload.campaigns?.active ?? 0) ||
+                        (campaignData?.pagination?.totalItems ??
+                        campaignData?.campaigns?.length ??
+                        0),
+                    emailsCount: toCount(payload.emails),
+                    emailsSent: Number(payload.emails?.totalSent ?? 0),
+                    avgOpenRate: Number(payload.emails?.avgOpenRate ?? 0),
+                    leadsCount: toCount(payload.leads),
+                    leadsConverted: Number(payload.leads?.converted ?? 0),
+                    conversionRate: Number(payload.leads?.avgConversionRate ?? 0),
                 });
             } else {
                 setError(res.data?.message || 'Unable to load marketing overview.');
@@ -74,7 +86,7 @@ const MarketingDashboard = () => {
                                         <div className="card-icon"><FiTarget /></div>
                                         <div className="card-content">
                                             <div className="card-label">Campaigns</div>
-                                            <div className="card-value">{overview?.campaigns ?? 0}</div>
+                                            <div className="card-value">{overview?.campaignsCount ?? 0}</div>
                                             <div className="card-subtitle">Total campaigns</div>
                                         </div>
                                     </div>
@@ -83,8 +95,8 @@ const MarketingDashboard = () => {
                                         <div className="card-icon"><FiMail /></div>
                                         <div className="card-content">
                                             <div className="card-label">Emails</div>
-                                            <div className="card-value">{overview?.emails ?? 0}</div>
-                                            <div className="card-subtitle">Prepared and sent</div>
+                                            <div className="card-value">{overview?.emailsCount ?? 0}</div>
+                                            <div className="card-subtitle">{overview?.emailsSent ?? 0} sent · {(overview?.avgOpenRate ?? 0).toFixed(1)}% open</div>
                                         </div>
                                     </div>
 
@@ -92,17 +104,17 @@ const MarketingDashboard = () => {
                                         <div className="card-icon"><FiUsers /></div>
                                         <div className="card-content">
                                             <div className="card-label">Leads</div>
-                                            <div className="card-value">{overview?.leads ?? 0}</div>
-                                            <div className="card-subtitle">Available records</div>
+                                            <div className="card-value">{overview?.leadsCount ?? 0}</div>
+                                            <div className="card-subtitle">{overview?.leadsConverted ?? 0} converted ({(overview?.conversionRate ?? 0).toFixed(1)}%)</div>
                                         </div>
                                     </div>
 
                                     <div className="summary-card">
                                         <div className="card-icon"><FiTrendingUp /></div>
                                         <div className="card-content">
-                                            <div className="card-label">Pipeline</div>
+                                            <div className="card-label">Active Campaigns</div>
                                             <div className="card-value">{overview?.activeCampaigns ?? 0}</div>
-                                            <div className="card-subtitle">Active campaigns</div>
+                                            <div className="card-subtitle">Running right now</div>
                                         </div>
                                     </div>
                                 </div>

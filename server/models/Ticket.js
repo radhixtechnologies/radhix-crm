@@ -26,6 +26,12 @@ const ticketSchema = new mongoose.Schema({
     isResolutionBreached: { type: Boolean, default: false },
   },
   resolution: { resolvedAt: Date, resolvedBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User' } },
+  client: { type: mongoose.Schema.Types.ObjectId, ref: 'Client', default: null },
+  csat: {
+    rating: { type: Number, min: 1, max: 5, default: null },
+    feedback: { type: String, default: '' },
+    submittedAt: { type: Date, default: null },
+  },
   closedAt: Date,
 }, { timestamps: true });
 

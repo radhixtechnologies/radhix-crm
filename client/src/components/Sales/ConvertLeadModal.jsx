@@ -1,57 +1,63 @@
 import { useState } from 'react';
-import { FiX, FiArrowRight, FiCheckCircle, FiDollarSign, FiPackage, FiAlertCircle } from 'react-icons/fi';
+import { FiX, FiArrowRight, FiCheckCircle, FiDollarSign, FiUserCheck, FiBriefcase, FiAlertCircle } from 'react-icons/fi';
 import '../../styles/sales/convert-lead-modal.css';
 
 const ConvertLeadModal = ({ lead, onClose, onConvert }) => {
+    const defaultCloseDate = (() => {
+        const d = new Date();
+        d.setDate(d.getDate() + 30);
+        return d.toISOString().split('T')[0];
+    })();
+
+    const [conversionMode, setConversionMode] = useState('both');
+    const [accountName, setAccountName] = useState(lead.company || lead.name || '');
+    const [dealTitle, setDealTitle] = useState(`${lead.company || lead.name || 'Lead'} — Sales Opportunity`);
+    const [dealValue, setDealValue] = useState(lead.value || 0);
+    const [currency, setCurrency] = useState(lead.currency || 'INR');
+    const [expectedCloseDate, setExpectedCloseDate] = useState(defaultCloseDate);
+    const [requirement, setRequirement] = useState(lead.lastRemark?.content || lead.description || 'Sales Opportunity');
     const [converting, setConverting] = useState(false);
+    const [errorMsg, setErrorMsg] = useState('');
 
     const handleConvert = async () => {
+        setErrorMsg('');
         try {
             setConverting(true);
 
-            // Calculate expected close date (30 days from now)
-            const expectedCloseDate = new Date();
-            expectedCloseDate.setDate(expectedCloseDate.getDate() + 30);
-
-            // Split lead name into first and last name
-            const nameParts = lead.name.trim().split(' ');
+            const nameParts = String(lead.name || 'Lead').trim().split(/\s+/);
             const firstName = nameParts[0] || lead.name;
-            const lastName = nameParts.length > 1 ? nameParts.slice(1).join(' ') : 'Unknown';
+            const lastName = nameParts.length > 1 ? nameParts.slice(1).join(' ') : 'Contact';
+
+            const createAccount = conversionMode === 'both' || conversionMode === 'client';
+            const createDeal = conversionMode === 'both' || conversionMode === 'deal';
 
             await onConvert({
+                conversionMode,
                 createContact: true,
-                createAccount: true,
-                createDeal: true,
-                // Contact fields
+                createAccount,
+                createDeal,
                 contactFirstName: firstName,
                 contactLastName: lastName,
-                // Deal fields
-                dealValue: lead.value || 0,
-                currency: lead.currency || 'INR',
-                accountName: lead.company || lead.name,
-                requirement: 'Sales Opportunity',
-                expectedCloseDate: expectedCloseDate.toISOString().split('T')[0],
+                title: dealTitle.trim() || `${accountName || lead.name} Deal`,
+                dealValue: Number(dealValue) || 0,
+                currency: currency || 'INR',
+                accountName: accountName.trim() || lead.company || lead.name,
+                company: accountName.trim() || lead.company || lead.name,
+                requirement: requirement.trim() || 'Sales Opportunity',
+                expectedCloseDate: expectedCloseDate || defaultCloseDate,
             });
         } catch (error) {
             console.error('Conversion error:', error);
+            setErrorMsg(error?.response?.data?.message || error?.message || 'Conversion failed. Please try again.');
             setConverting(false);
         }
     };
 
-    // Get currency symbol
-    const getCurrencySymbol = (currency) => {
-        const symbols = {
-            'INR': '₹',
-            'USD': '$',
-            'EUR': '€',
-            'GBP': '£',
-            'AUD': 'A$',
-            'CAD': 'C$'
-        };
-        return symbols[currency] || '₹';
+    const getCurrencySymbol = (curr) => {
+        const symbols = { INR: '₹', USD: '$', EUR: '€', GBP: '£', AUD: 'A$', CAD: 'C$' };
+        return symbols[curr] || '₹';
     };
 
-    // Check if lead is qualified
     const isQualified =
         lead.status === 'qualified' ||
         lead.leadTemperature === 'qualified' ||
@@ -62,7 +68,7 @@ const ConvertLeadModal = ({ lead, onClose, onConvert }) => {
             <div className="convert-modal" onClick={(e) => e.stopPropagation()}>
                 <div className="modal-header">
                     <div className="header-content">
-                        <div className="header-icon">
+                        <div className={`header-icon ${isQualified ? '' : 'warning'}`}>
                             {isQualified ? (
                                 <FiCheckCircle className="icon-success" size={24} />
                             ) : (
@@ -70,120 +76,141 @@ const ConvertLeadModal = ({ lead, onClose, onConvert }) => {
                             )}
                         </div>
                         <div className="header-text">
-                            <h2>Convert Lead to Deal</h2>
-                            <p className="header-subtitle">Transform this qualified lead into an active sales opportunity</p>
+                            <h2>Convert Lead</h2>
+                            <p className="header-subtitle">Choose whether to create a Deal, a Client, or both — everything stays linked</p>
                         </div>
                     </div>
-                    <button className="btn-close" onClick={onClose}>
+                    <button className="btn-close" onClick={onClose} aria-label="Close modal">
                         <FiX size={20} />
                     </button>
                 </div>
 
                 <div className="modal-body">
+                    {errorMsg && (
+                        <div className="clm-error-banner">
+                            <FiAlertCircle size={16} />
+                            <span>{errorMsg}</span>
+                        </div>
+                    )}
+
                     {!isQualified && (
                         <div className="warning-banner">
                             <FiAlertCircle size={18} />
                             <div>
-                                <strong>Lead Not Fully Qualified</strong>
-                                <p>This lead has not been marked as qualified. Consider nurturing it further before converting.</p>
+                                <strong>Lead Not Marked Qualified Yet</strong>
+                                <p>You can still convert it now, or nurture it in Follow-ups first.</p>
                             </div>
                         </div>
                     )}
 
-                    {/* Lead Summary */}
+                    {/* Mode Selector */}
+                    <div className="clm-mode-section">
+                        <h3>Conversion Destination</h3>
+                        <div className="clm-mode-grid">
+                            <button
+                                type="button"
+                                className={`clm-mode-card ${conversionMode === 'both' ? 'is-active' : ''}`}
+                                onClick={() => setConversionMode('both')}
+                            >
+                                <div className="clm-mode-icons"><FiUserCheck /> <FiArrowRight size={12} /> <FiBriefcase /></div>
+                                <strong>Client + Deal</strong>
+                                <span>Recommended: Creates Client profile &amp; active Pipeline Deal</span>
+                            </button>
+                            <button
+                                type="button"
+                                className={`clm-mode-card ${conversionMode === 'deal' ? 'is-active' : ''}`}
+                                onClick={() => setConversionMode('deal')}
+                            >
+                                <div className="clm-mode-icons"><FiBriefcase /></div>
+                                <strong>Deal Only</strong>
+                                <span>Track negotiation first; Client auto-creates when Deal is Won</span>
+                            </button>
+                            <button
+                                type="button"
+                                className={`clm-mode-card ${conversionMode === 'client' ? 'is-active' : ''}`}
+                                onClick={() => setConversionMode('client')}
+                            >
+                                <div className="clm-mode-icons"><FiUserCheck /></div>
+                                <strong>Client Only</strong>
+                                <span>Direct onboarding for ready-to-bill customers</span>
+                            </button>
+                        </div>
+                    </div>
+
+                    {/* Editable Fields */}
                     <div className="lead-summary-card">
-                        <h3>Lead Summary</h3>
-                        <div className="summary-grid">
-                            <div className="summary-item">
-                                <span className="label">Contact</span>
-                                <span className="value">{lead.name}</span>
+                        <h3>Conversion Details</h3>
+                        <div className="clm-form-grid">
+                            <div className="clm-field">
+                                <label>Company / Account Name</label>
+                                <input
+                                    type="text"
+                                    value={accountName}
+                                    onChange={(e) => setAccountName(e.target.value)}
+                                    placeholder="Client or company name"
+                                />
                             </div>
-                            <div className="summary-item">
-                                <span className="label">Email</span>
-                                <span className="value">{lead.email}</span>
+                            {(conversionMode === 'both' || conversionMode === 'deal') && (
+                                <div className="clm-field">
+                                    <label>Deal Title</label>
+                                    <input
+                                        type="text"
+                                        value={dealTitle}
+                                        onChange={(e) => setDealTitle(e.target.value)}
+                                        placeholder="e.g. Website Redesign Deal"
+                                    />
+                                </div>
+                            )}
+                            <div className="clm-field">
+                                <label>Deal / Account Value ({getCurrencySymbol(currency)})</label>
+                                <input
+                                    type="number"
+                                    min="0"
+                                    value={dealValue}
+                                    onChange={(e) => setDealValue(e.target.value)}
+                                />
                             </div>
-                            <div className="summary-item">
-                                <span className="label">Company</span>
-                                <span className="value">{lead.company || 'Not provided'}</span>
+                            <div className="clm-field">
+                                <label>Currency</label>
+                                <select value={currency} onChange={(e) => setCurrency(e.target.value)}>
+                                    <option value="INR">INR (₹)</option>
+                                    <option value="USD">USD ($)</option>
+                                    <option value="EUR">EUR (€)</option>
+                                    <option value="GBP">GBP (£)</option>
+                                    <option value="AUD">AUD (A$)</option>
+                                    <option value="CAD">CAD (C$)</option>
+                                </select>
                             </div>
-                            <div className="summary-item">
-                                <span className="label">Phone</span>
-                                <span className="value">{lead.phone || 'Not provided'}</span>
-                            </div>
-                            <div className="summary-item">
-                                <span className="label">Temperature</span>
-                                <span className="value">
-                                    <span className={`temp-badge temp-${lead.leadTemperature || 'cold'}`}>
-                                        {lead.leadTemperature === 'cold' && '🧊 Cold'}
-                                        {lead.leadTemperature === 'warm' && '🟡 Warm'}
-                                        {lead.leadTemperature === 'hot' && '🔥 Hot'}
-                                        {lead.leadTemperature === 'qualified' && '✅ Qualified'}
-                                        {!lead.leadTemperature && '🧊 Cold'}
-                                    </span>
-                                </span>
-                            </div>
-                            <div className="summary-item">
-                                <span className="label">Estimated Value</span>
-                                <span className="value value-highlight">
-                                    {getCurrencySymbol(lead.currency)}{lead.value?.toLocaleString() || 0} {lead.currency || 'INR'}
-                                </span>
+                            {(conversionMode === 'both' || conversionMode === 'deal') && (
+                                <div className="clm-field">
+                                    <label>Expected Close Date</label>
+                                    <input
+                                        type="date"
+                                        value={expectedCloseDate}
+                                        onChange={(e) => setExpectedCloseDate(e.target.value)}
+                                    />
+                                </div>
+                            )}
+                            <div className="clm-field clm-span-2">
+                                <label>Requirement / Summary Note</label>
+                                <textarea
+                                    rows={2}
+                                    value={requirement}
+                                    onChange={(e) => setRequirement(e.target.value)}
+                                    placeholder="Key scope or notes carried over to Deal/Client..."
+                                />
                             </div>
                         </div>
                     </div>
 
-                    {/* Conversion Process */}
-                    <div className="conversion-process">
-                        <h3>What Happens Next?</h3>
-                        <div className="process-steps">
-                            <div className="process-step">
-                                <div className="step-number">1</div>
-                                <div className="step-content">
-                                    <FiCheckCircle className="step-icon" />
-                                    <div>
-                                        <h4>Deal Created</h4>
-                                        <p>A new deal will be created with stage "New Deal" (10% probability)</p>
-                                    </div>
-                                </div>
-                            </div>
-
-                            <div className="step-arrow">
-                                <FiArrowRight />
-                            </div>
-
-                            <div className="process-step">
-                                <div className="step-number">2</div>
-                                <div className="step-content">
-                                    <FiPackage className="step-icon" />
-                                    <div>
-                                        <h4>Add Products</h4>
-                                        <p>You'll be redirected to add products/services and finalize deal value</p>
-                                    </div>
-                                </div>
-                            </div>
-
-                            <div className="step-arrow">
-                                <FiArrowRight />
-                            </div>
-
-                            <div className="process-step">
-                                <div className="step-number">3</div>
-                                <div className="step-content">
-                                    <FiDollarSign className="step-icon" />
-                                    <div>
-                                        <h4>Manage Pipeline</h4>
-                                        <p>Track the deal through stages: Proposal → Quotation → Negotiation → Won</p>
-                                    </div>
-                                </div>
-                            </div>
-                        </div>
-                    </div>
-
-                    {/* Info Box */}
+                    {/* Lifecycle Path */}
                     <div className="info-box">
-                        <FiCheckCircle size={16} />
+                        <FiDollarSign size={16} />
                         <div>
-                            <strong>Automatic Data Transfer</strong>
-                            <p>All lead information, activities, and notes will be automatically linked to the new deal.</p>
+                            <strong>Complete Lifecycle Linked</strong>
+                            <p>
+                                Lead becomes read-only &quot;Converted&quot; with direct links to the new {conversionMode === 'both' ? 'Client & Deal' : conversionMode === 'deal' ? 'Deal (auto-creates Client on Closed-Won)' : 'Client'}. Open lead follow-ups are completed automatically.
+                            </p>
                         </div>
                     </div>
                 </div>
@@ -209,7 +236,7 @@ const ConvertLeadModal = ({ lead, onClose, onConvert }) => {
                         ) : (
                             <>
                                 <FiCheckCircle />
-                                Convert to Deal
+                                {conversionMode === 'both' ? 'Convert to Client + Deal' : conversionMode === 'deal' ? 'Convert to Deal' : 'Convert to Client'}
                             </>
                         )}
                     </button>

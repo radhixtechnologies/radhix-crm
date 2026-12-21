@@ -1,13 +1,15 @@
 import { useRef, useState, useEffect, useCallback } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
-import { FiPlus, FiSearch, FiFilter, FiChevronUp, FiChevronDown, FiFileText, FiClipboard, FiCheckCircle, FiClock } from 'react-icons/fi';
+import { FiPlus, FiFileText, FiClipboard, FiCheckCircle, FiClock } from 'react-icons/fi';
 import { salesService, normalizeSalesListResponse } from '../../services/salesService';
 import ProposalTable from '../../components/Sales/ProposalTable';
 import QuotationTable from '../../components/Sales/QuotationTable';
+import SalesFilterBar from '../../components/Sales/SalesFilterBar';
 import BulkActionBar from '../../components/common/BulkActionBar';
 import useBulkSelect from '../../hooks/useBulkSelect';
 import { runBulkSettled } from '../../utils/bulkActions';
 import Loader from '../../components/common/Loader';
+import { toast } from '../../utils/toast';
 import '../../styles/employee/timesheets.css';
 
 const SalesDocuments = () => {
@@ -22,12 +24,11 @@ const SalesDocuments = () => {
     const [, setLoading] = useState(false);
 
     // Filter State
-    const [showFilters, setShowFilters] = useState(false);
     const [searchQuery, setSearchQuery] = useState('');
     const [debouncedSearch, setDebouncedSearch] = useState('');
-    const [filterInputs, setFilterInputs] = useState({ status: '' });
     const [activeFilters, setActiveFilters] = useState({ status: '' });
-    const [pagination, setPagination] = useState({ page: 1, limit: 10, total: 0, pages: 0 });
+    const [docSummary, setDocSummary] = useState({ total: 0, draft: 0, sent: 0, accepted: 0 });
+    const [pagination, setPagination] = useState({ page: 1, limit: 15, total: 0, pages: 0 });
     const [bulkProcessing, setBulkProcessing] = useState(false);
 
     const {
@@ -80,7 +81,23 @@ const SalesDocuments = () => {
             if (id !== requestId.current) return;
             const normalized = normalizeSalesListResponse(res);
             if (normalized.success) {
-                setDocuments(normalized.data || []);
+                const rows = normalized.data || [];
+                setDocuments(rows);
+                if (normalized.summary) {
+                    setDocSummary({
+                        total: normalized.summary.total ?? normalized.total,
+                        draft: normalized.summary.draft ?? rows.filter((d) => d.status === 'draft').length,
+                        sent: normalized.summary.sent ?? rows.filter((d) => d.status === 'sent').length,
+                        accepted: normalized.summary.accepted ?? rows.filter((d) => d.status === 'accepted').length,
+                    });
+                } else {
+                    setDocSummary({
+                        total: normalized.total,
+                        draft: rows.filter((d) => d.status === 'draft').length,
+                        sent: rows.filter((d) => d.status === 'sent').length,
+                        accepted: rows.filter((d) => d.status === 'accepted').length,
+                    });
+                }
                 setPagination(prev => ({
                     ...prev,
                     page: normalized.page,
@@ -110,7 +127,6 @@ const SalesDocuments = () => {
         setPagination(prev => ({ ...prev, page: 1 }));
         setSearchQuery('');
         setDebouncedSearch('');
-        setFilterInputs({ status: '' });
         setActiveFilters({ status: '' });
 
     };
@@ -120,10 +136,9 @@ const SalesDocuments = () => {
         return () => { requestId.current += 1; };
     }, [fetchDocuments]);
 
-    const getActiveCount = () => {
-        let count = 0;
-        if (filterInputs.status) count++;
-        return count;
+    const applyStatusFilter = (status) => {
+        setActiveFilters({ status });
+        setPagination((p) => ({ ...p, page: 1 }));
     };
 
     const deleteSingleDoc = async (id) => {
@@ -133,9 +148,10 @@ const SalesDocuments = () => {
             if (activeTab === 'proposals') await salesService.deleteProposal(id);
             else await salesService.deleteQuotation(id);
             setSelectedIds(prev => prev.filter(item => item !== id));
+            toast.success(`${activeTab === 'proposals' ? 'Proposal' : 'Quotation'} deleted.`);
             fetchDocuments(false);
         } catch (err) {
-            alert(err?.response?.data?.message || `Failed to delete ${label}`);
+            toast.error(err?.response?.data?.message || `Failed to delete ${label}`);
         }
     };
 
@@ -150,9 +166,12 @@ const SalesDocuments = () => {
                 (id) => activeTab === 'proposals' ? salesService.deleteProposal(id) : salesService.deleteQuotation(id)
             );
             setSelectedIds(failedIds);
-            if (succeededIds.length > 0) fetchDocuments(false);
+            if (succeededIds.length > 0) {
+                toast.success(`Deleted ${succeededIds.length} ${label}.`);
+                fetchDocuments(false);
+            }
             if (failedIds.length > 0) {
-                alert(firstErrorMessage || `Failed to delete ${failedIds.length} ${label}`);
+                toast.error(firstErrorMessage || `Failed to delete ${failedIds.length} ${label}`);
             }
         } finally {
             setBulkProcessing(false);
@@ -174,79 +193,53 @@ const SalesDocuments = () => {
                     >
                         <FiPlus /> Create {activeTab === 'proposals' ? 'Proposal' : 'Quotation'}
                     </button>
-
-                    <button
-                        className="btn filter-btn-mobile"
-                        onClick={() => setShowFilters(!showFilters)}
-                        style={{
-                            display: 'flex', alignItems: 'center', gap: '8px', minWidth: '100px',
-                            justifyContent: 'center',
-                            background: showFilters ? '#eff6ff' : 'white',
-                            border: showFilters ? '1px solid #3b82f6' : '1px solid #d1d5db',
-                            color: showFilters ? '#2563eb' : '#374151',
-                        }}
-                    >
-                        <FiFilter style={{ color: showFilters ? '#2563eb' : '#6b7280' }} />
-                        <span style={{ fontWeight: 500 }}>Filters</span>
-                        {showFilters ? <FiChevronUp /> : <FiChevronDown />}
-                        {(getActiveCount() > 0) && (
-                            <span style={{
-                                background: '#3b82f6', color: 'white', padding: '1px 6px',
-                                borderRadius: '10px', fontSize: '10px', fontWeight: 700
-                            }}>{getActiveCount()}</span>
-                        )}
-                    </button>
                 </div>
             </div>
 
-            {/* Search & Filters */}
-            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '12px', marginBottom: '16px', flexWrap: 'wrap' }}>
-                <div className="toolbar-search" style={{ margin: 0, maxWidth: '320px' }}>
-                    <FiSearch className="search-icon" />
-                    <input
-                        type="text"
-                        placeholder={`Search ${activeTab}...`}
-                        value={searchQuery}
-                        onChange={(e) => setSearchQuery(e.target.value)}
-                    />
-                </div>
-                {showFilters && (
-                    <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap', background: '#f8fafc', padding: '10px 14px', borderRadius: '10px', border: '1px solid #e2e8f0' }}>
-                        <select
-                            aria-label="Filter documents by status"
-                            className="form-select"
-                            value={filterInputs.status}
-                            onChange={(e) => {
-                                const val = e.target.value;
-                                setFilterInputs({ status: val });
-                                setActiveFilters({ status: val });
-                                setPagination((p) => ({ ...p, page: 1 }));
-                            }}
-                            style={{ height: '36px' }}
-                        >
-                            <option value="">All Statuses</option>
-                            <option value="draft">Draft</option>
-                            <option value="sent">Sent</option>
-                            <option value="viewed">Viewed</option>
-                            <option value="accepted">Accepted</option>
-                            <option value="rejected">Rejected</option>
-                        </select>
-                        {filterInputs.status && (
-                            <button
-                                type="button"
-                                className="btn btn-sm btn-outline"
-                                onClick={() => {
-                                    setFilterInputs({ status: '' });
-                                    setActiveFilters({ status: '' });
-                                    setSearchQuery('');
-                                }}
-                            >
-                                Clear
-                            </button>
-                        )}
-                    </div>
-                )}
-            </div>
+            {/* Unified Filter Bar */}
+            <SalesFilterBar
+                searchValue={searchQuery}
+                onSearchChange={(val) => {
+                    setPagination((p) => ({ ...p, page: 1 }));
+                    setSearchQuery(val);
+                }}
+                searchPlaceholder={activeTab === 'quotations' ? 'Search quotation #, title, client or company...' : 'Search proposals...'}
+                quickFilters={[
+                    { id: 'all', label: 'All', count: docSummary.total, active: !activeFilters.status, onClick: () => applyStatusFilter('') },
+                    { id: 'draft', label: 'Draft', count: docSummary.draft, active: activeFilters.status === 'draft', onClick: () => applyStatusFilter(activeFilters.status === 'draft' ? '' : 'draft') },
+                    { id: 'sent', label: 'Sent', tone: 'warning', count: docSummary.sent, active: activeFilters.status === 'sent', onClick: () => applyStatusFilter(activeFilters.status === 'sent' ? '' : 'sent') },
+                    { id: 'accepted', label: 'Accepted', tone: 'success', count: docSummary.accepted, active: activeFilters.status === 'accepted', onClick: () => applyStatusFilter(activeFilters.status === 'accepted' ? '' : 'accepted') },
+                    { id: 'rejected', label: 'Rejected', tone: 'danger', active: activeFilters.status === 'rejected', onClick: () => applyStatusFilter(activeFilters.status === 'rejected' ? '' : 'rejected') },
+                    { id: 'expired', label: 'Expired', tone: 'danger', active: activeFilters.status === 'expired', onClick: () => applyStatusFilter(activeFilters.status === 'expired' ? '' : 'expired') },
+                ]}
+                filters={[
+                    {
+                        key: 'status',
+                        label: 'Status',
+                        value: activeFilters.status,
+                        onChange: (val) => applyStatusFilter(val),
+                        options: [
+                            { value: '', label: 'All Statuses' },
+                            { value: 'draft', label: 'Draft' },
+                            { value: 'sent', label: 'Sent' },
+                            { value: 'accepted', label: 'Accepted' },
+                            { value: 'rejected', label: 'Rejected' },
+                            { value: 'expired', label: 'Expired' },
+                        ],
+                    },
+                ]}
+                activeChips={[
+                    ...(debouncedSearch ? [{ key: 'search', label: 'Search', value: debouncedSearch, onRemove: () => { setSearchQuery(''); setDebouncedSearch(''); } }] : []),
+                    ...(activeFilters.status ? [{ key: 'status', label: 'Status', value: activeFilters.status, onRemove: () => applyStatusFilter('') }] : []),
+                ]}
+                onClearAll={() => {
+                    setSearchQuery('');
+                    setDebouncedSearch('');
+                    applyStatusFilter('');
+                }}
+                totalCount={pagination.total || documents.length}
+                resultLabel={activeTab}
+            />
 
             {/* Stats Cards */}
             <div className="workspace-metrics" style={{
@@ -280,7 +273,7 @@ const SalesDocuments = () => {
                     </div>
                     <div>
                         <div style={{ fontSize: '24px', fontWeight: '700', color: '#111827' }}>
-                            {documents.length}
+                            {docSummary.total}
                         </div>
                         <div style={{ fontSize: '13px', color: '#6b7280', fontWeight: '500' }}>
                             {activeTab === 'proposals' ? 'Total Proposals' : 'Total Quotations'}
@@ -313,7 +306,7 @@ const SalesDocuments = () => {
                     </div>
                     <div>
                         <div style={{ fontSize: '24px', fontWeight: '700', color: '#111827' }}>
-                            {documents.filter(d => d.status === 'draft').length}
+                            {docSummary.draft}
                         </div>
                         <div style={{ fontSize: '13px', color: '#6b7280', fontWeight: '500' }}>
                             Draft
@@ -346,7 +339,7 @@ const SalesDocuments = () => {
                     </div>
                     <div>
                         <div style={{ fontSize: '24px', fontWeight: '700', color: '#111827' }}>
-                            {documents.filter(d => d.status === 'sent').length}
+                            {docSummary.sent}
                         </div>
                         <div style={{ fontSize: '13px', color: '#6b7280', fontWeight: '500' }}>
                             Sent
@@ -379,7 +372,7 @@ const SalesDocuments = () => {
                     </div>
                     <div>
                         <div style={{ fontSize: '24px', fontWeight: '700', color: '#111827' }}>
-                            {documents.filter(d => d.status === 'accepted').length}
+                            {docSummary.accepted}
                         </div>
                         <div style={{ fontSize: '13px', color: '#6b7280', fontWeight: '500' }}>
                             Accepted
@@ -462,6 +455,7 @@ const SalesDocuments = () => {
                             pagination={pagination}
                             onPageChange={(p) => setPagination({ ...pagination, page: p })}
                             onDelete={deleteSingleDoc}
+                            onRefresh={() => fetchDocuments(false)}
                             selectedIds={selectedIds}
                             allVisibleSelected={allVisibleSelected}
                             someVisibleSelected={someVisibleSelected}

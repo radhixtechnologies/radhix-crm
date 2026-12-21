@@ -1,6 +1,7 @@
 const crypto = require('crypto');
 const mongoose = require('mongoose');
 const Company = require('../../models/Company');
+const WebhookLog = require('../../models/WebhookLog');
 const Employee = require('../../models/Employee');
 const Lead = require('../../models/Lead');
 const { resolveCompanyRecord, maskApiKey, isMaskedValue, getEffectiveAiConfig, initiateAiCallForLead } = require('../../services/aiCallingService');
@@ -281,6 +282,17 @@ exports.receiveExternalLeadWebhook = async (req, res) => {
       return res.status(200).send('RECEIVED');
     }
 
+    WebhookLog.create({
+      company: company?._id || null,
+      provider: provider || 'external',
+      direction: 'inbound',
+      eventType: isDuplicate ? 'lead_duplicate' : 'lead_created',
+      status: 'success',
+      statusCode: req.method === 'GET' || isDuplicate ? 200 : 201,
+      payloadSummary: `${parsed.name || ''} (${parsed.phone || parsed.email || ''})`.slice(0, 200),
+      replayPayload: { name: parsed.name, phone: parsed.phone, email: parsed.email, company: parsed.company },
+    }).catch(() => {});
+
     const statusCode = req.method === 'GET' || isDuplicate ? 200 : 201;
     res.status(statusCode).json({
       success: true,
@@ -291,6 +303,15 @@ exports.receiveExternalLeadWebhook = async (req, res) => {
       leadId: lead._id,
     });
   } catch (error) {
+    WebhookLog.create({
+      provider: String(req.params.provider || 'external').toLowerCase(),
+      direction: 'inbound',
+      eventType: 'lead_error',
+      status: 'failed',
+      statusCode: 500,
+      errorMessage: String(error?.message || 'Webhook error').slice(0, 300),
+      payloadSummary: 'External lead webhook failed',
+    }).catch(() => {});
     sendError(res, error);
   }
 };

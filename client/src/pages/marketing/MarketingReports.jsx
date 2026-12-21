@@ -266,7 +266,7 @@ const MarketingReports = () => {
                                     {emails.map((email) => (
                                         <tr key={email._id || email.id}>
                                             <td>{email.subject}</td>
-                                            <td>{email.campaign?.name || email.campaign || '—'}</td>
+                                            <td>{typeof email.campaign === 'object' ? (email.campaign?.name || '—') : (email.campaign || '—')}</td>
                                             <td>{formatNumber(email.metrics?.sent || 0)}</td>
                                             <td>{formatNumber(email.metrics?.delivered || 0)}</td>
                                             <td>{formatNumber(email.metrics?.opened || 0)}</td>

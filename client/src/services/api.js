@@ -44,8 +44,29 @@ api.interceptors.response.use(
       if (error.config && !error.config._retry) {
         error.config._retry = true;
         const errorMessage = `Cannot connect to server at ${API_URL}`;
-        // You can show a toast notification here if you have a toast system
         console.error(errorMessage);
+      }
+      if (!error.response) {
+        error.response = {
+          status: 0,
+          data: {
+            success: false,
+            message: `Cannot reach backend server (${API_URL}). Start it with: cd server && npm run dev`,
+          },
+        };
+      }
+    } else if (error.response && (!error.response.data || typeof error.response.data !== 'object' || !error.response.data.message)) {
+      const status = error.response.status;
+      if (status === 404) {
+        error.response.data = {
+          success: false,
+          message: `API route not found (404): ${error.config?.url || ''}. Restart backend server to load new routes.`,
+        };
+      } else if (status >= 500) {
+        error.response.data = {
+          success: false,
+          message: `Server error (${status}) on ${error.config?.url || ''}. Check backend terminal logs.`,
+        };
       }
     }
 
@@ -56,8 +77,8 @@ api.interceptors.response.use(
       localStorage.removeItem('user');
       localStorage.removeItem('sessionId');
       // Do not reload or redirect if already on login or public routes to prevent infinite refresh loops
-      const publicPaths = ['/login', '/forgot-password', '/reset-password', '/forms', '/quote', '/book', '/offer'];
-      const isPublicPath = publicPaths.some((p) => window.location.pathname.startsWith(p));
+      const publicPaths = ['/login', '/signup', '/forgot-password', '/reset-password', '/forms', '/quote', '/portal', '/contract', '/f/', '/book', '/offer', '/pricing', '/book-demo', '/contact', '/privacy', '/terms', '/refund-policy', '/data-deletion', '/status', '/changelog', '/developers'];
+      const isPublicPath = window.location.pathname === '/' || publicPaths.some((p) => window.location.pathname.startsWith(p));
       if (!isPublicPath) {
         window.location.href = '/login';
       }

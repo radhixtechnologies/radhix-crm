@@ -1,8 +1,8 @@
 import { useState, useEffect, useCallback } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
-  FiPlus, FiSearch, FiCalendar, FiClock, FiCheckCircle,
-  FiAlertCircle, FiUsers, FiTrendingUp, FiUser, FiPhone, FiDownload, FiActivity, FiX
+  FiPlus, FiCalendar, FiClock, FiCheckCircle,
+  FiAlertCircle, FiUsers, FiTrendingUp, FiUser, FiPhone, FiDownload, FiActivity
 } from 'react-icons/fi';
 import { salesService, normalizeSalesListResponse } from '../../services/salesService';
 import { employeeService } from '../../services/employeeService';
@@ -10,6 +10,7 @@ import { useAuth } from '../../context/AuthContext';
 import FollowupTable from '../../components/Sales/FollowupTable';
 import ScheduleFollowUpModal from '../../components/Sales/ScheduleFollowUpModal';
 import CallingQueueModal from '../../components/Sales/CallingQueueModal';
+import SalesFilterBar from '../../components/Sales/SalesFilterBar';
 import Loader from '../../components/common/Loader';
 import '../../styles/sales/followups.css';
 
@@ -34,6 +35,7 @@ const FollowupList = () => {
     bucket: '',
     assignedTo: '',
     dateFrom: '',
+    dateTo: '',
     dateMode: 'scheduled',
   });
   const [pagination, setPagination] = useState({ page: 1, limit: 15, total: 0, pages: 0 });
@@ -443,141 +445,87 @@ const FollowupList = () => {
         </div>
       )}
 
-      {/* Quick Type Tabs */}
-      <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px', marginBottom: '14px' }}>
-        {[
-          { value: '', label: 'All Follow-ups' },
-          { value: 'lead', label: 'Lead Follow-ups' },
-          { value: 'deal', label: 'Deal Follow-ups' },
-          { value: 'client', label: 'Client Follow-ups' },
-        ].map((tab) => {
-          const active = filters.type === tab.value;
-          return (
-            <button
-              key={tab.value || 'all'}
-              type="button"
-              onClick={() => applyFilterPatch({ type: tab.value })}
-              style={{
-                padding: '7px 14px',
-                borderRadius: '999px',
-                border: active ? '1px solid #2563eb' : '1px solid #cbd5e1',
-                background: active ? '#2563eb' : '#ffffff',
-                color: active ? '#ffffff' : '#334155',
-                fontSize: '13px',
-                fontWeight: 600,
-                cursor: 'pointer',
-              }}
-            >
-              {tab.label}
-            </button>
-          );
-        })}
-      </div>
-
-      {/* Filters Section */}
-      <div className="filters-section">
-        <div className="search-bar">
-          <FiSearch />
-          <input
-            type="text"
-            placeholder="Search client name, phone, company, or remark..."
-            value={filters.search}
-            onChange={(e) => applyFilterPatch({ search: e.target.value })}
-            onKeyDown={(e) => {
-              if (e.key === 'Enter') e.preventDefault();
-            }}
-            disabled={loading}
-          />
-        </div>
-
-        {canViewTeamTracker && (
-          <select
-            className="form-select"
-            value={filters.assignedTo}
-            onChange={(e) => applyFilterPatch({ assignedTo: e.target.value })}
-            disabled={loading}
-            aria-label="Filter by employee"
-          >
-            <option value="">All Employees</option>
-            {employees.map((emp) => (
-              <option key={emp._id} value={emp._id}>
-                {emp.user?.name || emp.employeeId}
-              </option>
-            ))}
-          </select>
-        )}
-
-        <select
-          className="form-select"
-          value={filters.status}
-          onChange={(e) => applyFilterPatch({ status: e.target.value })}
-          disabled={loading}
-        >
-          <option value="">All Statuses</option>
-          <option value="pending">Pending</option>
-          <option value="completed">Completed</option>
-          <option value="cancelled">Cancelled</option>
-          <option value="overdue">Overdue</option>
-        </select>
-
-        <select
-          className="form-select"
-          value={filters.type}
-          onChange={(e) => applyFilterPatch({ type: e.target.value })}
-          disabled={loading}
-        >
-          <option value="">All Types</option>
-          <option value="lead">Lead</option>
-          <option value="client">Client</option>
-          <option value="deal">Deal</option>
-        </select>
-
-        <select
-          className="form-select"
-          value={filters.bucket}
-          onChange={(e) => applyFilterPatch({ bucket: e.target.value, dateFrom: '' })}
-          disabled={loading}
-          aria-label="Filter by due date"
-        >
-          <option value="">All Dates</option>
-          <option value="today">Due Today</option>
-          <option value="overdue">Overdue</option>
-          <option value="upcoming">Upcoming</option>
-        </select>
-
-        <div style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap' }}>
-          <select
-            className="form-select"
-            value={filters.dateMode}
-            onChange={(e) => applyFilterPatch({ dateMode: e.target.value })}
-            disabled={loading}
-            aria-label="Follow-up exact date type"
-            title="Filter by scheduled date or completion date"
-          >
-            <option value="scheduled">Scheduled On</option>
-            <option value="completed">Completed On</option>
-          </select>
-          <input
-            type="date"
-            className="form-select"
-            aria-label="Exact follow-up date"
-            value={filters.dateFrom}
-            onChange={(e) => applyFilterPatch({ dateFrom: e.target.value, bucket: e.target.value ? '' : filters.bucket })}
-            disabled={loading}
-          />
-          {filters.dateFrom && (
-            <button
-              type="button"
-              className="btn btn-sm btn-outline"
-              onClick={() => applyFilterPatch({ dateFrom: '' })}
-              title="Clear exact date"
-              style={{ padding: '6px 8px' }}
-            >
-              <FiX size={14} />
-            </button>
-          )}
-        </div>
-      </div>
+      {/* Unified Command Filter Bar */}
+      <SalesFilterBar
+        searchValue={filters.search}
+        onSearchChange={(val) => applyFilterPatch({ search: val })}
+        searchPlaceholder="Search lead/client name, phone, company, or remark..."
+        quickFilters={[
+          { id: 'all', label: 'All Follow-ups', active: !filters.type && !filters.bucket, onClick: () => applyFilterPatch({ type: '', bucket: '' }) },
+          { id: 'lead', label: 'Leads', active: filters.type === 'lead', onClick: () => applyFilterPatch({ type: filters.type === 'lead' ? '' : 'lead' }) },
+          { id: 'deal', label: 'Deals', active: filters.type === 'deal', onClick: () => applyFilterPatch({ type: filters.type === 'deal' ? '' : 'deal' }) },
+          { id: 'client', label: 'Clients', active: filters.type === 'client', onClick: () => applyFilterPatch({ type: filters.type === 'client' ? '' : 'client' }) },
+          { id: 'overdue', label: 'Overdue', tone: 'danger', count: summaryStats.overdue, active: filters.bucket === 'overdue', onClick: () => applyFilterPatch({ bucket: filters.bucket === 'overdue' ? '' : 'overdue', dateFrom: '', dateTo: '' }) },
+          { id: 'today', label: 'Due Today', tone: 'warning', count: summaryStats.dueToday, active: filters.bucket === 'today', onClick: () => applyFilterPatch({ bucket: filters.bucket === 'today' ? '' : 'today', dateFrom: '', dateTo: '' }) },
+        ]}
+        filters={[
+          ...(canViewTeamTracker
+            ? [
+                {
+                  key: 'assignedTo',
+                  label: 'Employee',
+                  value: filters.assignedTo,
+                  onChange: (val) => applyFilterPatch({ assignedTo: val }),
+                  options: [
+                    { value: '', label: 'All Employees' },
+                    ...employees.map((emp) => ({ value: emp._id, label: emp.user?.name || emp.employeeId })),
+                  ],
+                },
+              ]
+            : []),
+          {
+            key: 'status',
+            label: 'Status',
+            value: filters.status,
+            onChange: (val) => applyFilterPatch({ status: val }),
+            options: [
+              { value: '', label: 'All Statuses' },
+              { value: 'pending', label: 'Pending' },
+              { value: 'completed', label: 'Completed' },
+              { value: 'cancelled', label: 'Cancelled' },
+              { value: 'overdue', label: 'Overdue' },
+            ],
+          },
+          {
+            key: 'bucket',
+            label: 'Schedule Bucket',
+            value: filters.bucket,
+            onChange: (val) => applyFilterPatch({ bucket: val, dateFrom: '', dateTo: '' }),
+            options: [
+              { value: '', label: 'All Dates' },
+              { value: 'today', label: 'Due Today' },
+              { value: 'overdue', label: 'Overdue' },
+              { value: 'upcoming', label: 'Upcoming' },
+            ],
+          },
+        ]}
+        dateRange={{
+          dateField: filters.dateMode,
+          dateFieldOptions: [
+            { value: 'scheduled', label: 'Scheduled Date' },
+            { value: 'completed', label: 'Completed Date' },
+          ],
+          onDateFieldChange: (val) => applyFilterPatch({ dateMode: val }),
+          dateFrom: filters.dateFrom,
+          dateTo: filters.dateTo,
+          onDateFromChange: (val) => applyFilterPatch({ dateFrom: val, bucket: val ? '' : filters.bucket }),
+          onDateToChange: (val) => applyFilterPatch({ dateTo: val, bucket: val ? '' : filters.bucket }),
+        }}
+        activeChips={[
+          ...(filters.search ? [{ key: 'search', label: 'Search', value: filters.search, onRemove: () => applyFilterPatch({ search: '' }) }] : []),
+          ...(filters.type ? [{ key: 'type', label: 'Type', value: filters.type, onRemove: () => applyFilterPatch({ type: '' }) }] : []),
+          ...(filters.status ? [{ key: 'status', label: 'Status', value: filters.status, onRemove: () => applyFilterPatch({ status: '' }) }] : []),
+          ...(filters.bucket ? [{ key: 'bucket', label: 'Bucket', value: filters.bucket, onRemove: () => applyFilterPatch({ bucket: '' }) }] : []),
+          ...(filters.assignedTo ? [{ key: 'emp', label: 'Employee', value: employees.find((e) => e._id === filters.assignedTo)?.user?.name || 'Selected', onRemove: () => applyFilterPatch({ assignedTo: '' }) }] : []),
+          ...(filters.dateFrom ? [{ key: 'from', label: 'From', value: filters.dateFrom, onRemove: () => applyFilterPatch({ dateFrom: '' }) }] : []),
+          ...(filters.dateTo ? [{ key: 'to', label: 'To', value: filters.dateTo, onRemove: () => applyFilterPatch({ dateTo: '' }) }] : []),
+        ]}
+        onClearAll={() =>
+          applyFilterPatch({ status: '', type: '', search: '', bucket: '', assignedTo: '', dateFrom: '', dateTo: '', dateMode: 'scheduled' })
+        }
+        totalCount={pagination.total || followups.length}
+        resultLabel="follow-ups"
+      />
 
       {errorMessage && <div className="alert alert-error" role="alert">{errorMessage}</div>}
 

@@ -4,6 +4,7 @@ const path = require('path');
 const fs = require('fs');
 const { protect, checkModuleAccess, requireIndustrySuite } = require('../middlewares/auth');
 const controller = require('../controllers/realEstateController');
+const matrixController = require('../controllers/realEstateMatrixController');
 const {
   getCompanyId,
   getTenantUploadDirectory,
@@ -76,6 +77,9 @@ const handleUpload = (middleware) => (req, res, next) => {
 router.use(protect, checkModuleAccess('sales'), requireIndustrySuite('real-estate'));
 
 router.get('/summary', controller.getSummary);
+router.get('/matrix', matrixController.getInventoryMatrix);
+router.post('/matrix/units', matrixController.quickCreateMatrixUnit);
+router.put('/matrix/units/:id', matrixController.updateMatrixUnit);
 router.route('/properties')
   .get(controller.getProperties)
   .post(controller.createProperty);

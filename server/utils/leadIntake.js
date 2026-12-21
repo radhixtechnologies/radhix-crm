@@ -4,6 +4,8 @@ const Lead = require('../models/Lead');
 const Employee = require('../models/Employee');
 const Notification = require('../models/Notification');
 const { recordLeadRemarkAndFollowUp } = require('./followUpSync');
+const { emitTenantEvent } = require('./realtimeHub');
+const { dispatchOutboundEvent } = require('./outboundDispatcher');
 
 const normalizePhoneDigits10 = (rawPhone) => {
   const digits = String(rawPhone || '').replace(/\D/g, '');
@@ -15,7 +17,8 @@ const findExistingDuplicateLead = async ({ tenantCompany = null, phone = '', ema
   const orConditions = [];
   const digits10 = normalizePhoneDigits10(phone);
   if (digits10 && digits10.length >= 7) {
-    orConditions.push({ phone: { $regex: `${digits10}$` } });
+    const flexiblePattern = digits10.split('').join('[\\s\\-\\(\\)]*');
+    orConditions.push({ phone: { $regex: `${flexiblePattern}$` } });
   }
   const cleanEmail = String(email || '').trim().toLowerCase();
   if (cleanEmail) {
@@ -25,11 +28,9 @@ const findExistingDuplicateLead = async ({ tenantCompany = null, phone = '', ema
 
   const query = {
     isDeleted: { $ne: true },
+    tenantCompany: tenantCompany || null,
     $or: orConditions,
   };
-  if (tenantCompany) {
-    query.tenantCompany = tenantCompany;
-  }
   if (excludeId) {
     query._id = { $ne: excludeId };
   }
@@ -76,7 +77,7 @@ const handleDuplicateReInquiry = async ({ existingLead, sourceLabel = 'Inbound',
 
   await recordLeadRemarkAndFollowUp({
     lead: existingLead,
-    user: actorUser || { _id: existingLead.createdBy || existingLead._id, name: `Lead Router (${sourceLabel})` },
+    user: actorUser || { _id: existingLead.createdBy || null, name: `Lead Router (${sourceLabel})` },
     content: remarkText,
     remarkType: 'remark',
     createFollowUpTask: false,
@@ -94,6 +95,14 @@ const handleDuplicateReInquiry = async ({ existingLead, sourceLabel = 'Inbound',
       }).catch(() => {});
     }
   }
+
+  emitTenantEvent(existingLead.tenantCompany, 'lead.reinquiry', {
+    leadId: existingLead._id,
+    name: existingLead.name,
+    source: sourceLabel,
+    reInquiryCount: existingLead.reInquiryCount,
+    actionUrl: `/sales/leads/${existingLead._id}`,
+  });
 
   return existingLead;
 };
@@ -223,6 +232,12 @@ const intakeLeadWithRouting = async ({
       email: leadFields.email,
     });
     if (existing) {
+      if (leadFields.metaLeadId && !existing.metaLeadId) {
+        existing.metaLeadId = leadFields.metaLeadId;
+      }
+      if (leadFields.metaAttribution && !existing.metaAttribution?.formId) {
+        existing.metaAttribution = { ...(existing.metaAttribution || {}), ...leadFields.metaAttribution };
+      }
       await handleDuplicateReInquiry({
         existingLead: existing,
         sourceLabel,
@@ -259,6 +274,23 @@ const intakeLeadWithRouting = async ({
         actionUrl: `/sales/leads/${created._id}`,
       }).catch(() => {});
     }
+  }
+
+  emitTenantEvent(effectiveCompanyId, 'lead.created', {
+    leadId: created._id,
+    name: created.name,
+    source: sourceLabel,
+    actionUrl: `/sales/leads/${created._id}`,
+  });
+
+  if (effectiveCompanyId) {
+    dispatchOutboundEvent(effectiveCompanyId, 'lead.created', {
+      leadId: created._id,
+      name: created.name,
+      phone: created.phone || '',
+      email: created.email || '',
+      source: sourceLabel,
+    }).catch(() => {});
   }
 
   return { isDuplicate: false, lead: created, roundRobinAssigned };

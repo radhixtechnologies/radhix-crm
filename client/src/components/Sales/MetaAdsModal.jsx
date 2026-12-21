@@ -13,17 +13,22 @@ import {
   FiShield
 } from 'react-icons/fi';
 import { salesService } from '../../services/salesService';
+import { SERVER_ORIGIN } from '../../services/api';
 import { triggerConfetti } from '../../utils/confetti';
 import './MetaAdsModal.css';
 
 const MetaAdsModal = ({ isOpen, onClose, onLeadCreated }) => {
   const [activeTab, setActiveTab] = useState('webhook'); // 'webhook' | 'test' | 'guide'
   const [config, setConfig] = useState({
-    webhookUrl: `${window.location.protocol}//${window.location.hostname}:5000/api/webhooks/meta`,
-    verifyToken: 'radhix_meta_token_2026',
-    hasSecret: true,
-    hasToken: true,
+    webhookUrl: `${SERVER_ORIGIN}/api/webhooks/meta`,
+    verifyToken: '',
+    hasVerifyToken: false,
+    hasSecret: false,
+    hasToken: false,
+    hasCompanyId: false,
     pageId: null,
+    missing: [],
+    activeStatus: 'loading',
   });
   const [copiedField, setCopiedField] = useState(null);
   const [sendingTest, setSendingTest] = useState(false);
@@ -56,9 +61,12 @@ const MetaAdsModal = ({ isOpen, onClose, onLeadCreated }) => {
           ...prev,
           ...res.data.data
         }));
+      } else {
+        setConfig(prev => ({ ...prev, activeStatus: 'error' }));
       }
     } catch (err) {
-      console.warn('Could not load dynamic Meta config, using defaults:', err.message);
+      console.warn('Could not load dynamic Meta config:', err.message);
+      setConfig(prev => ({ ...prev, activeStatus: 'error' }));
     }
   };
 
@@ -118,8 +126,27 @@ const MetaAdsModal = ({ isOpen, onClose, onLeadCreated }) => {
             <div>
               <div className="meta-header-title">
                 Meta Ads Lead Sync
-                <span className="meta-ready-badge">
-                  <span className="meta-dot"></span> Ready
+                <span
+                  className="meta-ready-badge"
+                  style={
+                    config.activeStatus === 'ready'
+                      ? undefined
+                      : {
+                          background: 'rgba(245, 158, 11, 0.16)',
+                          color: '#b45309',
+                          borderColor: 'rgba(245, 158, 11, 0.35)',
+                        }
+                  }
+                >
+                  <span
+                    className="meta-dot"
+                    style={config.activeStatus === 'ready' ? undefined : { background: '#f59e0b' }}
+                  ></span>
+                  {config.activeStatus === 'ready'
+                    ? 'Ready'
+                    : config.activeStatus === 'loading'
+                    ? 'Checking...'
+                    : 'Setup Needed'}
                 </span>
               </div>
               <p className="meta-header-subtitle">
@@ -159,6 +186,23 @@ const MetaAdsModal = ({ isOpen, onClose, onLeadCreated }) => {
           {/* TAB 1: WEBHOOK CREDENTIALS */}
           {activeTab === 'webhook' && (
             <div>
+              {config.activeStatus === 'missing_env' && Array.isArray(config.missing) && config.missing.length > 0 && (
+                <div
+                  className="meta-info-banner"
+                  style={{
+                    background: 'rgba(239, 68, 68, 0.08)',
+                    borderColor: 'rgba(239, 68, 68, 0.3)',
+                    color: '#991b1b',
+                    marginBottom: '14px',
+                  }}
+                >
+                  <FiInfo style={{ fontSize: '20px', flexShrink: 0, marginTop: '2px' }} />
+                  <div>
+                    <strong>Missing Server Env Vars:</strong> Set <code>{config.missing.join(', ')}</code> in your backend hosting panel (<code>api.radhix.com</code>) so live Facebook/Instagram form leads can be verified and fetched via Graph API.
+                  </div>
+                </div>
+              )}
+
               <div className="meta-field-group">
                 <div className="meta-field-label">
                   <span>Meta Webhook Callback URL</span>

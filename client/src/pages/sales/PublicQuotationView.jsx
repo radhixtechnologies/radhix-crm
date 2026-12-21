@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { useParams } from 'react-router-dom';
 import { FiCheckCircle, FiXCircle, FiEdit3, FiShield, FiCreditCard } from 'react-icons/fi';
 import { growthService } from '../../services/growthService';
+import { formatCurrency } from '../../utils/format';
 import UpiPaymentQR from '../../components/common/UpiPaymentQR';
 import './PublicQuotationView.css';
 
@@ -180,7 +181,7 @@ const PublicQuotationView = () => {
               {quotation.status}
             </span>
             <div style={{ fontSize: '22px', fontWeight: 800, marginTop: '8px' }}>
-              ₹{amountTotal.toLocaleString('en-IN', { minimumFractionDigits: 2 })}
+              {formatCurrency(amountTotal, quotation.currency || 'INR')}
             </div>
           </div>
         </div>
@@ -248,9 +249,9 @@ const PublicQuotationView = () => {
                         )}
                       </td>
                       <td>{item.quantity || 1}</td>
-                      <td>₹{Number(item.unitPrice || 0).toLocaleString('en-IN')}</td>
+                      <td>{formatCurrency(Number(item.unitPrice || 0), quotation.currency || 'INR')}</td>
                       <td>{item.discount ? `${item.discount}%` : '—'}</td>
-                      <td style={{ textAlign: 'right', fontWeight: 600 }}>₹{lineNet.toLocaleString('en-IN', { minimumFractionDigits: 2 })}</td>
+                      <td style={{ textAlign: 'right', fontWeight: 600 }}>{formatCurrency(lineNet, quotation.currency || 'INR')}</td>
                     </tr>
                   );
                 })}
@@ -261,21 +262,21 @@ const PublicQuotationView = () => {
           <div className="public-quote-totals">
             <div className="public-quote-total-row">
               <span>Subtotal</span>
-              <strong>₹{Number(quotation.subtotal || 0).toLocaleString('en-IN', { minimumFractionDigits: 2 })}</strong>
+              <strong>{formatCurrency(Number(quotation.subtotal || 0), quotation.currency || 'INR')}</strong>
             </div>
             {Number(quotation.totalDiscount) > 0 && (
               <div className="public-quote-total-row">
                 <span>Discount</span>
-                <span>- ₹{Number(quotation.totalDiscount).toLocaleString('en-IN', { minimumFractionDigits: 2 })}</span>
+                <span>- {formatCurrency(Number(quotation.totalDiscount), quotation.currency || 'INR')}</span>
               </div>
             )}
             <div className="public-quote-total-row">
               <span>GST ({quotation.taxRate || 0}%)</span>
-              <span>₹{Number(quotation.taxAmount || 0).toLocaleString('en-IN', { minimumFractionDigits: 2 })}</span>
+              <span>{formatCurrency(Number(quotation.taxAmount || 0), quotation.currency || 'INR')}</span>
             </div>
             <div className="public-quote-total-row grand">
               <span>Grand Total</span>
-              <span>₹{amountTotal.toLocaleString('en-IN', { minimumFractionDigits: 2 })}</span>
+              <span>{formatCurrency(amountTotal, quotation.currency || 'INR')}</span>
             </div>
           </div>
 

@@ -639,7 +639,7 @@ const WhatsAppMarketing = () => {
             </h4>
             <ul style={{ margin: 0, paddingLeft: '20px', color: '#15803d', fontSize: '13px', lineHeight: '1.8' }}>
               <li><strong>Meta App ID:</strong> 2113492049536612</li>
-              <li><strong>Verified Webhook URL:</strong> <code>https://api.radhix.com/api/webhooks/meta</code></li>
+              <li><strong>Verified Webhook URL:</strong> <code>https://api.radhix.com/api/webhooks/whatsapp</code></li>
               <li><strong>Instant Auto-Welcome:</strong> Meta Ads se naye lead aane par automatically WhatsApp message trigger hota hai.</li>
             </ul>
           </div>

@@ -3,6 +3,7 @@ const Payment = require('../models/Payment');
 const Invoice = require('../models/Invoice');
 const Deal = require('../models/Deal');
 const { applyTenantScope, getTenantCompanyId } = require('../utils/tenantHelper');
+const { syncClientRevenue } = require('../utils/clientFinancials');
 
 const escapeRegex = (v) => String(v || '').replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 const fail = (res, error) => res.status(500).json({ success: false, message: error.message });
@@ -139,6 +140,7 @@ exports.createPayment = async (req, res) => {
 			invoice.status = invoice.balanceDue === 0 ? 'paid' : 'partially-paid';
 			invoice.paymentDate = payment.paidAt;
 			await invoice.save();
+			if (payment.client) await syncClientRevenue(payment.client);
 			return res.status(201).json({ success: true, payment, data: payment });
 		}
 
@@ -159,6 +161,7 @@ exports.createPayment = async (req, res) => {
 				notes: notes || '',
 				createdBy: req.user._id,
 			});
+			if (payment.client) await syncClientRevenue(payment.client);
 			return res.status(201).json({ success: true, payment, data: payment });
 		}
 
@@ -202,6 +205,7 @@ exports.deletePayment = async (req, res) => {
 				await invoice.save();
 			}
 		}
+		if (payment.client) await syncClientRevenue(payment.client);
 		res.json({ success: true });
 	} catch (error) {
 		fail(res, error);
@@ -238,6 +242,7 @@ exports.refundPayment = async (req, res) => {
 				await invoice.save();
 			}
 		}
+		if (payment.client) await syncClientRevenue(payment.client);
 
 		res.json({ success: true, data: payment });
 	} catch (error) {

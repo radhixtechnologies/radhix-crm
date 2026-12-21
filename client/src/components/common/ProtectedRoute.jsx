@@ -18,6 +18,10 @@ const ProtectedRoute = ({ children, requiredRole, allowedRoles, requiredModule, 
   const roleSlug = typeof user.role === 'string' ? user.role : user.role?.slug || '';
   const isSuperAdmin = roleSlug === 'super_admin';
 
+  if (roleSlug === 'freelancer' && (!Array.isArray(allowedRoles) || !allowedRoles.includes('freelancer'))) {
+    return <Navigate to="/freelancer" replace />;
+  }
+
   if (requiredRole && !isSuperAdmin && roleSlug !== requiredRole) {
     return <Navigate to="/dashboard" replace />;
   }

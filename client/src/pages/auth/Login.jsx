@@ -48,9 +48,9 @@ const Login = () => {
       }
 
       if (response && response.success) {
-        // Wait a moment for context to update
+        const loggedRole = typeof response.data?.role === 'string' ? response.data.role : response.data?.role?.slug;
         setTimeout(() => {
-          navigate("/dashboard");
+          navigate(loggedRole === 'freelancer' ? "/freelancer" : "/dashboard");
         }, 100);
       } else {
         setError(

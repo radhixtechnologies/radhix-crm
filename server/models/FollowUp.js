@@ -80,6 +80,11 @@ const followUpSchema = new mongoose.Schema({
     type: String,
     default: '',
   },
+  isDemoData: {
+    type: Boolean,
+    default: false,
+    index: true,
+  },
   createdAt: {
     type: Date,
     default: Date.now,

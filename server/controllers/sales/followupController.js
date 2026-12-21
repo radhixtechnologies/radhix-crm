@@ -483,6 +483,19 @@ exports.getFollowUpsSummary = async (req, res) => {
   }
 };
 
+const canAccessFollowUp = async (followUp, user) => {
+  if (canManageSalesTeam(user)) return true;
+  const ownIds = (await getOwnEmployeeScope(user)).map((id) => String(id));
+  if (ownIds.includes(String(followUp.assignedTo?._id || followUp.assignedTo || ''))) return true;
+  if (followUp.type === 'lead' && followUp.relatedId) {
+    const lead = await Lead.findById(followUp.relatedId).select('assignedTo createdBy').lean();
+    if (lead && (ownIds.includes(String(lead.assignedTo || '')) || String(lead.createdBy || '') === String(user?._id || ''))) {
+      return true;
+    }
+  }
+  return false;
+};
+
 exports.getFollowUp = async (req, res) => {
   try {
     if (!mongoose.isValidObjectId(req.params.id)) {
@@ -492,12 +505,8 @@ exports.getFollowUp = async (req, res) => {
       FollowUp.findOne(await applyTenantScope({ _id: req.params.id }, req.user, 'followup'))
     ).lean();
     if (!raw) return res.status(404).json({ success: false, message: 'Follow-up not found' });
-    if (!canManageSalesTeam(req.user)) {
-      const ownIds = (await getOwnEmployeeScope(req.user)).map((id) => String(id));
-      const rawAssigneeId = String(raw.assignedTo?._id || raw.assignedTo || '');
-      if (!ownIds.includes(rawAssigneeId)) {
-        return res.status(403).json({ success: false, message: 'Not authorized to view this follow-up' });
-      }
+    if (!(await canAccessFollowUp(raw, req.user))) {
+      return res.status(403).json({ success: false, message: 'Not authorized to view this follow-up' });
     }
     const [hydrated] = await hydrateFollowUps([raw]);
     res.json({ success: true, data: hydrated });
@@ -577,11 +586,24 @@ exports.scheduleFollowUp = async (req, res) => {
     });
 
     if (linkedLead) {
-      linkedLead.followUpDate = parsedDate;
-      linkedLead.followUpTime = String(scheduledTime || '').trim();
-      linkedLead.lastActivityDate = new Date();
-      linkedLead.updatedAt = new Date();
-      await linkedLead.save();
+      const remarkText = String(description || '').trim();
+      if (remarkText) {
+        await recordLeadRemarkAndFollowUp({
+          lead: linkedLead,
+          user: req.user,
+          content: remarkText,
+          remarkType: typeOfFollowUp === 'whatsapp' ? 'whatsapp' : typeOfFollowUp === 'call' ? 'call' : 'followup',
+          nextFollowUpDate: parsedDate,
+          nextFollowUpTime: String(scheduledTime || '').trim(),
+          createFollowUpTask: false,
+        });
+      } else {
+        linkedLead.followUpDate = parsedDate;
+        linkedLead.followUpTime = String(scheduledTime || '').trim();
+        linkedLead.lastActivityDate = new Date();
+        linkedLead.updatedAt = new Date();
+        await linkedLead.save();
+      }
     }
 
     if (assignee?.user?._id && String(assignee.user._id) !== String(req.user?._id)) {
@@ -610,11 +632,8 @@ exports.updateFollowUp = async (req, res) => {
     const followUp = await FollowUp.findOne(await applyTenantScope({ _id: req.params.id }, req.user, 'followup'));
     if (!followUp) return res.status(404).json({ success: false, message: 'Follow-up not found' });
 
-    if (!canManageSalesTeam(req.user)) {
-      const ownIds = (await getOwnEmployeeScope(req.user)).map((id) => String(id));
-      if (!ownIds.includes(String(followUp.assignedTo))) {
-        return res.status(403).json({ success: false, message: 'Not authorized to update this follow-up' });
-      }
+    if (!(await canAccessFollowUp(followUp, req.user))) {
+      return res.status(403).json({ success: false, message: 'Not authorized to update this follow-up' });
     }
 
     const companyId = await getTenantCompanyId(req.user);
@@ -703,11 +722,8 @@ exports.deleteFollowUp = async (req, res) => {
     const existing = await FollowUp.findOne(await applyTenantScope({ _id: req.params.id }, req.user, 'followup'));
     if (!existing) return res.status(404).json({ success: false, message: 'Follow-up not found' });
 
-    if (!canManageSalesTeam(req.user)) {
-      const ownIds = (await getOwnEmployeeScope(req.user)).map((id) => String(id));
-      if (!ownIds.includes(String(existing.assignedTo))) {
-        return res.status(403).json({ success: false, message: 'Not authorized to delete this follow-up' });
-      }
+    if (!(await canAccessFollowUp(existing, req.user))) {
+      return res.status(403).json({ success: false, message: 'Not authorized to delete this follow-up' });
     }
 
     await existing.deleteOne();
@@ -731,6 +747,8 @@ const escapeCsvCell = (val) => {
 
 exports.exportFollowUpsCsv = async (req, res) => {
   try {
+    const { assertCsvExportAllowed } = require('../../utils/privacyMask');
+    await assertCsvExportAllowed(req.user);
     const { status, type, search, bucket, relatedId, assignedTo, dateFrom, dateTo, dateMode } = req.query;
     const query = await buildFollowUpQuery(
       { status, type, search, bucket, assignedTo, relatedId, dateFrom, dateTo, dateMode },

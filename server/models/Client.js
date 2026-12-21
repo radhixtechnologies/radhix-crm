@@ -98,6 +98,8 @@ const clientSchema = new mongoose.Schema({
       name: String,
       url: String,
       type: String,
+      size: { type: Number, default: 0 },
+      category: { type: String, default: 'general' },
       uploadedAt: {
         type: Date,
         default: Date.now,
@@ -108,15 +110,58 @@ const clientSchema = new mongoose.Schema({
       },
     },
   ],
+  assets: [
+    {
+      name: { type: String, required: true, trim: true },
+      category: {
+        type: String,
+        enum: ['domain', 'hosting', 'website', 'app', 'software', 'license', 'design', 'credentials', 'hardware', 'other'],
+        default: 'other',
+      },
+      identifier: { type: String, default: '', trim: true },
+      status: {
+        type: String,
+        enum: ['active', 'pending', 'delivered', 'expiring', 'expired', 'retired'],
+        default: 'active',
+      },
+      value: { type: Number, default: 0 },
+      deliveredAt: { type: Date, default: null },
+      renewalDate: { type: Date, default: null },
+      notes: { type: String, default: '' },
+      lastReminderBucket: { type: String, default: '' },
+      lastReminderSentAt: { type: Date, default: null },
+      addedBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User', default: null },
+      createdAt: { type: Date, default: Date.now },
+      updatedAt: { type: Date, default: Date.now },
+    },
+  ],
   linkedDeals: [
     {
       type: mongoose.Schema.Types.ObjectId,
       ref: 'Deal',
     },
   ],
+  portalToken: {
+    type: String,
+    default: null,
+    index: { sparse: true, unique: true },
+  },
+  portalEnabled: {
+    type: Boolean,
+    default: false,
+  },
+  portalExpiresAt: {
+    type: Date,
+    default: null,
+  },
   createdAt: {
     type: Date,
     default: Date.now,
+  },
+  isDemoData: {
+    type: Boolean,
+    default: false,
+    index: true,
   },
   updatedAt: {
     type: Date,

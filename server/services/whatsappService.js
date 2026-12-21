@@ -171,15 +171,15 @@ const sendLeadWelcomeGreeting = async (lead) => {
       subject: 'Instant WhatsApp Auto-Welcome',
       description: `Sent welcome WhatsApp message: "${message.substring(0, 100)}..."`,
       relatedTo: {
-        model: 'Lead',
-        item: lead._id
+        entityType: 'Lead',
+        entityId: lead._id
       },
       metadata: {
         phone,
         messageId: sendResult.messageId,
         status: sendResult.success ? 'sent' : 'failed'
       },
-      tenantCompany: lead.tenantCompany,
+      company: lead.tenantCompany || null,
       status: 'completed',
       date: new Date()
     });

@@ -31,6 +31,8 @@ const populateLeadRelations = (query) => populateAssignedTo(query)
   .populate('campaign', 'name')
   .populate('course', 'name code baseFee duration')
   .populate('batch', 'name startDate endDate schedule capacity status')
+  .populate('convertedToClient', 'name company status')
+  .populate('convertedToDeal', 'title stage status value')
   .populate('convertedToStudent', 'studentId name status enrollmentDate')
   .populate('notes.addedBy', 'name email')
   .populate('communicationHistory.addedBy', 'name email')
@@ -106,13 +108,13 @@ const buildLeadListQuery = async (req) => {
       query.status = { $nin: ['converted', 'lost'] };
     }
     if (followUpBucket === 'today') {
-      query.followUpDate = { $gte: start, $lt: next };
+      addAndCondition(query, { followUpDate: { $gte: start, $lt: next } });
     } else if (followUpBucket === 'overdue') {
-      query.followUpDate = { $ne: null, $lt: start };
+      addAndCondition(query, { followUpDate: { $ne: null, $lt: start } });
     } else if (followUpBucket === 'upcoming') {
-      query.followUpDate = { $gte: next };
+      addAndCondition(query, { followUpDate: { $gte: next } });
     } else if (followUpBucket === 'unscheduled') {
-      query.followUpDate = null;
+      addAndCondition(query, { followUpDate: null });
     }
   }
 
@@ -159,9 +161,9 @@ const buildLeadListQuery = async (req) => {
         ],
       });
     } else if (dateField === 'followUpDate') {
-      query.followUpDate = { $gte: schedStart, $lt: schedEnd };
+      addAndCondition(query, { followUpDate: { $gte: schedStart, $lt: schedEnd } });
     } else {
-      query.createdAt = winRange;
+      addAndCondition(query, { createdAt: winRange });
     }
   }
 
@@ -260,9 +262,12 @@ exports.getLeads = async (req, res) => {
       }
     });
 
+    const { applyLeadMaskingIfNeeded } = require('../../utils/privacyMask');
+    const safeData = await applyLeadMaskingIfNeeded(data, req.user);
+
     res.json({
       success: true,
-      data,
+      data: safeData,
       total,
       page,
       pages: Math.ceil(total / limit),
@@ -280,7 +285,9 @@ exports.getLead = async (req, res) => {
       Lead.findOne(await leadAccessQuery(req, req.params.id))
     );
     if (!data) return res.status(404).json({ success: false, message: 'Lead not found' });
-    res.json({ success: true, data });
+    const { applyLeadMaskingIfNeeded } = require('../../utils/privacyMask');
+    const safeData = await applyLeadMaskingIfNeeded(data, req.user);
+    res.json({ success: true, data: safeData });
   } catch (error) {
     sendError(res, error);
   }
@@ -575,7 +582,9 @@ exports.changeStatus = async (req, res) => {
       return res.status(409).json({ success: false, message: 'Stage changed elsewhere. Review the refreshed board.' });
     }
     if (!data) return res.status(404).json({ success: false, message: 'Lead not found' });
-    res.json({ success: true, data });
+    const { applyLeadMaskingIfNeeded } = require('../../utils/privacyMask');
+    const safeData = await applyLeadMaskingIfNeeded(data, req.user);
+    res.json({ success: true, data: safeData });
   } catch (error) {
     sendError(res, error);
   }
@@ -673,37 +682,131 @@ exports.convertLead = async (req, res) => {
     }
     const lead = await Lead.findOne(await leadAccessQuery(req, req.params.id));
     if (!lead) return res.status(404).json({ success: false, message: 'Lead not found' });
+
+    const {
+      conversionMode = 'both', // 'both' | 'client' | 'deal'
+      createAccount,
+      createDeal,
+      accountName,
+      company,
+      title,
+      dealValue,
+      currency,
+      requirement,
+      expectedCloseDate,
+      contactFirstName,
+      contactLastName,
+    } = req.body || {};
+
+    const wantClient = createAccount !== undefined ? Boolean(createAccount) : conversionMode !== 'deal';
+    const wantDeal = createDeal !== undefined ? Boolean(createDeal) : conversionMode !== 'client';
+    if (!wantClient && !wantDeal) {
+      return res.status(400).json({ success: false, message: 'Select Client, Deal, or both to convert this lead.' });
+    }
+
+    // Prevent duplicate creation on repeated convert clicks
+    let client = lead.convertedToClient ? await Client.findById(lead.convertedToClient) : null;
+    let deal = lead.convertedToDeal ? await Deal.findById(lead.convertedToDeal) : null;
+    if ((wantClient && client) && (!wantDeal || deal)) {
+      const populatedLead = await populateLeadRelations(Lead.findById(lead._id));
+      return res.json({
+        success: true,
+        alreadyConverted: true,
+        message: 'Lead is already converted.',
+        data: { lead: populatedLead, client, deal },
+      });
+    }
+
     const tenantCompanyId = lead.tenantCompany || (await getTenantCompanyId(req.user)) || null;
-    const client = await Client.create({
-      tenantCompany: tenantCompanyId,
-      company: lead.company || '',
-      name: lead.name,
-      email: lead.email,
-      phone: lead.phone,
-      assignedTo: lead.assignedTo || null,
-      status: 'prospect',
-      createdBy: req.user._id,
-    });
-    const employee = lead.assignedTo ? await Employee.findById(lead.assignedTo).select('user') : null;
-    const deal = await Deal.create({
-      tenantCompany: tenantCompanyId,
-      title: req.body.title || `${lead.name} Deal`,
-      name: lead.name,
-      leadId: lead._id,
-      client: client._id,
-      contactName: lead.name,
-      email: lead.email,
-      phone: lead.phone,
-      company: lead.company,
-      value: lead.value || 0,
-      assignedTo: employee?.user || req.user._id,
-      createdBy: req.user._id,
-    });
-    lead.convertedToClient = client._id;
+    const fullName = [contactFirstName, contactLastName].filter(Boolean).join(' ').trim() || lead.name;
+    const resolvedCompany = String(accountName || company || lead.company || '').trim();
+    const resolvedValue = Number.isFinite(Number(dealValue)) && Number(dealValue) >= 0 && dealValue !== '' && dealValue !== null && dealValue !== undefined
+      ? Number(dealValue)
+      : (lead.value || 0);
+    const resolvedCurrency = currency || lead.currency || 'INR';
+
+    const carriedNotes = Array.isArray(lead.notes)
+      ? lead.notes.map((n) => ({
+          content: n.content,
+          addedBy: n.addedBy || req.user._id,
+          addedAt: n.addedAt || new Date(),
+        }))
+      : [];
+
+    if (wantClient && !client) {
+      client = await Client.create({
+        tenantCompany: tenantCompanyId,
+        company: resolvedCompany,
+        name: fullName,
+        email: lead.email || '',
+        phone: lead.phone || '',
+        industry: lead.industry || '',
+        assignedTo: lead.assignedTo || null,
+        status: wantDeal ? 'prospect' : 'active',
+        createdBy: req.user._id,
+        notes: [
+          ...carriedNotes,
+          { content: `Converted from Lead (${lead.source || 'CRM'})`, addedBy: req.user._id, addedAt: new Date() },
+        ],
+      });
+    }
+
+    if (wantDeal && !deal) {
+      const employee = lead.assignedTo ? await Employee.findById(lead.assignedTo).select('user') : null;
+      const validCloseDate = expectedCloseDate && !Number.isNaN(new Date(expectedCloseDate).getTime())
+        ? new Date(expectedCloseDate)
+        : undefined;
+      deal = await Deal.create({
+        tenantCompany: tenantCompanyId,
+        title: String(title || '').trim() || `${fullName} Deal`,
+        name: fullName,
+        leadId: lead._id,
+        client: client ? client._id : null,
+        contactName: fullName,
+        email: lead.email || '',
+        phone: lead.phone || '',
+        company: resolvedCompany,
+        value: resolvedValue,
+        currency: resolvedCurrency,
+        source: lead.source || 'other',
+        description: requirement || lead.description || '',
+        ...(validCloseDate ? { expectedCloseDate: validCloseDate } : {}),
+        notes: carriedNotes,
+        assignedTo: employee?.user || req.user._id,
+        createdBy: req.user._id,
+      });
+
+      if (client) {
+        await Client.findByIdAndUpdate(client._id, {
+          $addToSet: { linkedDeals: deal._id },
+          updatedAt: new Date(),
+        });
+      }
+    }
+
+    if (client) lead.convertedToClient = client._id;
+    if (deal) lead.convertedToDeal = deal._id;
     lead.status = 'converted';
-    lead.conversionDate = new Date();
+    lead.conversionDate = lead.conversionDate || new Date();
+    lead.isReadOnly = true;
     await lead.save();
-    res.status(201).json({ success: true, data: { lead, client, deal } });
+
+    // Mark any open Lead follow-ups as completed so they don't keep nagging after conversion
+    await FollowUp.updateMany(
+      { type: 'lead', relatedId: lead._id, status: { $in: ['pending', 'overdue'] } },
+      { $set: { status: 'completed', completedAt: new Date(), outcome: 'Lead converted' } }
+    );
+
+    const populatedLead = await populateLeadRelations(Lead.findById(lead._id));
+    res.status(201).json({
+      success: true,
+      message: client && deal
+        ? 'Lead converted to Client and Deal!'
+        : client
+          ? 'Lead converted to Client!'
+          : 'Lead converted to Deal!',
+      data: { lead: populatedLead, client, deal },
+    });
   } catch (error) {
     sendError(res, error);
   }

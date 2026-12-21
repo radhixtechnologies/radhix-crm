@@ -66,4 +66,9 @@ router.put('/changepassword', protect, changePassword);
 router.post('/admin/reset-password/:userId', protect, authorize('super_admin', 'admin'), adminResetPassword);
 router.post('/admin/generate-temp-password/:userId', protect, authorize('super_admin', 'admin'), generateTemporaryPassword);
 
+const securitySettingsController = require('../controllers/securitySettingsController');
+router.get('/workspace-security', protect, securitySettingsController.getWorkspaceSecurity);
+router.put('/workspace-security', protect, securitySettingsController.updateWorkspaceSecurity);
+router.get('/setup-status', protect, securitySettingsController.getSetupWizardStatus);
+
 module.exports = router;

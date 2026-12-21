@@ -180,10 +180,10 @@ const getEligibleSalesEmployees = async (companyTarget) => {
     ...(companyUserIds.length > 0 ? [{ user: { $in: companyUserIds } }] : []),
   ];
 
-  // Strict tenant-scoped Sales employees first
+  // Strict tenant-scoped Sales employees first (case-insensitive)
   const salesEmployees = await Employee.find({
     ...baseFilter,
-    department: 'Sales',
+    department: { $regex: /sales/i },
     $or: companyScopeOr,
   }).sort(sortOrder);
   if (salesEmployees.length > 0) return salesEmployees;
@@ -221,15 +221,17 @@ exports.executeWorkflowEngine = async (triggerEvent, lead, extraContext = {}) =>
               const salesEmployees = await getEligibleSalesEmployees(companyTarget);
 
               if (salesEmployees.length > 0) {
-                const targetIdx = rule.executionCount % salesEmployees.length;
+                const updatedRule = await WorkflowRule.findByIdAndUpdate(
+                  rule._id,
+                  { $inc: { executionCount: 1 }, $set: { lastExecutedAt: new Date() } },
+                  { new: true }
+                );
+                const counter = Math.max(0, (updatedRule?.executionCount || 1) - 1);
+                const targetIdx = counter % salesEmployees.length;
                 const assignedEmployee = salesEmployees[targetIdx];
 
                 await Lead.findByIdAndUpdate(lead._id, { assignedTo: assignedEmployee._id });
                 lead.assignedTo = assignedEmployee._id;
-
-                rule.executionCount += 1;
-                rule.lastExecutedAt = new Date();
-                await rule.save();
 
                 if (assignedEmployee.user) {
                   await Notification.create({

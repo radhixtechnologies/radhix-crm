@@ -16,8 +16,8 @@ const AutomationList = () => {
         try {
             setLoading(true);
             const res = await marketingService.getAutomations(filters);
-            if (res.data.success) {
-                setAutomations(res.data.data.automations || []);
+            if (res.data?.success) {
+                setAutomations(res.data.data?.automations || []);
             }
         } catch (error) {
             console.error('Error fetching automations:', error);

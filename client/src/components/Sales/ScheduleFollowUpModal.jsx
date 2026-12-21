@@ -137,11 +137,14 @@ const ScheduleFollowUpModal = ({ isOpen, onClose, onSuccess, prefilledData = {} 
 
     const selectedEntity = entities.find((e) => e._id === formData.relatedId);
     const ownerId = selectedEntity?.assignedTo?._id || selectedEntity?.assignedTo;
-    if (ownerId && employees.some((emp) => emp._id === ownerId)) {
+    const matchedEmployee = ownerId
+      ? employees.find((emp) => String(emp._id) === String(ownerId) || String(emp.user?._id || emp.user) === String(ownerId))
+      : null;
+    if (matchedEmployee) {
       setFormData((prev) => ({
         ...prev,
-        assignedTo: ownerId,
-        title: prev.title || (selectedEntity?.name ? `Follow-up: ${selectedEntity.name}` : prev.title),
+        assignedTo: matchedEmployee._id,
+        title: prev.title || ((selectedEntity?.name || selectedEntity?.title) ? `Follow-up: ${selectedEntity.name || selectedEntity.title}` : prev.title),
       }));
       return;
     }
@@ -164,7 +167,12 @@ const ScheduleFollowUpModal = ({ isOpen, onClose, onSuccess, prefilledData = {} 
         const picked = entities.find((item) => item._id === value);
         if (picked) {
           const pickedOwner = picked.assignedTo?._id || picked.assignedTo;
-          if (pickedOwner) next.assignedTo = pickedOwner;
+          if (pickedOwner) {
+            const matchedEmp = employees.find(
+              (emp) => String(emp._id) === String(pickedOwner) || String(emp.user?._id || emp.user) === String(pickedOwner)
+            );
+            if (matchedEmp) next.assignedTo = matchedEmp._id;
+          }
           if (!prev.title.trim()) {
             const label = picked.name || picked.title || '';
             if (label) next.title = `Follow-up: ${label}`;

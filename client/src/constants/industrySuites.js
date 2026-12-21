@@ -75,6 +75,7 @@ export const INDUSTRY_SUITES = [
     subItems: [
       { path: '/real-estate', label: 'Overview', icon: FiLayout },
       { path: '/real-estate/properties', label: 'Properties', icon: FiHome },
+      { path: '/real-estate/inventory-matrix', label: 'Unit Matrix', icon: FiLayout },
       { path: '/real-estate/buyers', label: 'Buyer Leads', icon: FiUsers },
       { path: '/real-estate/site-visits', label: 'Site Visits', icon: FiMapPin },
       { path: '/real-estate/offers', label: 'Offers & Bookings', icon: FiDollarSign },
@@ -126,6 +127,7 @@ export const INDUSTRY_SUITES = [
     subItems: [
       { path: '/healthcare', label: 'Clinic Overview', icon: FiLayout },
       { path: '/healthcare/patients', label: 'Patients', icon: FiUsers },
+      { path: '/healthcare/clinic-queue', label: 'OPD Queue & Rx', icon: FiActivity },
       { path: '/healthcare/appointments', label: 'Appointments', icon: FiCalendar },
     ],
   },
@@ -225,6 +227,7 @@ export const INDUSTRY_SUITES = [
       { path: '/restaurant', label: 'Restaurant Overview', icon: FiLayout },
       { path: '/restaurant/menu', label: 'Menu', icon: FiFileText },
       { path: '/restaurant/orders', label: 'Orders & Kitchen', icon: FiPackage },
+      { path: '/industry/pos', label: 'POS Thermal Billing', icon: FiShoppingCart },
       { path: '/restaurant/reservations', label: 'Reservations', icon: FiCalendar },
       { path: '/restaurant/inventory', label: 'Ingredient Stock', icon: FiBox },
       { path: '/restaurant/loyalty', label: 'Loyalty Customers', icon: FiUsers },
@@ -251,6 +254,7 @@ export const INDUSTRY_SUITES = [
     subItems: [
       { path: '/salon', label: 'Salon Overview', icon: FiLayout },
       { path: '/salon/appointments', label: 'Appointments', icon: FiCalendar },
+      { path: '/industry/pos', label: 'POS Billing', icon: FiShoppingCart },
       { path: '/salon/services', label: 'Services & Pricing', icon: FiScissors },
       { path: '/salon/team', label: 'Staff & Schedules', icon: FiUsers },
       { path: '/salon/clients', label: 'Clients & Memberships', icon: FiHeart },
@@ -279,6 +283,7 @@ export const INDUSTRY_SUITES = [
       { path: '/retail', label: 'Retail Overview', icon: FiLayout },
       { path: '/retail/products', label: 'Products & Stock', icon: FiPackage },
       { path: '/retail/orders', label: 'Sales & Orders', icon: FiShoppingBag },
+      { path: '/industry/pos', label: 'POS Counter', icon: FiShoppingCart },
     ],
   },
   {

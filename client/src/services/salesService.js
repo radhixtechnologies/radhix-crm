@@ -22,6 +22,7 @@ export const normalizeSalesListResponse = (response) => {
     limit,
     pages,
     meta,
+    summary: payload.summary ?? null,
   };
 };
 
@@ -46,7 +47,7 @@ export const salesService = {
 
   // Lead Import services
   downloadLeadTemplate: () => api.get('/sales/leads/import/template', { responseType: 'blob' }),
-  exportLeadsCsv: () => api.get('/sales/leads/export/csv', { responseType: 'blob' }),
+  exportLeadsCsv: (params) => api.get('/sales/leads/export/csv', { params, responseType: 'blob' }),
   previewLeadImport: (file) => {
     const formData = new FormData();
     formData.append('file', file);
@@ -78,6 +79,15 @@ export const salesService = {
   bulkDeleteClients: (clientIds, force = false) => api.post('/sales/clients/bulk/delete', { clientIds, force }),
   addContact: (id, data) => api.post(`/sales/clients/${id}/contacts`, data),
   addClientNote: (id, content) => api.post(`/sales/clients/${id}/notes`, { content }),
+  uploadClientDocument: (id, formData) =>
+    api.post(`/sales/clients/${id}/documents`, formData, {
+      headers: { 'Content-Type': 'multipart/form-data' },
+    }),
+  deleteClientDocument: (id, docId) => api.delete(`/sales/clients/${id}/documents/${docId}`),
+  addClientAsset: (id, data) => api.post(`/sales/clients/${id}/assets`, data),
+  updateClientAsset: (id, assetId, data) => api.put(`/sales/clients/${id}/assets/${assetId}`, data),
+  deleteClientAsset: (id, assetId) => api.delete(`/sales/clients/${id}/assets/${assetId}`),
+  recordClientPayment: (id, data) => api.post(`/sales/clients/${id}/payments`, data),
   getContacts: (params) => api.get('/contacts', { params }),
 
   // Deal services
@@ -87,6 +97,7 @@ export const salesService = {
   updateDeal: (id, data) => api.put(`/sales/deals/${id}`, data),
   deleteDeal: (id) => api.delete(`/sales/deals/${id}`),
   changeDealStage: (id, stage, additionalData = {}) => api.patch(`/sales/deals/${id}/stage`, { stage, ...additionalData }),
+  convertDealToClient: (id) => api.post(`/sales/deals/${id}/convert-to-client`),
   addDealNote: (id, content) => api.post(`/sales/deals/${id}/notes`, { content }),
 
   // Proposal services
