@@ -57,7 +57,7 @@ const leadSchema = new mongoose.Schema({
   },
   source: {
     type: String,
-    enum: ['website', 'referral', 'social-media', 'email', 'phone', 'campaign', 'meta', 'indiamart', 'justdial', 'tradeindia', 'webhook', 'api', 'other'],
+    enum: ['website', 'referral', 'social-media', 'email', 'phone', 'campaign', 'meta', 'indiamart', 'justdial', 'tradeindia', 'webhook', 'api', 'freelancer', 'other'],
     default: 'website',
   },
   metaLeadId: {
@@ -69,6 +69,7 @@ const leadSchema = new mongoose.Schema({
     pageId: String,
     formId: String,
     campaignId: String,
+    campaignName: String,
     adId: String,
     adName: String,
     adsetId: String,
@@ -135,6 +136,11 @@ const leadSchema = new mongoose.Schema({
   slaEscalatedAt: {
     type: Date,
     default: null,
+  },
+  isDemoData: {
+    type: Boolean,
+    default: false,
+    index: true,
   },
   notes: [
     {
@@ -231,6 +237,35 @@ const leadSchema = new mongoose.Schema({
   convertedToClient: {
     type: mongoose.Schema.Types.ObjectId,
     ref: 'Client',
+    default: null,
+  },
+  convertedToDeal: {
+    type: mongoose.Schema.Types.ObjectId,
+    ref: 'Deal',
+    default: null,
+  },
+  freelancerId: {
+    type: mongoose.Schema.Types.ObjectId,
+    ref: 'Freelancer',
+    default: null,
+    index: true,
+  },
+  freelancerCommissionStatus: {
+    type: String,
+    enum: ['none', 'pending_approval', 'approved', 'rejected'],
+    default: 'none',
+  },
+  freelancerCommissionAmount: {
+    type: Number,
+    default: 0,
+  },
+  freelancerApprovedAt: {
+    type: Date,
+    default: null,
+  },
+  freelancerApprovedBy: {
+    type: mongoose.Schema.Types.ObjectId,
+    ref: 'User',
     default: null,
   },
   // Contact conversion tracking

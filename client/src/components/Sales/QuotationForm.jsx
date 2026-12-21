@@ -1,464 +1,874 @@
 import { useCallback, useState, useEffect } from 'react';
-import { FiPlus, FiTrash2, FiX, FiCheck, FiChevronLeft, FiChevronRight } from 'react-icons/fi';
+import {
+  FiPlus,
+  FiTrash2,
+  FiX,
+  FiCheck,
+  FiFileText,
+  FiUser,
+  FiLayers,
+  FiDollarSign,
+  FiEye,
+  FiEdit3,
+  FiRefreshCw,
+} from 'react-icons/fi';
 import { salesService } from '../../services/salesService';
-import { formatCurrency } from '../../utils/format';
-import '../../styles/sales/modern-sales-form.css';
+import { formatCurrency, formatDate } from '../../utils/format';
+import { toast } from '../../utils/toast';
+import './QuotationBuilder.css';
 
 const QuotationForm = ({ quotation, onSubmit, onCancel }) => {
-    const [currentStep, setCurrentStep] = useState(1);
-    const [loading, setLoading] = useState(false);
-    const [clients, setClients] = useState([]);
-    const [contacts, setContacts] = useState([]);
-    const [deals, setDeals] = useState([]);
+  const [loading, setLoading] = useState(false);
+  const [clients, setClients] = useState([]);
+  const [contacts, setContacts] = useState([]);
+  const [deals, setDeals] = useState([]);
+  const [mobilePreview, setMobilePreview] = useState(false);
+  const [errorMsg, setErrorMsg] = useState('');
 
-    // Toggle for Custom (Manual) Client
-    const [isCustomClient, setIsCustomClient] = useState(!!quotation?.customClientDetails?.name);
+  const [isCustomClient, setIsCustomClient] = useState(Boolean(quotation?.customClientDetails?.name));
 
-    const [formData, setFormData] = useState({
-        quotationName: quotation?.quotationName || '',
+  const [formData, setFormData] = useState({
+    quotationName: quotation?.quotationName || '',
+    client: quotation?.client?._id || quotation?.client || '',
+    contact: quotation?.contact?._id || quotation?.contact || '',
+    deal: quotation?.deal?._id || quotation?.deal || '',
+    customClientDetails: {
+      name: quotation?.customClientDetails?.name || '',
+      company: quotation?.customClientDetails?.company || '',
+      email: quotation?.customClientDetails?.email || '',
+      phone: quotation?.customClientDetails?.phone || '',
+      address: quotation?.customClientDetails?.address || '',
+    },
+    quotationDate: quotation?.quotationDate
+      ? new Date(quotation.quotationDate).toISOString().split('T')[0]
+      : new Date().toISOString().split('T')[0],
+    priceValidUntil: quotation?.priceValidUntil
+      ? new Date(quotation.priceValidUntil).toISOString().split('T')[0]
+      : new Date(Date.now() + 15 * 86400000).toISOString().split('T')[0],
+    currency: quotation?.currency || 'INR',
+    status: quotation?.status || 'draft',
+    deliverables: quotation?.deliverables?.length
+      ? quotation.deliverables
+      : [{ name: '', description: '', customTimelineText: '' }],
+    extraRequirements: quotation?.extraRequirements || [],
+    items: quotation?.items?.length
+      ? quotation.items
+      : [{ itemName: '', description: '', quantity: 1, unitPrice: 0, discount: 0 }],
+    customFields: quotation?.customFields || [],
+    discountType: quotation?.discountType || 'none',
+    discountValue: quotation?.discountValue || 0,
+    taxRate: quotation?.taxRate ?? 18,
+    taxInclusive: Boolean(quotation?.taxInclusive),
+    paymentTerms: quotation?.paymentTerms || '50% advance to kick off the project, 50% upon delivery.',
+    deliveryTimeline: quotation?.deliveryTimeline || '',
+    notes: quotation?.notes || '',
+  });
 
-        // Client Links
-        client: quotation?.client?._id || '',
-        contact: quotation?.contact?._id || '',
-        deal: quotation?.deal?._id || '',
+  const [calculations, setCalculations] = useState({
+    subtotal: 0,
+    totalDiscount: 0,
+    taxAmount: 0,
+    grandTotal: 0,
+  });
 
-        // Custom Client Details
-        customClientDetails: quotation?.customClientDetails || { name: '', email: '', phone: '', address: '' },
+  const fetchInitialData = useCallback(async () => {
+    try {
+      const [clientsRes, dealsRes] = await Promise.all([
+        salesService.getClients({ limit: 200 }),
+        salesService.getDeals({ limit: 200 }),
+      ]);
+      setClients(Array.isArray(clientsRes.data?.data) ? clientsRes.data.data : []);
+      setDeals(Array.isArray(dealsRes.data?.data) ? dealsRes.data.data : []);
+    } catch (error) {
+      console.error('Error loading quotation options:', error);
+    }
+  }, []);
 
-        quotationDate: quotation?.quotationDate ? new Date(quotation.quotationDate).toISOString().split('T')[0] : new Date().toISOString().split('T')[0],
-        priceValidUntil: quotation?.priceValidUntil ? new Date(quotation.priceValidUntil).toISOString().split('T')[0] : '',
-        currency: quotation?.currency || 'INR',
-        status: quotation?.status || 'draft',
+  useEffect(() => {
+    fetchInitialData();
+  }, [fetchInitialData]);
 
-        deliverables: quotation?.deliverables?.length > 0 ? quotation.deliverables : [{ name: '', description: '', customTimelineText: '' }],
-        extraRequirements: quotation?.extraRequirements || [],
-        items: quotation?.items || [],
-        customFields: quotation?.customFields || [],
+  useEffect(() => {
+    let cancelled = false;
+    setContacts([]);
+    if (!formData.client || isCustomClient) return;
+    salesService
+      .getContacts({ client: formData.client, limit: 100 })
+      .then((res) => {
+        const list = res.data?.data?.contacts || res.data?.data || [];
+        if (!cancelled) setContacts(Array.isArray(list) ? list : []);
+      })
+      .catch(() => {
+        if (!cancelled) setContacts([]);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [formData.client, isCustomClient]);
 
-        discountType: quotation?.discountType || 'none',
-        discountValue: quotation?.discountValue || 0,
-        taxRate: quotation?.taxRate || 18,
-        taxInclusive: quotation?.taxInclusive || false,
-        paymentTerms: quotation?.paymentTerms || '',
-        deliveryTimeline: quotation?.deliveryTimeline || '',
-        notes: quotation?.notes || ''
+  const calculateTotals = useCallback(() => {
+    let subtotal = 0;
+    let lineItemDiscount = 0;
+    formData.items.forEach((item) => {
+      const lineGross = (parseFloat(item.quantity) || 0) * (parseFloat(item.unitPrice) || 0);
+      subtotal += lineGross;
+      lineItemDiscount += (lineGross * (parseFloat(item.discount) || 0)) / 100;
     });
+    let totalDiscount = lineItemDiscount;
+    if (formData.discountType === 'percentage') {
+      totalDiscount += ((subtotal - lineItemDiscount) * (parseFloat(formData.discountValue) || 0)) / 100;
+    } else if (formData.discountType === 'fixed') {
+      totalDiscount += parseFloat(formData.discountValue) || 0;
+    }
+    const taxableAmount = Math.max(0, subtotal - totalDiscount);
+    const rate = parseFloat(formData.taxRate) || 0;
+    const taxAmount = !formData.taxInclusive
+      ? (taxableAmount * rate) / 100
+      : taxableAmount - taxableAmount / (1 + rate / 100);
+    const grandTotal = formData.taxInclusive ? taxableAmount : taxableAmount + taxAmount;
+    setCalculations({ subtotal, totalDiscount, taxAmount, grandTotal });
+  }, [formData.discountType, formData.discountValue, formData.items, formData.taxInclusive, formData.taxRate]);
 
-    const [calculations, setCalculations] = useState({ subtotal: 0, totalDiscount: 0, taxAmount: 0, grandTotal: 0 });
+  useEffect(() => {
+    calculateTotals();
+  }, [calculateTotals]);
 
-    const goToStep = (step) => {
-        setCurrentStep(step);
-        if (step !== 3) return;
-        const currentItems = [...formData.items];
-        let modified = false;
-        formData.deliverables.forEach(del => {
-            if (del.name && !currentItems.find(i => (i.itemName || i.description) === del.name)) {
-                currentItems.push({ itemName: del.name, description: del.description || del.name, quantity: 1, unitPrice: 0, discount: 0 });
-                modified = true;
-            }
+  const handleChange = (field, value) => setFormData((prev) => ({ ...prev, [field]: value }));
+
+  const handleCustomClientChange = (field, value) => {
+    setFormData((prev) => ({
+      ...prev,
+      customClientDetails: { ...prev.customClientDetails, [field]: value },
+    }));
+  };
+
+  const handleDealChange = (dealId) => {
+    const deal = deals.find((d) => d._id === dealId);
+    if (deal) {
+      const dealLabel = deal.title || deal.name || '';
+      const linkedClientId = deal.client?._id || deal.client || '';
+      setFormData((prev) => ({
+        ...prev,
+        deal: dealId,
+        client: !isCustomClient && linkedClientId ? linkedClientId : prev.client,
+        quotationName: prev.quotationName || (dealLabel ? `Quote for ${dealLabel}` : ''),
+      }));
+    } else {
+      handleChange('deal', dealId);
+    }
+  };
+
+  const syncDeliverablesToItems = () => {
+    const validDeliverables = formData.deliverables.filter((d) => d.name?.trim());
+    if (!validDeliverables.length) {
+      toast.warning('Add at least one named deliverable first.');
+      return;
+    }
+    const nextItems = formData.items.filter((i) => i.itemName?.trim() || Number(i.unitPrice) > 0);
+    let added = 0;
+    validDeliverables.forEach((del) => {
+      if (!nextItems.some((i) => (i.itemName || '').trim().toLowerCase() === del.name.trim().toLowerCase())) {
+        nextItems.push({
+          itemName: del.name.trim(),
+          description: del.description || '',
+          quantity: 1,
+          unitPrice: 0,
+          discount: 0,
         });
-        if (modified) setFormData(prev => ({ ...prev, items: currentItems }));
-    };
+        added += 1;
+      }
+    });
+    if (added > 0) {
+      setFormData((prev) => ({ ...prev, items: nextItems }));
+      toast.success(`Synced ${added} deliverable(s) to cost breakdown.`);
+    } else {
+      toast.info('All deliverables are already in the cost breakdown.');
+    }
+  };
 
-    const fetchInitialData = useCallback(async () => {
-        try {
-            const [clientsRes, dealsRes] = await Promise.all([salesService.getClients(), salesService.getDeals()]);
-            setClients(clientsRes.data.data || []);
-            setDeals(dealsRes.data.data || []);
-        } catch (error) { console.error(error); }
-    }, []);
+  const updateRow = (key, idx, field, value) => {
+    setFormData((prev) => {
+      const list = [...prev[key]];
+      list[idx] = { ...list[idx], [field]: value };
+      return { ...prev, [key]: list };
+    });
+  };
 
-    useEffect(() => { fetchInitialData(); }, [fetchInitialData]);
+  const addRow = (key, blank) => setFormData((prev) => ({ ...prev, [key]: [...prev[key], blank] }));
+  const removeRow = (key, idx) =>
+    setFormData((prev) => ({ ...prev, [key]: prev[key].filter((_, i) => i !== idx) }));
 
-    useEffect(() => {
-        let cancelled = false;
-        setContacts([]);
-        if (!formData.client || isCustomClient) return;
-        salesService.getContacts({ client: formData.client, limit: 100 }).then(res => {
-            const list = res.data?.data?.contacts || res.data?.data || [];
-            if (!cancelled) setContacts(Array.isArray(list) ? list : []);
-        }).catch(() => { if (!cancelled) setContacts([]); });
-        return () => { cancelled = true; };
-    }, [formData.client, isCustomClient]);
+  const handleSubmit = async () => {
+    setErrorMsg('');
+    if (!formData.quotationName.trim()) {
+      setErrorMsg('Please enter a quotation title.');
+      return;
+    }
+    if (!isCustomClient && !formData.client) {
+      setErrorMsg('Please select an existing client or switch to Custom Client.');
+      return;
+    }
+    if (isCustomClient && !formData.customClientDetails.name.trim()) {
+      setErrorMsg('Please enter the custom client name.');
+      return;
+    }
 
-    const handleClientChange = (e) => {
-        const clientId = e.target.value;
-        setFormData(prev => ({ ...prev, client: clientId, contact: '' }));
-    };
+    setLoading(true);
+    try {
+      const payload = {
+        ...formData,
+        deliverables: formData.deliverables.filter((d) => d.name?.trim() || d.description?.trim()),
+        extraRequirements: formData.extraRequirements.filter((r) => r.name?.trim() || r.description?.trim()),
+        items: formData.items.filter((i) => i.itemName?.trim() || i.description?.trim() || Number(i.unitPrice) > 0),
+        customFields: formData.customFields.filter((f) => f.fieldName?.trim()),
+        ...calculations,
+        total: calculations.grandTotal,
+      };
+      if (isCustomClient) {
+        payload.client = null;
+        payload.contact = null;
+      } else {
+        payload.customClientDetails = null;
+      }
+      ['client', 'contact', 'deal'].forEach((field) => {
+        if (payload[field] === '') payload[field] = null;
+      });
+      await onSubmit(payload);
+    } catch (err) {
+      setErrorMsg(err?.response?.data?.message || 'Error saving quotation.');
+    } finally {
+      setLoading(false);
+    }
+  };
 
-    const handleDealChange = (e) => {
-        const dealId = e.target.value;
-        const deal = deals.find(d => d._id === dealId);
-        if (deal) {
-            setFormData(prev => ({
-                ...prev,
-                deal: dealId,
-                // Only auto-switch to DB client if not in custom mode
-                client: !isCustomClient ? (deal.client?._id || prev.client) : prev.client,
-                quotationName: prev.quotationName || `Quote for ${deal.name}`
-            }));
-        } else {
-            setFormData(prev => ({ ...prev, deal: dealId }));
-        }
-    };
+  const selectedClientObj = clients.find((c) => c._id === formData.client);
+  const previewClientName = isCustomClient
+    ? formData.customClientDetails.name || 'Client Name'
+    : selectedClientObj?.name || 'Select a Client';
+  const previewClientCompany = isCustomClient
+    ? formData.customClientDetails.company
+    : selectedClientObj?.company || '';
+  const previewClientEmail = isCustomClient
+    ? formData.customClientDetails.email
+    : selectedClientObj?.email || '';
+  const previewClientPhone = isCustomClient
+    ? formData.customClientDetails.phone
+    : selectedClientObj?.phone || '';
 
-    const handleChange = (field, value) => setFormData(prev => ({ ...prev, [field]: value }));
-    const handleCustomClientChange = (field, value) => {
-        setFormData(prev => ({
-            ...prev,
-            customClientDetails: { ...prev.customClientDetails, [field]: value }
-        }));
-    };
-
-    const addDeliverable = () => setFormData(prev => ({ ...prev, deliverables: [...prev.deliverables, { name: '', description: '', customTimelineText: '' }] }));
-    const updateDeliverable = (idx, field, value) => {
-        const newDels = [...formData.deliverables];
-        newDels[idx][field] = value;
-        setFormData(prev => ({ ...prev, deliverables: newDels }));
-    };
-    const removeDeliverable = (idx) => setFormData(prev => ({ ...prev, deliverables: prev.deliverables.filter((_, i) => i !== idx) }));
-
-    const addRequirement = () => setFormData(prev => ({ ...prev, extraRequirements: [...prev.extraRequirements, { name: '', description: '' }] }));
-    const updateRequirement = (idx, field, value) => {
-        const newReqs = [...formData.extraRequirements];
-        newReqs[idx][field] = value;
-        setFormData(prev => ({ ...prev, extraRequirements: newReqs }));
-    };
-    const removeRequirement = (idx) => setFormData(prev => ({ ...prev, extraRequirements: prev.extraRequirements.filter((_, i) => i !== idx) }));
-
-    const addItem = () => setFormData(prev => ({ ...prev, items: [...prev.items, { itemName: '', description: '', quantity: 1, unitPrice: 0, discount: 0 }] }));
-    const updateItem = (index, field, value) => {
-        const newItems = [...formData.items];
-        newItems[index][field] = value;
-        setFormData(prev => ({ ...prev, items: newItems }));
-    };
-    const removeItem = (index) => setFormData(prev => ({ ...prev, items: prev.items.filter((_, i) => i !== index) }));
-
-    const addCustomField = () => setFormData(prev => ({ ...prev, customFields: [...prev.customFields, { fieldName: '', fieldValue: '' }] }));
-    const updateCustomField = (idx, key, val) => {
-        const newFields = [...formData.customFields];
-        newFields[idx][key] = val;
-        setFormData(prev => ({ ...prev, customFields: newFields }));
-    };
-    const removeCustomField = (idx) => setFormData(prev => ({ ...prev, customFields: prev.customFields.filter((_, i) => i !== idx) }));
-
-    const calculateTotals = useCallback(() => {
-        let subtotal = 0, lineItemDiscount = 0;
-        formData.items.forEach(item => {
-            const total = (parseFloat(item.quantity) || 0) * (parseFloat(item.unitPrice) || 0);
-            subtotal += total;
-            lineItemDiscount += (total * (parseFloat(item.discount) || 0) / 100);
-        });
-        let totalDiscount = lineItemDiscount;
-        if (formData.discountType === 'percentage') totalDiscount += (subtotal - lineItemDiscount) * (parseFloat(formData.discountValue) || 0) / 100;
-        else if (formData.discountType === 'fixed') totalDiscount += parseFloat(formData.discountValue) || 0;
-
-        const taxableAmount = Math.max(0, subtotal - totalDiscount);
-        let taxAmount = 0;
-        if (!formData.taxInclusive) taxAmount = taxableAmount * (parseFloat(formData.taxRate) || 0) / 100;
-        else taxAmount = taxableAmount - (taxableAmount / (1 + (parseFloat(formData.taxRate) || 0) / 100));
-
-        const grandTotal = formData.taxInclusive ? taxableAmount : (taxableAmount + taxAmount);
-        setCalculations({ subtotal, totalDiscount, taxAmount, grandTotal });
-    }, [formData.discountType, formData.discountValue, formData.items, formData.taxInclusive, formData.taxRate]);
-
-    useEffect(() => { calculateTotals(); }, [formData.items, formData.discountType, formData.discountValue, formData.taxRate, formData.taxInclusive, calculateTotals]);
-
-    const handleSubmit = async () => {
-        if (!formData.quotationName) return alert('Please enter a quotation title');
-        if (!isCustomClient && !formData.client) return alert('Please select a client');
-        if (isCustomClient && !formData.customClientDetails.name) return alert('Please enter client name');
-
-        setLoading(true);
-        try {
-            // If custom client, ensure client field is cleared or null
-            const payload = { ...formData, ...calculations, total: calculations.grandTotal };
-            if (isCustomClient) {
-                payload.client = null;
-                payload.contact = null;
-            } else {
-                payload.customClientDetails = null;
-            }
-            ['client', 'contact', 'deal'].forEach((field) => {
-                if (payload[field] === '') payload[field] = null;
-            });
-            await onSubmit(payload);
-        }
-        catch { alert('Error saving quotation'); }
-        finally { setLoading(false); }
-    };
-
-    const steps = [{ num: 1, label: 'Basics' }, { num: 2, label: 'Scope & Timeline' }, { num: 3, label: 'Costs & Finalize' }];
-
-    return (
-        <div className="ms-container">
-            <header className="ms-header">
-                <div className="ms-header-content">
-                    <div className="ms-title">
-                        {quotation ? 'Edit Quotation' : 'Create Quotation'}
-                        <select className="ms-badge" style={{ border: 'none', outline: 'none', cursor: 'pointer', marginLeft: '10px' }} value={formData.status} onChange={(e) => handleChange('status', e.target.value)}>
-                            {['draft', 'sent', 'accepted', 'rejected'].map(s => <option key={s} value={s}>{s.toUpperCase()}</option>)}
-                        </select>
-                    </div>
-                    <button onClick={onCancel} className="ms-close-btn"><FiX size={24} /></button>
-                </div>
-            </header>
-
-            <div className="ms-wizard-wrapper">
-                <div className="ms-stepper">
-                    {steps.map(step => (
-                        <div key={step.num} className={`ms-step-item ${currentStep === step.num ? 'active' : ''} ${currentStep > step.num ? 'completed' : ''}`} onClick={() => goToStep(step.num)}>
-                            <div className="ms-step-circle">{currentStep > step.num ? <FiCheck size={18} /> : step.num}</div>
-                            <span className="ms-step-label">{step.label}</span>
-                        </div>
-                    ))}
-                </div>
-
-                <div className="ms-card">
-                    <div className="ms-card-content">
-                        {currentStep === 1 && (
-                            <div className="ms-anim-fade">
-                                <div className="section-head"><h2>Basic Information</h2><p>Client details and quotation validity.</p></div>
-                                <div className="ms-grid-2">
-                                    <div className="ms-form-group ms-col-span-2">
-                                        <label className="ms-label">Quotation Title</label>
-                                        <input className="ms-input" value={formData.quotationName} onChange={(e) => handleChange('quotationName', e.target.value)} placeholder="e.g. Website Redesign" autoFocus />
-                                    </div>
-                                    <div className="ms-form-group">
-                                        <label className="ms-label">Link Deal</label>
-                                        <select className="ms-input" value={formData.deal} onChange={handleDealChange}>
-                                            <option value="">Select Deal (Optional)</option>
-                                            {deals.map(d => <option key={d._id} value={d._id}>{d.name}</option>)}
-                                        </select>
-                                    </div>
-
-                                    {/* Client Selection vs Custom Client Toggle */}
-                                    <div className="ms-form-group ms-col-span-2" style={{ borderBottom: '1px solid #e2e8f0', paddingBottom: '16px', marginBottom: '8px' }}>
-                                        <label className="ms-label" style={{ display: 'flex', justifyContent: 'space-between' }}>
-                                            Client Information
-                                            <div style={{ display: 'flex', alignItems: 'center', gap: '8px', cursor: 'pointer' }}>
-                                                <input type="checkbox" checked={isCustomClient} onChange={(e) => setIsCustomClient(e.target.checked)} />
-                                                <span style={{ fontWeight: 'normal', color: '#2563eb' }}>New / Custom Client?</span>
-                                            </div>
-                                        </label>
-
-                                        {!isCustomClient ? (
-                                            <div className="ms-grid-2" style={{ marginTop: '8px', gap: '24px' }}>
-                                                <div className="ms-form-group">
-                                                    <label className="ms-label">Select Client</label>
-                                                    <select className="ms-input" value={formData.client} onChange={handleClientChange}>
-                                                        <option value="">-- Choose Client --</option>
-                                                        {clients.map(c => <option key={c._id} value={c._id}>{c.name}</option>)}
-                                                    </select>
-                                                </div>
-                                                <div className="ms-form-group">
-                                                    <label className="ms-label">Contact Person</label>
-                                                    <select className="ms-input" value={formData.contact} onChange={(e) => handleChange('contact', e.target.value)}>
-                                                        <option value="">-- Choose Contact --</option>
-                                                        {Array.isArray(contacts) && contacts.map(c => <option key={c._id} value={c._id}>{c.firstName} {c.lastName}</option>)}
-                                                    </select>
-                                                </div>
-                                            </div>
-                                        ) : (
-                                            <div className="ms-grid-2" style={{ marginTop: '8px', gap: '24px' }}>
-                                                <div className="ms-form-group">
-                                                    <label className="ms-label">Client Name</label>
-                                                    <input className="ms-input" value={formData.customClientDetails.name} onChange={(e) => handleCustomClientChange('name', e.target.value)} placeholder="Enter Client Name" />
-                                                </div>
-                                                <div className="ms-form-group">
-                                                    <label className="ms-label">Email (Optional)</label>
-                                                    <input className="ms-input" value={formData.customClientDetails.email} onChange={(e) => handleCustomClientChange('email', e.target.value)} placeholder="client@email.com" />
-                                                </div>
-                                                <div className="ms-form-group ms-col-span-2">
-                                                    <label className="ms-label">Address (Optional)</label>
-                                                    <input className="ms-input" value={formData.customClientDetails.address} onChange={(e) => handleCustomClientChange('address', e.target.value)} placeholder="Full Address" />
-                                                </div>
-                                            </div>
-                                        )}
-                                    </div>
-
-                                    <div className="ms-form-group">
-                                        <label className="ms-label">Date</label>
-                                        <input type="date" className="ms-input" value={formData.quotationDate} onChange={(e) => handleChange('quotationDate', e.target.value)} />
-                                    </div>
-                                    <div className="ms-form-group">
-                                        <label className="ms-label">Valid Until</label>
-                                        <input type="date" className="ms-input" value={formData.priceValidUntil} onChange={(e) => handleChange('priceValidUntil', e.target.value)} />
-                                    </div>
-                                </div>
-                            </div>
-                        )}
-
-                        {currentStep === 2 && (
-                            <div className="ms-anim-fade">
-                                <div className="section-head"><h2>Scope & Timeline</h2><p>Define the deliverables and associated timeline.</p></div>
-
-                                <label className="ms-label" style={{ marginBottom: '8px', display: 'block' }}>Deliverables</label>
-                                <table className="ms-premium-table" style={{ marginBottom: '20px' }}>
-                                    <thead>
-                                        <tr>
-                                            <th style={{ width: '40%' }}>Deliverable Name</th>
-                                            <th style={{ width: '50%' }}>Description</th>
-                                            <th style={{ width: '10%' }}></th>
-                                        </tr>
-                                    </thead>
-                                    <tbody>
-                                        {formData.deliverables.map((item, idx) => (
-                                            <tr key={idx}>
-                                                <td data-label="Name"><input className="ms-input" value={item.name} onChange={(e) => updateDeliverable(idx, 'name', e.target.value)} placeholder="e.g. Design" /></td>
-                                                <td data-label="Description"><input className="ms-input" value={item.description} onChange={(e) => updateDeliverable(idx, 'description', e.target.value)} placeholder="e.g. Figma files..." /></td>
-                                                <td style={{ textAlign: 'center' }}><button className="ms-icon-btn" onClick={() => removeDeliverable(idx)}><FiTrash2 /></button></td>
-                                            </tr>
-                                        ))}
-                                    </tbody>
-                                </table>
-                                <button className="ms-btn-ghost" onClick={addDeliverable} style={{ marginBottom: '32px' }}><FiPlus /> Add Deliverable</button>
-
-                                <label className="ms-label" style={{ marginBottom: '8px', display: 'block' }}>Extra Requirements</label>
-                                <table className="ms-premium-table" style={{ marginBottom: '20px' }}>
-                                    <thead>
-                                        <tr>
-                                            <th style={{ width: '40%' }}>Requirement Name</th>
-                                            <th style={{ width: '50%' }}>Use / Description</th>
-                                            <th style={{ width: '10%' }}></th>
-                                        </tr>
-                                    </thead>
-                                    <tbody>
-                                        {formData.extraRequirements.map((item, idx) => (
-                                            <tr key={idx}>
-                                                <td data-label="Name"><input className="ms-input" value={item.name} onChange={(e) => updateRequirement(idx, 'name', e.target.value)} placeholder="e.g. Hosting" /></td>
-                                                <td data-label="Description"><input className="ms-input" value={item.description} onChange={(e) => updateRequirement(idx, 'description', e.target.value)} placeholder="Description..." /></td>
-                                                <td style={{ textAlign: 'center' }}><button className="ms-icon-btn" onClick={() => removeRequirement(idx)}><FiTrash2 /></button></td>
-                                            </tr>
-                                        ))}
-                                    </tbody>
-                                </table>
-                                <button className="ms-btn-ghost" onClick={addRequirement} style={{ marginBottom: '32px' }}><FiPlus /> Add Requirement</button>
-
-                                <label className="ms-label" style={{ marginBottom: '8px', display: 'block' }}>Timeline</label>
-                                <table className="ms-premium-table">
-                                    <thead>
-                                        <tr>
-                                            <th style={{ width: '60%' }}>Deliverable</th>
-                                            <th style={{ width: '40%' }}>Duration</th>
-                                        </tr>
-                                    </thead>
-                                    <tbody>
-                                        {formData.deliverables.map((item, idx) => (
-                                            <tr key={idx}>
-                                                <td data-label="Deliverable" style={{ color: '#64748b', fontSize: '14px' }}>{item.name ? <strong>{item.name}</strong> : <i>(Unnamed)</i>}</td>
-                                                <td data-label="Duration"><input className="ms-input" value={item.customTimelineText} onChange={(e) => updateDeliverable(idx, 'customTimelineText', e.target.value)} placeholder="e.g. 2 Weeks" /></td>
-                                            </tr>
-                                        ))}
-                                    </tbody>
-                                </table>
-                                <div className="ms-summary-box" style={{ marginTop: '16px' }}>
-                                    <div className="ms-summary-total" style={{ margin: 0, border: 0 }}>
-                                        <span>Total Project Duration</span>
-                                        <input className="ms-input" style={{ width: '200px', textAlign: 'right', fontWeight: '700' }} placeholder="e.g. 2 Months" value={formData.deliveryTimeline} onChange={(e) => handleChange('deliveryTimeline', e.target.value)} />
-                                    </div>
-                                </div>
-                            </div>
-                        )}
-
-                        {currentStep === 3 && (
-                            <div className="ms-anim-fade">
-                                <div className="section-head"><h2>Commercials</h2><p>Cost breakdown and terms.</p></div>
-                                <label className="ms-label" style={{ marginBottom: '8px', display: 'block' }}>Cost Breakdown</label>
-                                <table className="ms-premium-table">
-                                    <thead>
-                                        <tr>
-                                            <th style={{ width: '40%' }}>Item / Deliverable</th>
-                                            <th style={{ width: '15%' }}>Qty</th>
-                                            <th style={{ width: '20%' }}>Unit Price</th>
-                                            <th style={{ width: '15%' }}>Disc %</th>
-                                            <th style={{ width: '10%' }}></th>
-                                        </tr>
-                                    </thead>
-                                    <tbody>
-                                        {formData.items.map((item, idx) => (
-                                            <tr key={idx}>
-                                                <td data-label="Item"><input className="ms-input" value={item.itemName ?? item.description ?? ''} onChange={(e) => {
-                                                    const newItems = [...formData.items];
-                                                    newItems[idx] = { ...newItems[idx], itemName: e.target.value, description: newItems[idx].description || e.target.value };
-                                                    setFormData((prev) => ({ ...prev, items: newItems }));
-                                                }} placeholder="Item Name" /></td>
-                                                <td data-label="Qty"><input type="number" className="ms-input" value={item.quantity} onChange={(e) => updateItem(idx, 'quantity', e.target.value)} /></td>
-                                                <td data-label="Price"><input type="number" className="ms-input" value={item.unitPrice} onChange={(e) => updateItem(idx, 'unitPrice', e.target.value)} /></td>
-                                                <td data-label="Disc"><input type="number" className="ms-input" value={item.discount} onChange={(e) => updateItem(idx, 'discount', e.target.value)} /></td>
-                                                <td style={{ textAlign: 'center' }}><button className="ms-icon-btn" onClick={() => removeItem(idx)}><FiTrash2 /></button></td>
-                                            </tr>
-                                        ))}
-                                    </tbody>
-                                </table>
-                                <button className="ms-btn-ghost" onClick={addItem}><FiPlus /> Add Cost Item</button>
-
-                                <div className="ms-grid-2" style={{ marginTop: '32px' }}>
-                                    <div>
-                                        <div className="ms-form-group">
-                                            <label className="ms-label">Discount & Taxes</label>
-                                            <div style={{ display: 'flex', gap: '12px', flexWrap: 'wrap' }}>
-                                                <select className="ms-input" style={{ width: '100px' }} value={formData.discountType} onChange={(e) => handleChange('discountType', e.target.value)}>
-                                                    <option value="none">None</option><option value="percentage">%</option><option value="fixed">Fixed</option>
-                                                </select>
-                                                {formData.discountType !== 'none' && <input type="number" className="ms-input" style={{ width: '100px' }} value={formData.discountValue} onChange={(e) => handleChange('discountValue', e.target.value)} />}
-                                            </div>
-                                        </div>
-                                        <div className="ms-form-group" style={{ marginTop: '12px' }}>
-                                            <label style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '14px', cursor: 'pointer' }}>
-                                                <input type="checkbox" checked={formData.taxInclusive} onChange={(e) => handleChange('taxInclusive', e.target.checked)} />
-                                                Price includes Tax?
-                                            </label>
-                                            <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginTop: '8px' }}>
-                                                <span style={{ fontSize: '14px', color: '#64748b' }}>Tax Rate (%):</span>
-                                                <input type="number" className="ms-input" style={{ width: '80px' }} value={formData.taxRate} onChange={(e) => handleChange('taxRate', e.target.value)} />
-                                            </div>
-                                        </div>
-                                    </div>
-                                    <div className="ms-summary-box">
-                                        <div className="ms-summary-row"><span>Subtotal</span><span>{formatCurrency(calculations.subtotal, formData.currency)}</span></div>
-                                        <div className="ms-summary-row" style={{ color: '#dc2626' }}><span>Discount</span><span>- {formatCurrency(calculations.totalDiscount, formData.currency)}</span></div>
-                                        <div className="ms-summary-row"><span>Tax ({formData.taxRate}%)</span><span>{formatCurrency(calculations.taxAmount, formData.currency)}</span></div>
-                                        <div className="ms-summary-total"><span>Total Cost</span><span>{formatCurrency(calculations.grandTotal, formData.currency)}</span></div>
-                                    </div>
-                                </div>
-
-                                <div style={{ marginTop: '32px', borderTop: '1px solid #e2e8f0', paddingTop: '24px' }}>
-                                    <label className="ms-label" style={{ marginBottom: '12px', display: 'block' }}>Additional / Custom Fields</label>
-                                    {formData.customFields.map((field, idx) => (
-                                        <div key={idx} style={{ display: 'flex', gap: '12px', marginBottom: '12px' }}>
-                                            <input className="ms-input" style={{ width: '40%' }} placeholder="Field Name (e.g. Warranty)" value={field.fieldName} onChange={(e) => updateCustomField(idx, 'fieldName', e.target.value)} />
-                                            <input className="ms-input" style={{ flex: 1 }} placeholder="Value" value={field.fieldValue} onChange={(e) => updateCustomField(idx, 'fieldValue', e.target.value)} />
-                                            <button className="ms-icon-btn" onClick={() => removeCustomField(idx)}><FiTrash2 /></button>
-                                        </div>
-                                    ))}
-                                    <button className="ms-btn-ghost" onClick={addCustomField} style={{ width: 'auto', padding: '8px 16px' }}><FiPlus /> Add Field</button>
-                                </div>
-
-                                <div className="ms-form-group" style={{ marginTop: '24px' }}>
-                                    <label className="ms-label">Payment Terms</label>
-                                    <textarea className="ms-textarea" value={formData.paymentTerms} onChange={(e) => handleChange('paymentTerms', e.target.value)} placeholder="e.g. 50% Advance" />
-                                </div>
-                            </div>
-                        )}
-                    </div>
-
-                    {/* Footer - FORCED ROW */}
-                    <div className="ms-card-footer" style={{ flexDirection: 'row', alignItems: 'center' }}>
-                        <button className="ms-btn-secondary" onClick={onCancel}>Cancel</button>
-                        <div style={{ display: 'flex', gap: '12px' }}>
-                            {currentStep > 1 && <button className="ms-btn-secondary" onClick={() => setCurrentStep(curr => curr - 1)}><FiChevronLeft /> Back</button>}
-                            {currentStep < 3 ? (
-                                <button className="ms-btn-primary" onClick={() => goToStep(currentStep + 1)}>Next <FiChevronRight /></button>
-                            ) : (
-                                <button className="ms-btn-primary" onClick={handleSubmit} disabled={loading}><FiCheck /> {loading ? 'Saving...' : (quotation ? 'Update Quotation' : 'Create Quotation')}</button>
-                            )}
-                        </div>
-                    </div>
-                </div>
-            </div>
+  return (
+    <div className="qb-shell">
+      {/* Sticky Top Action Bar */}
+      <header className="qb-topbar">
+        <div className="qb-topbar-left">
+          <button type="button" onClick={onCancel} className="btn btn-sm btn-secondary" title="Back">
+            <FiX size={16} />
+          </button>
+          <div>
+            <h1 className="qb-topbar-title">{quotation ? 'Edit Quotation' : 'New Quotation'}</h1>
+          </div>
+          <select
+            className="qb-status-select"
+            value={formData.status}
+            onChange={(e) => handleChange('status', e.target.value)}
+            aria-label="Quotation status"
+          >
+            {['draft', 'sent', 'accepted', 'rejected', 'expired'].map((s) => (
+              <option key={s} value={s}>
+                {s.toUpperCase()}
+              </option>
+            ))}
+          </select>
         </div>
-    );
+
+        <div className="qb-topbar-actions">
+          <button
+            type="button"
+            className="btn btn-outline btn-sm qb-mobile-preview-toggle"
+            onClick={() => setMobilePreview((p) => !p)}
+          >
+            {mobilePreview ? <><FiEdit3 /> Edit Form</> : <><FiEye /> Live Preview</>}
+          </button>
+          <button type="button" className="btn btn-secondary" onClick={onCancel} disabled={loading}>
+            Cancel
+          </button>
+          <button type="button" className="btn btn-primary" onClick={handleSubmit} disabled={loading}>
+            <FiCheck /> {loading ? 'Saving...' : quotation ? 'Save Changes' : 'Create Quotation'}
+          </button>
+        </div>
+      </header>
+
+      {errorMsg && (
+        <div
+          role="alert"
+          style={{
+            padding: '12px 16px',
+            borderRadius: '12px',
+            marginBottom: '16px',
+            background: '#fef2f2',
+            border: '1px solid #fecaca',
+            color: '#b91c1c',
+            fontWeight: 600,
+            fontSize: '13.5px',
+          }}
+        >
+          {errorMsg}
+        </div>
+      )}
+
+      <div className="qb-layout">
+        {/* LEFT COLUMN: Builder Form */}
+        <div className="qb-form-col" style={{ display: mobilePreview ? 'none' : undefined }}>
+          {/* Basics & Client */}
+          <section className="qb-card">
+            <div className="qb-card-head">
+              <h2 className="qb-card-title"><FiUser color="#2563eb" /> Client &amp; Quotation Basics</h2>
+              <div className="qb-toggle-row">
+                <button
+                  type="button"
+                  className={`qb-toggle-btn ${!isCustomClient ? 'is-active' : ''}`}
+                  onClick={() => setIsCustomClient(false)}
+                >
+                  Existing Client
+                </button>
+                <button
+                  type="button"
+                  className={`qb-toggle-btn ${isCustomClient ? 'is-active' : ''}`}
+                  onClick={() => setIsCustomClient(true)}
+                >
+                  New / Custom
+                </button>
+              </div>
+            </div>
+
+            <div className="qb-grid-2">
+              <div className="qb-field qb-span-2">
+                <label>Quotation Title *</label>
+                <input
+                  className="qb-input"
+                  value={formData.quotationName}
+                  onChange={(e) => handleChange('quotationName', e.target.value)}
+                  placeholder="e.g. Custom CRM & Website Development Proposal"
+                />
+              </div>
+
+              <div className="qb-field">
+                <label>Link to Deal (Optional)</label>
+                <select className="qb-select" value={formData.deal} onChange={(e) => handleDealChange(e.target.value)}>
+                  <option value="">— No Deal Linked —</option>
+                  {deals.map((d) => (
+                    <option key={d._id} value={d._id}>
+                      {d.title || d.name || 'Untitled Deal'}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div className="qb-field">
+                <label>Currency</label>
+                <select className="qb-select" value={formData.currency} onChange={(e) => handleChange('currency', e.target.value)}>
+                  <option value="INR">INR (₹)</option>
+                  <option value="USD">USD ($)</option>
+                  <option value="EUR">EUR (€)</option>
+                  <option value="GBP">GBP (£)</option>
+                  <option value="AUD">AUD (A$)</option>
+                  <option value="CAD">CAD (C$)</option>
+                </select>
+              </div>
+
+              {!isCustomClient ? (
+                <>
+                  <div className="qb-field">
+                    <label>Client *</label>
+                    <select
+                      className="qb-select"
+                      value={formData.client}
+                      onChange={(e) => setFormData((prev) => ({ ...prev, client: e.target.value, contact: '' }))}
+                    >
+                      <option value="">— Choose Client —</option>
+                      {clients.map((c) => (
+                        <option key={c._id} value={c._id}>
+                          {c.name} {c.company ? `(${c.company})` : ''}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                  <div className="qb-field">
+                    <label>Contact Person</label>
+                    <select
+                      className="qb-select"
+                      value={formData.contact}
+                      onChange={(e) => handleChange('contact', e.target.value)}
+                    >
+                      <option value="">— Optional —</option>
+                      {contacts.map((c) => (
+                        <option key={c._id} value={c._id}>
+                          {c.firstName} {c.lastName}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                </>
+              ) : (
+                <>
+                  <div className="qb-field">
+                    <label>Client Name *</label>
+                    <input
+                      className="qb-input"
+                      value={formData.customClientDetails.name}
+                      onChange={(e) => handleCustomClientChange('name', e.target.value)}
+                      placeholder="Full Name"
+                    />
+                  </div>
+                  <div className="qb-field">
+                    <label>Company</label>
+                    <input
+                      className="qb-input"
+                      value={formData.customClientDetails.company}
+                      onChange={(e) => handleCustomClientChange('company', e.target.value)}
+                      placeholder="Business Name"
+                    />
+                  </div>
+                  <div className="qb-field">
+                    <label>Email</label>
+                    <input
+                      type="email"
+                      className="qb-input"
+                      value={formData.customClientDetails.email}
+                      onChange={(e) => handleCustomClientChange('email', e.target.value)}
+                      placeholder="client@company.com"
+                    />
+                  </div>
+                  <div className="qb-field">
+                    <label>Phone</label>
+                    <input
+                      type="tel"
+                      className="qb-input"
+                      value={formData.customClientDetails.phone}
+                      onChange={(e) => handleCustomClientChange('phone', e.target.value)}
+                      placeholder="+91 98765 43210"
+                    />
+                  </div>
+                  <div className="qb-field qb-span-2">
+                    <label>Address</label>
+                    <input
+                      className="qb-input"
+                      value={formData.customClientDetails.address}
+                      onChange={(e) => handleCustomClientChange('address', e.target.value)}
+                      placeholder="Street, City, State, PIN"
+                    />
+                  </div>
+                </>
+              )}
+
+              <div className="qb-field">
+                <label>Quotation Date</label>
+                <input
+                  type="date"
+                  className="qb-input"
+                  value={formData.quotationDate}
+                  onChange={(e) => handleChange('quotationDate', e.target.value)}
+                />
+              </div>
+              <div className="qb-field">
+                <label>Valid Until</label>
+                <input
+                  type="date"
+                  className="qb-input"
+                  value={formData.priceValidUntil}
+                  onChange={(e) => handleChange('priceValidUntil', e.target.value)}
+                />
+              </div>
+            </div>
+          </section>
+
+          {/* Line Items & Pricing */}
+          <section className="qb-card">
+            <div className="qb-card-head">
+              <h2 className="qb-card-title"><FiDollarSign color="#059669" /> Cost Breakdown / Line Items</h2>
+              <button type="button" className="qb-add-btn" onClick={syncDeliverablesToItems}>
+                <FiRefreshCw size={12} /> Sync Deliverables
+              </button>
+            </div>
+
+            <div className="qb-item-list">
+              {formData.items.map((item, idx) => {
+                const gross = (parseFloat(item.quantity) || 0) * (parseFloat(item.unitPrice) || 0);
+                const net = gross - (gross * (parseFloat(item.discount) || 0)) / 100;
+                return (
+                  <div key={idx} className="qb-row-card">
+                    <div className="qb-grid-2">
+                      <div className="qb-field">
+                        <label>Item / Service Name</label>
+                        <input
+                          className="qb-input"
+                          placeholder="e.g. UI/UX Design & Frontend"
+                          value={item.itemName || ''}
+                          onChange={(e) => updateRow('items', idx, 'itemName', e.target.value)}
+                        />
+                      </div>
+                      <div className="qb-field">
+                        <label>Description</label>
+                        <input
+                          className="qb-input"
+                          placeholder="Short scope detail"
+                          value={item.description || ''}
+                          onChange={(e) => updateRow('items', idx, 'description', e.target.value)}
+                        />
+                      </div>
+                    </div>
+                    <div className="qb-line-grid">
+                      <div className="qb-field">
+                        <label>Qty</label>
+                        <input
+                          type="number"
+                          min="0"
+                          step="1"
+                          className="qb-input"
+                          value={item.quantity}
+                          onChange={(e) => updateRow('items', idx, 'quantity', e.target.value)}
+                        />
+                      </div>
+                      <div className="qb-field">
+                        <label>Unit Rate ({formData.currency})</label>
+                        <input
+                          type="number"
+                          min="0"
+                          className="qb-input"
+                          value={item.unitPrice}
+                          onChange={(e) => updateRow('items', idx, 'unitPrice', e.target.value)}
+                        />
+                      </div>
+                      <div className="qb-field">
+                        <label>Disc %</label>
+                        <input
+                          type="number"
+                          min="0"
+                          max="100"
+                          className="qb-input"
+                          value={item.discount || 0}
+                          onChange={(e) => updateRow('items', idx, 'discount', e.target.value)}
+                        />
+                      </div>
+                      <div className="qb-line-total">{formatCurrency(net, formData.currency)}</div>
+                      <button
+                        type="button"
+                        className="qb-icon-del"
+                        onClick={() => removeRow('items', idx)}
+                        title="Remove line item"
+                      >
+                        <FiTrash2 size={14} />
+                      </button>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+
+            <button
+              type="button"
+              className="qb-add-btn"
+              style={{ marginTop: '12px' }}
+              onClick={() => addRow('items', { itemName: '', description: '', quantity: 1, unitPrice: 0, discount: 0 })}
+            >
+              <FiPlus /> Add Line Item
+            </button>
+
+            <div className="qb-grid-3" style={{ marginTop: '18px' }}>
+              <div className="qb-field">
+                <label>Overall Discount</label>
+                <select className="qb-select" value={formData.discountType} onChange={(e) => handleChange('discountType', e.target.value)}>
+                  <option value="none">No Discount</option>
+                  <option value="percentage">Percentage (%)</option>
+                  <option value="fixed">Fixed Amount</option>
+                </select>
+              </div>
+              <div className="qb-field">
+                <label>Discount Value</label>
+                <input
+                  type="number"
+                  min="0"
+                  disabled={formData.discountType === 'none'}
+                  className="qb-input"
+                  value={formData.discountValue}
+                  onChange={(e) => handleChange('discountValue', e.target.value)}
+                />
+              </div>
+              <div className="qb-field">
+                <label>GST / Tax Rate (%)</label>
+                <input
+                  type="number"
+                  min="0"
+                  max="100"
+                  className="qb-input"
+                  value={formData.taxRate}
+                  onChange={(e) => handleChange('taxRate', e.target.value)}
+                />
+              </div>
+            </div>
+
+            <label style={{ display: 'inline-flex', alignItems: 'center', gap: '8px', marginTop: '12px', fontSize: '13px', fontWeight: 600, cursor: 'pointer' }}>
+              <input
+                type="checkbox"
+                checked={formData.taxInclusive}
+                onChange={(e) => handleChange('taxInclusive', e.target.checked)}
+              />
+              <span>Prices are Tax Inclusive</span>
+            </label>
+          </section>
+
+          {/* Deliverables & Timeline */}
+          <section className="qb-card">
+            <div className="qb-card-head">
+              <h2 className="qb-card-title"><FiLayers color="#6366f1" /> Deliverables &amp; Timeline</h2>
+            </div>
+
+            <div className="qb-item-list">
+              {formData.deliverables.map((del, idx) => (
+                <div key={idx} className="qb-row-card">
+                  <div className="qb-grid-3">
+                    <div className="qb-field">
+                      <label>Deliverable</label>
+                      <input
+                        className="qb-input"
+                        placeholder="e.g. Mobile App Screens"
+                        value={del.name || ''}
+                        onChange={(e) => updateRow('deliverables', idx, 'name', e.target.value)}
+                      />
+                    </div>
+                    <div className="qb-field">
+                      <label>Description</label>
+                      <input
+                        className="qb-input"
+                        placeholder="Scope detail"
+                        value={del.description || ''}
+                        onChange={(e) => updateRow('deliverables', idx, 'description', e.target.value)}
+                      />
+                    </div>
+                    <div style={{ display: 'flex', gap: '8px', alignItems: 'flex-end' }}>
+                      <div className="qb-field" style={{ flex: 1 }}>
+                        <label>Timeline</label>
+                        <input
+                          className="qb-input"
+                          placeholder="e.g. 2 Weeks"
+                          value={del.customTimelineText || ''}
+                          onChange={(e) => updateRow('deliverables', idx, 'customTimelineText', e.target.value)}
+                        />
+                      </div>
+                      <button type="button" className="qb-icon-del" onClick={() => removeRow('deliverables', idx)}>
+                        <FiTrash2 size={14} />
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              ))}
+            </div>
+
+            <button
+              type="button"
+              className="qb-add-btn"
+              style={{ marginTop: '12px' }}
+              onClick={() => addRow('deliverables', { name: '', description: '', customTimelineText: '' })}
+            >
+              <FiPlus /> Add Deliverable
+            </button>
+
+            <div className="qb-grid-2" style={{ marginTop: '16px' }}>
+              <div className="qb-field qb-span-2">
+                <label>Overall Delivery Timeline</label>
+                <input
+                  className="qb-input"
+                  placeholder="e.g. 4–6 Weeks from kick-off"
+                  value={formData.deliveryTimeline}
+                  onChange={(e) => handleChange('deliveryTimeline', e.target.value)}
+                />
+              </div>
+              <div className="qb-field qb-span-2">
+                <label>Payment Terms</label>
+                <textarea
+                  rows={2}
+                  className="qb-textarea"
+                  value={formData.paymentTerms}
+                  onChange={(e) => handleChange('paymentTerms', e.target.value)}
+                />
+              </div>
+              <div className="qb-field qb-span-2">
+                <label>Client Notes / Exclusions</label>
+                <textarea
+                  rows={2}
+                  className="qb-textarea"
+                  placeholder="Domain, hosting, third-party API fees..."
+                  value={formData.notes}
+                  onChange={(e) => handleChange('notes', e.target.value)}
+                />
+              </div>
+            </div>
+          </section>
+
+          {/* Extra Requirements & Custom Fields */}
+          <section className="qb-card">
+            <div className="qb-card-head">
+              <h2 className="qb-card-title"><FiFileText color="#d97706" /> Extra Requirements &amp; Custom Fields</h2>
+            </div>
+
+            <div className="qb-item-list">
+              {formData.extraRequirements.map((req, idx) => (
+                <div key={idx} style={{ display: 'grid', gridTemplateColumns: '1fr 1.4fr auto', gap: '8px', alignItems: 'center' }}>
+                  <input className="qb-input" placeholder="Requirement" value={req.name || ''} onChange={(e) => updateRow('extraRequirements', idx, 'name', e.target.value)} />
+                  <input className="qb-input" placeholder="Details" value={req.description || ''} onChange={(e) => updateRow('extraRequirements', idx, 'description', e.target.value)} />
+                  <button type="button" className="qb-icon-del" onClick={() => removeRow('extraRequirements', idx)}><FiTrash2 size={14} /></button>
+                </div>
+              ))}
+            </div>
+            <button type="button" className="qb-add-btn" style={{ marginTop: '10px', marginBottom: '16px' }} onClick={() => addRow('extraRequirements', { name: '', description: '' })}>
+              <FiPlus /> Add Requirement
+            </button>
+
+            <div className="qb-item-list">
+              {formData.customFields.map((cf, idx) => (
+                <div key={idx} style={{ display: 'grid', gridTemplateColumns: '1fr 1.4fr auto', gap: '8px', alignItems: 'center' }}>
+                  <input className="qb-input" placeholder="Label (e.g. Warranty)" value={cf.fieldName || ''} onChange={(e) => updateRow('customFields', idx, 'fieldName', e.target.value)} />
+                  <input className="qb-input" placeholder="Value" value={cf.fieldValue || ''} onChange={(e) => updateRow('customFields', idx, 'fieldValue', e.target.value)} />
+                  <button type="button" className="qb-icon-del" onClick={() => removeRow('customFields', idx)}><FiTrash2 size={14} /></button>
+                </div>
+              ))}
+            </div>
+            <button type="button" className="qb-add-btn" style={{ marginTop: '10px' }} onClick={() => addRow('customFields', { fieldName: '', fieldValue: '' })}>
+              <FiPlus /> Add Custom Field
+            </button>
+          </section>
+        </div>
+
+        {/* RIGHT COLUMN: Live Branded Preview Sheet */}
+        <aside className="qb-preview-col" aria-label="Live quotation preview">
+          <div className="qb-sheet">
+            <div className="qb-sheet-banner">
+              <div>
+                <div style={{ fontSize: '10.5px', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.09em', color: '#93c5fd' }}>
+                  Live Quotation Preview
+                </div>
+                <h2 style={{ margin: '5px 0 4px', fontSize: '18px', fontWeight: 800 }}>
+                  {formData.quotationName || 'Untitled Quotation'}
+                </h2>
+                <div style={{ fontSize: '12px', color: '#cbd5e1' }}>
+                  {quotation?.quotationNumber ? `#${quotation.quotationNumber} • ` : ''}
+                  {formData.quotationDate ? formatDate(formData.quotationDate) : 'Today'}
+                  {formData.priceValidUntil ? ` → Valid till ${formatDate(formData.priceValidUntil)}` : ''}
+                </div>
+              </div>
+              <span
+                style={{
+                  padding: '4px 10px',
+                  borderRadius: '999px',
+                  fontSize: '10.5px',
+                  fontWeight: 800,
+                  background: 'rgba(255,255,255,0.18)',
+                  color: '#ffffff',
+                  textTransform: 'uppercase',
+                  flexShrink: 0,
+                }}
+              >
+                {formData.status}
+              </span>
+            </div>
+
+            <div className="qb-sheet-body">
+              <div style={{ display: 'flex', justifyContent: 'space-between', gap: '12px', flexWrap: 'wrap', fontSize: '12.5px' }}>
+                <div>
+                  <div style={{ fontSize: '10.5px', fontWeight: 700, color: '#64748b', textTransform: 'uppercase' }}>Prepared For</div>
+                  <strong style={{ display: 'block', fontSize: '14.5px', marginTop: '2px' }}>{previewClientName}</strong>
+                  {previewClientCompany && <div style={{ color: '#475569' }}>{previewClientCompany}</div>}
+                  {previewClientEmail && <div style={{ color: '#64748b' }}>{previewClientEmail}</div>}
+                  {previewClientPhone && <div style={{ color: '#64748b' }}>{previewClientPhone}</div>}
+                </div>
+                <div style={{ textAlign: 'right' }}>
+                  <div style={{ fontSize: '10.5px', fontWeight: 700, color: '#64748b', textTransform: 'uppercase' }}>Amount Payable</div>
+                  <div style={{ fontSize: '20px', fontWeight: 800, color: '#059669' }}>
+                    {formatCurrency(calculations.grandTotal, formData.currency)}
+                  </div>
+                  <div style={{ fontSize: '11px', color: '#64748b' }}>
+                    {formData.taxInclusive ? 'Tax Inclusive' : `+ ${formData.taxRate || 0}% Tax`}
+                  </div>
+                </div>
+              </div>
+
+              <table className="qb-sheet-table">
+                <thead>
+                  <tr>
+                    <th>Item</th>
+                    <th style={{ textAlign: 'center' }}>Qty</th>
+                    <th style={{ textAlign: 'right' }}>Amount</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {formData.items.filter((i) => i.itemName || i.description || Number(i.unitPrice) > 0).length > 0 ? (
+                    formData.items
+                      .filter((i) => i.itemName || i.description || Number(i.unitPrice) > 0)
+                      .map((item, idx) => {
+                        const gross = (parseFloat(item.quantity) || 0) * (parseFloat(item.unitPrice) || 0);
+                        const net = gross - (gross * (parseFloat(item.discount) || 0)) / 100;
+                        return (
+                          <tr key={idx}>
+                            <td>
+                              <strong>{item.itemName || item.description}</strong>
+                              {item.description && item.itemName && (
+                                <div style={{ fontSize: '11px', color: '#64748b' }}>{item.description}</div>
+                              )}
+                            </td>
+                            <td style={{ textAlign: 'center' }}>{item.quantity || 1}</td>
+                            <td style={{ textAlign: 'right', fontWeight: 700 }}>{formatCurrency(net, formData.currency)}</td>
+                          </tr>
+                        );
+                      })
+                  ) : (
+                    <tr>
+                      <td colSpan="3" style={{ textAlign: 'center', color: '#94a3b8', padding: '18px' }}>
+                        Add line items to preview pricing...
+                      </td>
+                    </tr>
+                  )}
+                </tbody>
+              </table>
+
+              <div className="qb-sheet-totals">
+                <div className="qb-sheet-total-row">
+                  <span>Subtotal</span>
+                  <strong>{formatCurrency(calculations.subtotal, formData.currency)}</strong>
+                </div>
+                {calculations.totalDiscount > 0 && (
+                  <div className="qb-sheet-total-row" style={{ color: '#dc2626' }}>
+                    <span>Discount</span>
+                    <span>- {formatCurrency(calculations.totalDiscount, formData.currency)}</span>
+                  </div>
+                )}
+                <div className="qb-sheet-total-row">
+                  <span>Tax ({formData.taxRate || 0}%)</span>
+                  <span>{formatCurrency(calculations.taxAmount, formData.currency)}</span>
+                </div>
+                <div className="qb-sheet-total-row grand">
+                  <span>Grand Total</span>
+                  <span>{formatCurrency(calculations.grandTotal, formData.currency)}</span>
+                </div>
+              </div>
+
+              {(formData.deliveryTimeline || formData.paymentTerms || formData.notes) && (
+                <div style={{ borderTop: '1px solid #e2e8f0', paddingTop: '12px', fontSize: '12px', color: '#475569', display: 'flex', flexDirection: 'column', gap: '6px' }}>
+                  {formData.deliveryTimeline && (
+                    <div><strong>Timeline:</strong> {formData.deliveryTimeline}</div>
+                  )}
+                  {formData.paymentTerms && (
+                    <div><strong>Payment Terms:</strong> {formData.paymentTerms}</div>
+                  )}
+                  {formData.notes && (
+                    <div><strong>Notes:</strong> {formData.notes}</div>
+                  )}
+                </div>
+              )}
+            </div>
+          </div>
+        </aside>
+      </div>
+    </div>
+  );
 };
 
 export default QuotationForm;

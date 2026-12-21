@@ -20,7 +20,26 @@ if (process.env.NODE_ENV !== 'production') {
 const app = express();
 app.use(require('./middlewares/requestMetrics'));
 app.set('trust proxy', 1);
-app.use(helmet());
+app.use(helmet({
+  crossOriginResourcePolicy: { policy: 'cross-origin' },
+  contentSecurityPolicy: {
+    directives: {
+      defaultSrc: ["'self'"],
+      baseUri: ["'self'"],
+      fontSrc: ["'self'", 'https:', 'data:'],
+      formAction: ["'self'"],
+      frameAncestors: ["'self'"],
+      imgSrc: ["'self'", 'https:', 'data:', 'blob:'],
+      objectSrc: ["'none'"],
+      scriptSrc: ["'self'", 'https://checkout.razorpay.com'],
+      scriptSrcAttr: ["'none'"],
+      styleSrc: ["'self'", 'https:', "'unsafe-inline'"],
+      connectSrc: ["'self'", 'https:', 'wss:', ...(process.env.NODE_ENV === 'production' ? [] : ['http://localhost:5000', 'http://localhost:5173', 'ws://localhost:5173'])],
+      frameSrc: ["'self'", 'https://api.razorpay.com', 'https://checkout.razorpay.com'],
+      upgradeInsecureRequests: [],
+    },
+  },
+}));
 
 // CORS Configuration
 const allowedOrigins = [
@@ -57,7 +76,7 @@ app.use(cors({
   },
   credentials: true, // Allow cookies and authentication headers
   methods: ['GET', 'POST', 'PUT', 'DELETE', 'PATCH', 'OPTIONS'],
-  allowedHeaders: ['Content-Type', 'Authorization', 'X-Requested-With'],
+  allowedHeaders: ['Content-Type', 'Authorization', 'X-Requested-With', 'x-api-key', 'x-webhook-secret', 'x-connector-secret'],
 }));
 
 // Serve static files (uploads) - MUST be before routes
@@ -285,7 +304,22 @@ mountRoute('/api/webhooks/leads', './routes/externalLeadWebhook');
 mountRoute('/api/webhooks/whatsapp', './routes/whatsappWebhook');
 mountRoute('/api/webhooks/razorpay', './routes/razorpayWebhook');
 mountRoute('/api/public/quotations', './routes/publicQuotation');
+mountRoute('/api/public/client-portal', './routes/publicClientPortal');
+mountRoute('/api/public/contracts', './routes/publicContract');
+mountRoute('/api/public/freelancer-form', './routes/publicFreelancerCapture');
+mountRoute('/api/freelancers', './routes/freelancers');
 mountRoute('/api/industry-automation', './routes/industryAutomation');
+mountRoute('/api/realtime', './routes/realtime');
+mountRoute('/api/field-visits', './routes/fieldVisits');
+mountRoute('/api/sales-targets', './routes/salesTargets');
+mountRoute('/api/payment-recovery', './routes/paymentRecovery');
+mountRoute('/api/ai-copilot', './routes/aiCopilot');
+mountRoute('/api/pos', './routes/pos');
+mountRoute('/api/clinic-queue', './routes/clinicQueue');
+mountRoute('/api/launch', './routes/launchOps');
+mountRoute('/api/public/widget', './routes/publicWidget');
+mountRoute('/api/marketplace', './routes/marketplace');
+mountRoute('/api/webhooks/connector', './routes/publicConnectorWebhook');
 
 
 const { createReadiness } = require('./utils/readiness');
@@ -295,6 +329,16 @@ app.get('/api/ready', createReadiness(require('mongoose').connection));
 app.get('/api/health', (req, res) => {
   res.json({ status: 'OK', message: 'Radhix CRM API is running' });
 });
+
+// Serve built React frontend when present (e.g. single-host Node deployment)
+const clientDistPath = path.join(__dirname, '..', 'client', 'dist');
+const clientIndexPath = path.join(clientDistPath, 'index.html');
+if (fs.existsSync(clientIndexPath)) {
+  app.use(express.static(clientDistPath, { index: false }));
+  app.get(/^(?!\/(?:api|uploads)(?:\/|$)).*/, (req, res) => {
+    res.sendFile(clientIndexPath);
+  });
+}
 
 // Note: Cron jobs are now started in startServer() function after server starts
 
@@ -366,56 +410,42 @@ const startServer = async () => {
       // Start activity reminders cron job
       try {
         const cron = require('node-cron');
+        const { wrapCronJob } = require('./utils/cronRegistry');
         const activityReminders = require('./jobs/activityReminders');
         const followUpReminders = require('./jobs/followUpReminders');
         const { sendSiteVisitReminders } = require('./controllers/realEstateController');
 
         // Run every 5 minutes to prevent continuous DB load
-        cron.schedule('*/5 * * * *', activityReminders);
+        cron.schedule('*/5 * * * *', wrapCronJob('activityReminders', '*/5 * * * *', activityReminders));
         console.log('✅ Activity reminders cron job started (runs every 5 minutes)');
-        cron.schedule('*/15 * * * *', followUpReminders);
+        cron.schedule('*/15 * * * *', wrapCronJob('followUpReminders', '*/15 * * * *', followUpReminders));
         console.log('✅ Follow-up reminders cron job started (runs every 15 minutes)');
         const aiCallRetries = require('./jobs/aiCallRetries');
-        cron.schedule('*/10 * * * *', () => {
-          aiCallRetries().catch((error) => {
-            console.error('[AI Call Retry Job] Scheduled check failed:', error);
-          });
-        });
+        cron.schedule('*/10 * * * *', wrapCronJob('aiCallRetries', '*/10 * * * *', aiCallRetries));
         console.log('✅ AI Call auto-retry scheduler started (runs every 10 minutes)');
         const leadSlaEscalation = require('./jobs/leadSlaEscalation');
-        cron.schedule('*/15 * * * *', () => {
-          leadSlaEscalation().catch((error) => {
-            console.error('[Lead SLA Cron] Scheduled check failed:', error);
-          });
-        });
+        cron.schedule('*/15 * * * *', wrapCronJob('leadSlaEscalation', '*/15 * * * *', leadSlaEscalation));
         console.log('✅ Hot-Lead SLA escalation guard started (runs every 15 minutes)');
         const runIndustryRetentionReminders = require('./jobs/industryRetentionReminders');
-        cron.schedule('0 10,16 * * *', () => {
-          runIndustryRetentionReminders().catch((error) => {
-            console.error('[Industry Retention Cron] Scheduled run failed:', error);
-          });
-        });
+        cron.schedule('0 10,16 * * *', wrapCronJob('industryRetention', '0 10,16 * * *', runIndustryRetentionReminders));
         console.log('✅ Industry retention & renewal reminders scheduled (10:00 & 16:00)');
         const runRecurringExpenses = require('./jobs/recurringExpenses');
-        cron.schedule('0 2 * * *', () => {
-          runRecurringExpenses().catch((error) => {
-            console.error('[Recurring Expense Cron] Scheduled run failed:', error);
-          });
-        }, { timezone: 'Asia/Kolkata' });
+        cron.schedule('0 2 * * *', wrapCronJob('recurringExpenses', '0 2 * * * IST', runRecurringExpenses), { timezone: 'Asia/Kolkata' });
         console.log('✅ Recurring expense generation scheduled (daily at 02:00 Asia/Kolkata)');
-        cron.schedule('*/5 * * * *', () => {
-          sendSiteVisitReminders().catch((error) => {
-            console.error('[Real Estate reminders] Scheduled check failed:', error);
-          });
-        });
+        cron.schedule('*/5 * * * *', wrapCronJob('realEstateSiteVisits', '*/5 * * * *', sendSiteVisitReminders));
         console.log('✅ Real Estate site visit reminders started (runs every 5 minutes)');
         const { processSubscriptionReminders } = require('./jobs/subscriptionReminders');
-        cron.schedule('30 9 * * *', () => {
-          processSubscriptionReminders().catch((error) => {
-            console.error('[Subscription Reminders Cron] Scheduled check failed:', error);
-          });
-        }, { timezone: 'Asia/Kolkata' });
+        cron.schedule('30 9 * * *', wrapCronJob('subscriptionReminders', '30 9 * * * IST', processSubscriptionReminders), { timezone: 'Asia/Kolkata' });
         console.log('✅ SaaS trial & renewal reminder job scheduled (daily at 09:30 Asia/Kolkata)');
+        const runAssetRenewalReminders = require('./jobs/assetRenewalReminderJob');
+        cron.schedule('30 10 * * *', wrapCronJob('assetRenewalReminders', '30 10 * * * IST', runAssetRenewalReminders), { timezone: 'Asia/Kolkata' });
+        console.log('✅ Asset & AMC renewal reminder job scheduled (daily at 10:30 Asia/Kolkata)');
+        const runMorningBriefing = require('./jobs/morningBriefingJob');
+        cron.schedule('0 9 * * *', wrapCronJob('morningBriefing', '0 9 * * * IST', runMorningBriefing), { timezone: 'Asia/Kolkata' });
+        console.log('✅ Founder morning briefing job scheduled (daily at 09:00 Asia/Kolkata)');
+        const runPaymentRecovery = require('./jobs/paymentRecoveryJob');
+        cron.schedule('0 11 * * *', wrapCronJob('paymentRecovery', '0 11 * * * IST', runPaymentRecovery), { timezone: 'Asia/Kolkata' });
+        console.log('✅ Automated payment recovery drip scheduled (daily at 11:00 Asia/Kolkata)');
       } catch (cronError) {
         console.error('⚠ Warning: Failed to start activity/follow-up reminder cron:', cronError.message);
         console.error('   Server will continue without activity or follow-up reminders');

@@ -3,8 +3,8 @@ import { useParams, useNavigate } from 'react-router-dom';
 import {
     FiPhone, FiMail, FiMessageCircle, FiEdit, FiCalendar,
     FiDollarSign, FiTrendingUp, FiPackage,
-    FiUser, FiMoreHorizontal, FiArrowLeft, FiClock, FiActivity,
-    FiGlobe, FiMapPin
+    FiUser, FiMoreHorizontal, FiArrowLeft, FiClock,
+    FiGlobe, FiUserCheck, FiExternalLink
 } from 'react-icons/fi';
 import { salesService } from '../../services/salesService';
 import StatusBadge from '../../components/Sales/StatusBadge';
@@ -13,6 +13,7 @@ import ActivitySection from '../../components/activities/ActivitySection';
 import Loader from '../../components/common/Loader';
 import { formatDate } from '../../utils/format';
 import { triggerConfetti } from '../../utils/confetti';
+import { toast } from '../../utils/toast';
 import '../../styles/sales/lead-details.css';
 
 const DealDetails = () => {
@@ -23,6 +24,7 @@ const DealDetails = () => {
     const [showFollowUpModal, setShowFollowUpModal] = useState(false);
     const [activeActivityTab, setActiveActivityTab] = useState('activities');
     const [refreshActivityTrigger, setRefreshActivityTrigger] = useState(0);
+    const [promotingClient, setPromotingClient] = useState(false);
 
     const fetchDeal = useCallback(async () => {
         try {
@@ -44,14 +46,35 @@ const DealDetails = () => {
 
     const handleStageChange = async (newStage) => {
         try {
-            await salesService.changeDealStage(id, newStage);
-            setDeal({ ...deal, stage: newStage });
-            setRefreshActivityTrigger(prev => prev + 1); // Trigger activity refresh
+            const res = await salesService.changeDealStage(id, newStage);
+            if (res.data?.data) setDeal(res.data.data);
+            else await fetchDeal();
+            setRefreshActivityTrigger(prev => prev + 1);
             if (newStage === 'closed-won' || newStage === 'won') {
                 triggerConfetti();
+                toast.success('Deal Won! Linked Client profile has been activated/created.');
+            } else {
+                toast.success(`Stage updated to ${newStage}`);
             }
         } catch (error) {
-            alert(error.response?.data?.message || 'Failed to update stage');
+            toast.error(error.response?.data?.message || 'Failed to update stage');
+        }
+    };
+
+    const handleConvertToClient = async () => {
+        try {
+            setPromotingClient(true);
+            const res = await salesService.convertDealToClient(id);
+            const client = res.data?.data?.client || res.data?.data;
+            toast.success('Client profile ready! Opening Client 360...');
+            await fetchDeal();
+            if (client?._id) {
+                navigate(`/sales/clients/${client._id}`);
+            }
+        } catch (error) {
+            toast.error(error.response?.data?.message || 'Failed to convert deal to client');
+        } finally {
+            setPromotingClient(false);
         }
     };
 
@@ -175,6 +198,32 @@ const DealDetails = () => {
                     </div>
 
                     <div className="primary-actions">
+                        {(deal.leadId || deal.lead) && (
+                            <button
+                                className="btn btn-outline btn-sm"
+                                onClick={() => navigate(`/sales/leads/${(deal.leadId || deal.lead)?._id || deal.leadId || deal.lead}`)}
+                            >
+                                <FiExternalLink size={14} className="mr-1" /> Source Lead
+                            </button>
+                        )}
+                        {deal.client ? (
+                            <button
+                                className="btn btn-outline btn-sm"
+                                style={{ borderColor: '#10b981', color: '#047857' }}
+                                onClick={() => navigate(`/sales/clients/${deal.client?._id || deal.client}`)}
+                            >
+                                <FiUserCheck size={14} className="mr-1" /> View Client
+                            </button>
+                        ) : (
+                            <button
+                                className="btn btn-primary btn-sm"
+                                onClick={handleConvertToClient}
+                                disabled={promotingClient}
+                                style={{ backgroundColor: '#059669', borderColor: '#059669' }}
+                            >
+                                <FiUserCheck size={14} className="mr-1" /> {promotingClient ? 'Creating Client...' : 'Convert to Client'}
+                            </button>
+                        )}
                         <button className="btn btn-secondary btn-sm" onClick={() => setShowFollowUpModal(true)}>
                             <FiCalendar size={14} className="mr-1" /> Follow-up
                         </button>
@@ -473,11 +522,12 @@ const DealDetails = () => {
             <ScheduleFollowUpModal
                 isOpen={showFollowUpModal}
                 onClose={() => setShowFollowUpModal(false)}
-                prefilledData={{ type: 'deal', relatedId: id }}
-                onSuccess={() => {
+                prefilledData={{ type: 'deal', relatedId: id, entity: deal }}
+                onSuccess={async () => {
                     setShowFollowUpModal(false);
-                    alert('Follow-up scheduled successfully!');
-                    // Optionally refresh history
+                    toast.success('Follow-up scheduled for this deal!');
+                    setRefreshActivityTrigger((prev) => prev + 1);
+                    await fetchDeal();
                 }}
             />
         </div>

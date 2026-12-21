@@ -111,25 +111,26 @@ const LeadDetails = () => {
   };
 
   const handleConvertLead = async (conversionData) => {
-    try {
-      const res = await salesService.convertLead(id, conversionData);
-      if (res.data.success) {
-        setToastMessage('Lead converted successfully!');
-        setShowToast(true);
-        setShowConvertModal(false);
+    const res = await salesService.convertLead(id, conversionData);
+    if (res.data.success) {
+      const createdDeal = res.data.data?.deal;
+      const createdClient = res.data.data?.client;
+      setToastMessage(
+        createdDeal && createdClient
+          ? 'Converted to Client + Deal!'
+          : createdDeal
+            ? 'Converted to Deal!'
+            : 'Converted to Client!'
+      );
+      setShowToast(true);
+      setShowConvertModal(false);
 
-        // Refresh lead data
-        await fetchLead();
+      await fetchLead();
 
-        // Optionally redirect to the created deal or contact
-        setTimeout(() => {
-          if (res.data.data.deal) {
-            navigate(`/sales/deals/${res.data.data.deal._id}`);
-          }
-        }, 2000);
-      }
-    } catch (error) {
-      alert(error.response?.data?.message || 'Failed to convert lead');
+      setTimeout(() => {
+        if (createdDeal?._id) navigate(`/sales/deals/${createdDeal._id}`);
+        else if (createdClient?._id) navigate(`/sales/clients/${createdClient._id}`);
+      }, 1200);
     }
   };
 
@@ -371,22 +372,42 @@ const LeadDetails = () => {
               </button>
             )}
 
-            {/* Standard Sales Lead Convert to Deal button */}
-            {!lead.isInstituteInquiry && ((lead.status === 'qualified' || lead.leadTemperature === 'qualified' || lead.leadTemperature === 'hot' || (lead.qualificationScore && lead.qualificationScore >= 60)) && lead.status !== 'converted') && (
+            {/* Standard Sales Lead Convert to Client / Deal button */}
+            {!lead.isInstituteInquiry && lead.status !== 'converted' && lead.status !== 'lost' && !lead.convertedToClient && !lead.convertedToDeal && (
               <button
                 className="btn btn-success btn-sm"
                 onClick={() => setShowConvertModal(true)}
-                title={lead.status === 'qualified' ? 'Convert this qualified lead' : `Convert (Score: ${lead.qualificationScore}/100)`}
-                aria-label="Convert lead to deal"
+                title="Convert this lead into a Client, Deal, or both"
+                aria-label="Convert lead to client or deal"
               >
                 <FiCheckCircle size={14} className="mr-1" /> Convert
               </button>
             )}
-            {/* Show read-only badge if converted for sales leads */}
-            {!lead.isInstituteInquiry && lead.status === 'converted' && (
-              <span className="badge-converted" role="status" aria-label="Lead converted to deal">
-                <FiCheckCircle size={12} /> Converted
-              </span>
+            {/* Show read-only badge + clickable links if converted for sales leads */}
+            {!lead.isInstituteInquiry && (lead.status === 'converted' || lead.convertedToClient || lead.convertedToDeal) && (
+              <>
+                <span className="badge-converted" role="status" aria-label="Lead converted">
+                  <FiCheckCircle size={12} /> Converted
+                </span>
+                {lead.convertedToClient && (
+                  <Link
+                    to={`/sales/clients/${lead.convertedToClient?._id || lead.convertedToClient}`}
+                    className="btn btn-sm btn-outline"
+                    style={{ borderColor: '#10b981', color: '#047857', textDecoration: 'none' }}
+                  >
+                    <FiUserCheck size={13} /> View Client →
+                  </Link>
+                )}
+                {lead.convertedToDeal && (
+                  <Link
+                    to={`/sales/deals/${lead.convertedToDeal?._id || lead.convertedToDeal}`}
+                    className="btn btn-sm btn-outline"
+                    style={{ borderColor: '#2563eb', color: '#1d4ed8', textDecoration: 'none' }}
+                  >
+                    <FiBriefcase size={13} /> View Deal →
+                  </Link>
+                )}
+              </>
             )}
             <button
               className="btn btn-primary btn-sm"
@@ -783,6 +804,12 @@ const LeadDetails = () => {
                 </span>
               </div>
               <div className="info-list-compact" style={{ gap: '8px' }}>
+                {lead.metaAttribution?.campaignName && (
+                  <div className="info-item-compact">
+                    <span className="info-label">Campaign</span>
+                    <span className="info-value" style={{ fontWeight: 600 }}>{lead.metaAttribution.campaignName}</span>
+                  </div>
+                )}
                 {lead.metaAttribution?.adName && (
                   <div className="info-item-compact">
                     <span className="info-label">Ad Name</span>

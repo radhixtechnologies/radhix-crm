@@ -5,6 +5,7 @@ import { salesService } from '../../services/salesService';
 import { growthService } from '../../services/growthService';
 import { formatCurrency, formatDate } from '../../utils/format';
 import { SERVER_ORIGIN } from '../../services/api';
+import { toast } from '../../utils/toast';
 import Loader from '../../components/common/Loader';
 import '../../styles/sales/quotation-view.css';
 
@@ -25,12 +26,12 @@ const QuotationDetails = () => {
             if (res.data.success) {
                 setQuotation(res.data.data);
             } else {
-                alert('Failed to fetch quotation');
+                toast.error('Failed to fetch quotation');
                 navigate('/sales/proposals?tab=quotations');
             }
         } catch (error) {
             console.error('Error fetching quotation:', error);
-            alert('Error loading quotation');
+            toast.error('Error loading quotation');
             navigate('/sales/proposals?tab=quotations');
         } finally {
             setLoading(false);
@@ -44,7 +45,7 @@ const QuotationDetails = () => {
     const handlePrint = async () => {
         const printWindow = window.open('about:blank', '_blank');
         if (!printWindow) {
-            alert('Please allow pop-ups to open the quotation for printing');
+            toast.warning('Please allow pop-ups to open the quotation for printing');
             return;
         }
 
@@ -58,21 +59,20 @@ const QuotationDetails = () => {
         } catch (error) {
             console.error('Error preparing quotation for printing:', error);
             printWindow.close();
-            alert('Failed to prepare quotation for printing');
+            toast.error('Failed to prepare quotation for printing');
         }
     };
 
     const handleGeneratePDF = async () => {
         try {
-            // Show loading overlay or toast
             const res = await salesService.generateQuotationPDF(id);
             if (res.data.success) {
-                alert('PDF generated successfully');
-                fetchQuotation(); // Refresh to get PDF URL
+                toast.success('PDF generated successfully!');
+                fetchQuotation();
             }
         } catch (error) {
             console.error('Error generating PDF:', error);
-            alert('Failed to generate PDF');
+            toast.error('Failed to generate PDF');
         }
     };
 
@@ -80,12 +80,16 @@ const QuotationDetails = () => {
         try {
             const res = await salesService.sendQuotation(id);
             if (res.data.success) {
-                alert('Email sent successfully');
+                if (res.data.emailSent === false) {
+                    toast.warning(res.data.message || 'Quotation marked sent, but email could not be delivered.');
+                } else {
+                    toast.success('Quotation sent to client email!');
+                }
                 fetchQuotation();
             }
         } catch (error) {
             console.error('Error sending email:', error);
-            alert('Failed to send email');
+            toast.error(error?.response?.data?.message || 'Failed to send email');
         }
     };
 
@@ -180,7 +184,7 @@ const QuotationDetails = () => {
                 {/* Header with Tabs */}
                 <div className="quotation-view-header">
                     {/* Title and Actions Row */}
-                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                    <div className="quotation-view-header-top">
                         <div className="quotation-view-header-left">
                             <div className="quotation-view-title">
                                 <FiFileText size={24} />
@@ -286,6 +290,20 @@ const QuotationDetails = () => {
                                         Signed by {quotation.clientSignature.signedByName} on {formatDate(quotation.clientSignature.signedAt)}
                                     </div>
                                 )}
+                                {quotation.clientSignature?.signatureDataUrl && (
+                                    <img
+                                        src={quotation.clientSignature.signatureDataUrl}
+                                        alt="Client signature"
+                                        style={{
+                                            marginTop: '8px',
+                                            maxHeight: '64px',
+                                            background: '#fff',
+                                            padding: '4px',
+                                            borderRadius: '6px',
+                                            border: '1px solid #cbd5e1',
+                                        }}
+                                    />
+                                )}
                                 {quotation.clientFeedback && (
                                     <div style={{ fontSize: '12px', color: '#475569', marginTop: '2px' }}>
                                         Client Note: &ldquo;{quotation.clientFeedback}&rdquo;
@@ -324,6 +342,34 @@ const QuotationDetails = () => {
                                 <label><FiDollarSign size={16} /> Currency</label>
                                 <p>{quotation.currency || 'INR'}</p>
                             </div>
+                            {quotation.deal && (
+                                <div className="quotation-view-field">
+                                    <label><FiExternalLink size={16} /> Linked Deal</label>
+                                    <p>
+                                        <button
+                                            type="button"
+                                            style={{ background: 'none', border: 'none', padding: 0, color: '#2563eb', fontWeight: 700, cursor: 'pointer' }}
+                                            onClick={() => navigate(`/sales/deals/${quotation.deal?._id || quotation.deal}`)}
+                                        >
+                                            {quotation.deal?.title || quotation.deal?.name || 'View Deal →'}
+                                        </button>
+                                    </p>
+                                </div>
+                            )}
+                            {quotation.convertedToInvoice && (
+                                <div className="quotation-view-field">
+                                    <label><FiCheckCircle size={16} /> Converted Invoice</label>
+                                    <p>
+                                        <button
+                                            type="button"
+                                            style={{ background: 'none', border: 'none', padding: 0, color: '#059669', fontWeight: 700, cursor: 'pointer' }}
+                                            onClick={() => navigate(`/finance/invoices/${quotation.convertedToInvoice?._id || quotation.convertedToInvoice}`)}
+                                        >
+                                            View GST Invoice →
+                                        </button>
+                                    </p>
+                                </div>
+                            )}
                         </div>
                     </section>
 
@@ -411,6 +457,19 @@ const QuotationDetails = () => {
                         </section>
                     )}
 
+                    {/* Standalone Total Project Duration */}
+                    {quotation.deliveryTimeline && (!quotation.deliverables || quotation.deliverables.length === 0) && (
+                        <section className="quotation-view-section">
+                            <div className="quotation-view-highlight" style={{ marginTop: 0 }}>
+                                <FiClock size={18} />
+                                <div>
+                                    <strong>Total Project Duration</strong>
+                                    <p>{quotation.deliveryTimeline}</p>
+                                </div>
+                            </div>
+                        </section>
+                    )}
+
                     {/* Extra Requirements Section */}
                     {quotation.extraRequirements && quotation.extraRequirements.length > 0 && (
                         <section className="quotation-view-section">
@@ -432,6 +491,19 @@ const QuotationDetails = () => {
                                         ))}
                                     </tbody>
                                 </table>
+                            </div>
+                        </section>
+                    )}
+
+                    {/* Standalone Total Project Duration */}
+                    {quotation.deliveryTimeline && (!quotation.deliverables || quotation.deliverables.length === 0) && (
+                        <section className="quotation-view-section">
+                            <div className="quotation-view-highlight" style={{ marginTop: 0 }}>
+                                <FiClock size={18} />
+                                <div>
+                                    <strong>Total Project Duration</strong>
+                                    <p>{quotation.deliveryTimeline}</p>
+                                </div>
                             </div>
                         </section>
                     )}
@@ -513,6 +585,19 @@ const QuotationDetails = () => {
                         </section>
                     )}
 
+                    {/* Standalone Total Project Duration */}
+                    {quotation.deliveryTimeline && (!quotation.deliverables || quotation.deliverables.length === 0) && (
+                        <section className="quotation-view-section">
+                            <div className="quotation-view-highlight" style={{ marginTop: 0 }}>
+                                <FiClock size={18} />
+                                <div>
+                                    <strong>Total Project Duration</strong>
+                                    <p>{quotation.deliveryTimeline}</p>
+                                </div>
+                            </div>
+                        </section>
+                    )}
+
                     {/* Payment Terms Section */}
                     {quotation.paymentTerms && (
                         <section className="quotation-view-section">
@@ -523,12 +608,38 @@ const QuotationDetails = () => {
                         </section>
                     )}
 
+                    {/* Standalone Total Project Duration */}
+                    {quotation.deliveryTimeline && (!quotation.deliverables || quotation.deliverables.length === 0) && (
+                        <section className="quotation-view-section">
+                            <div className="quotation-view-highlight" style={{ marginTop: 0 }}>
+                                <FiClock size={18} />
+                                <div>
+                                    <strong>Total Project Duration</strong>
+                                    <p>{quotation.deliveryTimeline}</p>
+                                </div>
+                            </div>
+                        </section>
+                    )}
+
                     {/* Notes Section */}
                     {quotation.notes && (
                         <section className="quotation-view-section">
                             <h2 className="quotation-view-section-title">Notes</h2>
                             <div className="quotation-view-text-content">
                                 <p>{quotation.notes}</p>
+                            </div>
+                        </section>
+                    )}
+
+                    {/* Standalone Total Project Duration */}
+                    {quotation.deliveryTimeline && (!quotation.deliverables || quotation.deliverables.length === 0) && (
+                        <section className="quotation-view-section">
+                            <div className="quotation-view-highlight" style={{ marginTop: 0 }}>
+                                <FiClock size={18} />
+                                <div>
+                                    <strong>Total Project Duration</strong>
+                                    <p>{quotation.deliveryTimeline}</p>
+                                </div>
                             </div>
                         </section>
                     )}

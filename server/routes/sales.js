@@ -45,6 +45,8 @@ const {
 const studentController = require('../controllers/institute/studentController');
 
 
+const { uploadDocument } = require('../utils/upload');
+
 // Client controllers
 const {
   getClients,
@@ -55,6 +57,12 @@ const {
   bulkDeleteClients,
   addContact,
   addNote: addClientNote,
+  uploadClientDocument,
+  deleteClientDocument,
+  addClientAsset,
+  updateClientAsset,
+  deleteClientAsset,
+  recordClientPayment,
 } = require('../controllers/sales/clientController');
 
 // Deal controllers
@@ -65,6 +73,7 @@ const {
   updateDeal,
   deleteDeal,
   changeStage,
+  convertDealToClient,
   addNote: addDealNote,
 } = require('../controllers/sales/dealController');
 
@@ -236,6 +245,45 @@ router.route('/clients/:id')
 
 router.post('/clients/:id/contacts', checkModuleAccess('sales'), addContact);
 router.post('/clients/:id/notes', checkModuleAccess('sales'), addClientNote);
+router.post('/clients/:id/documents', checkModuleAccess('sales'), uploadDocument, uploadClientDocument);
+router.delete('/clients/:id/documents/:docId', checkModuleAccess('sales'), deleteClientDocument);
+router.post('/clients/:id/assets', checkModuleAccess('sales'), addClientAsset);
+router.put('/clients/:id/assets/:assetId', checkModuleAccess('sales'), updateClientAsset);
+router.delete('/clients/:id/assets/:assetId', checkModuleAccess('sales'), deleteClientAsset);
+router.post('/clients/:id/payments', checkModuleAccess('sales'), recordClientPayment);
+
+// Client Self-Service Portal Link (Admin)
+const clientPortalController = require('../controllers/sales/clientPortalController');
+router.post('/clients/:id/portal-link', checkModuleAccess('sales'), clientPortalController.generatePortalLink);
+router.delete('/clients/:id/portal-link', checkModuleAccess('sales'), clientPortalController.revokePortalLink);
+
+// AMC, Domain & Hosting Renewals Engine
+const renewalController = require('../controllers/sales/renewalController');
+router.get('/renewals', checkModuleAccess('sales'), renewalController.getRenewals);
+router.post('/renewals/:clientId/:assetId/create-invoice', checkModuleAccess('sales'), renewalController.createRenewalInvoice);
+router.post('/renewals/:clientId/:assetId/send-reminder', checkModuleAccess('sales'), renewalController.sendRenewalReminder);
+router.post('/renewals/:clientId/:assetId/mark-renewed', checkModuleAccess('sales'), renewalController.markAssetRenewed);
+
+// Contracts, Agreements & e-Sign
+const contractController = require('../controllers/sales/contractController');
+router.get('/contracts/templates', checkModuleAccess('sales'), contractController.getTemplates);
+router.route('/contracts')
+  .get(checkModuleAccess('sales'), contractController.getContracts)
+  .post(checkModuleAccess('sales'), contractController.createContract);
+router.route('/contracts/:id')
+  .put(checkModuleAccess('sales'), contractController.updateContract)
+  .delete(checkModuleAccess('sales'), contractController.deleteContract);
+router.post('/contracts/:id/share', checkModuleAccess('sales'), contractController.shareContract);
+
+// Partner / Reseller Referral Tracker
+const partnerController = require('../controllers/sales/partnerController');
+router.route('/partners')
+  .get(checkModuleAccess('sales'), partnerController.getPartners)
+  .post(checkModuleAccess('sales'), partnerController.createPartner);
+router.route('/partners/:id')
+  .put(checkModuleAccess('sales'), partnerController.updatePartner)
+  .delete(checkModuleAccess('sales'), partnerController.deletePartner);
+router.post('/partners/:id/payouts', checkModuleAccess('sales'), partnerController.recordPartnerPayout);
 
 // Deal routes - Admin only
 router.route('/deals')
@@ -250,6 +298,7 @@ router.route('/deals/:id')
 
 router.put('/deals/:id/stage', checkModuleAccess('sales'), changeStage);
 router.patch('/deals/:id/stage', checkModuleAccess('sales'), changeStage);
+router.post('/deals/:id/convert-to-client', checkModuleAccess('sales'), convertDealToClient);
 router.post('/deals/:id/notes', checkModuleAccess('sales'), addDealNote);
 
 // Proposal routes - Admin only

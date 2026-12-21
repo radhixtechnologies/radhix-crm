@@ -26,11 +26,11 @@ const CampaignDetails = () => {
                 marketingService.getEmails({ campaign: id })
             ]);
 
-            if (campaignRes.data.success) {
+            if (campaignRes.data?.success) {
                 setCampaign(campaignRes.data.data);
             }
             if (emailsRes.data?.success) {
-                setEmails(emailsRes.data.data.emails || []);
+                setEmails(emailsRes.data.data?.emails || []);
             }
         } catch (error) {
             console.error('Error fetching campaign details:', error);

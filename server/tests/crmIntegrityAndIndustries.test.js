@@ -934,16 +934,19 @@ describe('CRM & All 11 Industry Suites Integrity Tests (Offline)', () => {
       [User, 'find', () => makeChain([{ _id: repUserId }, { _id: otherUserId }])],
       [Employee, 'findOne', () => makeChain({ _id: repEmpId })],
       [Employee, 'find', () => makeChain([{ _id: repEmpId }, { _id: otherEmpId }])],
+      [Company, 'findById', () => makeChain({ _id: companyA, securitySettings: {} })],
       [Client, 'find', (filter) => {
         clientFilter = filter;
         return makeChain([]);
       }],
       [Client, 'countDocuments', async () => 0],
+      [Client, 'aggregate', async () => []],
       [Deal, 'find', (filter) => {
         dealListFilter = filter;
         return makeChain([]);
       }],
       [Deal, 'countDocuments', async () => 0],
+      [Deal, 'aggregate', async () => []],
       [Deal, 'findOne', () => makeChain({ _id: new mongoose.Types.ObjectId(), assignedTo: { _id: otherUserId }, createdBy: otherUserId, isDeleted: false })],
       [Contact, 'find', (filter) => {
         contactListFilter = filter;
@@ -955,6 +958,7 @@ describe('CRM & All 11 Industry Suites Integrity Tests (Offline)', () => {
         return makeChain([]);
       }],
       [Quotation, 'countDocuments', async () => 0],
+      [Quotation, 'aggregate', async () => []],
       [Proposal, 'find', (filter) => {
         proposalFilter = filter;
         return makeChain([]);
@@ -1455,6 +1459,7 @@ describe('CRM & All 11 Industry Suites Integrity Tests (Offline)', () => {
       [LeaveBalance, 'updateOne', async () => ({ acknowledged: true })],
       [User, 'find', () => makeChain([{ _id: repUserId, company: companyA }, { _id: adminCompanyUser._id, company: companyA }])],
       [Employee, 'find', () => makeChain([{ _id: autoEmpId, user: repUserId, company: companyA }])],
+      [Company, 'findById', () => makeChain({ _id: companyA, securitySettings: {} })],
       [Lead, 'find', (q) => {
         capturedLeadQuery = q;
         return makeChain([]);
@@ -1906,11 +1911,14 @@ describe('CRM & All 11 Industry Suites Integrity Tests (Offline)', () => {
         return Promise.resolve({ _id: lead1Id, status: 'qualified' });
       };
       const statusRes = createMockRes();
+      const restoreCompanyFindById = Company.findById;
+      Company.findById = () => makeChain({ _id: companyA, securitySettings: {} });
       await leadController.changeStatus({
         user: { _id: repAUserId, name: 'Prashant Kumar', role: 'sales_employee', company: companyA },
         params: { id: String(lead1Id) },
         body: { status: 'qualified' },
       }, statusRes);
+      Company.findById = restoreCompanyFindById;
       assert.equal(statusRes.statusCode, 200);
       assert.equal(statusUpdatePayload.$set.status, 'qualified');
       assert.ok(statusUpdatePayload.$set.lastActivityDate instanceof Date);
@@ -1961,15 +1969,29 @@ describe('CRM & All 11 Industry Suites Integrity Tests (Offline)', () => {
       patch(Employee, 'find', () => makeChain([{ _id: empId, user: userId, company: companyA, department: 'Sales', employeeId: 'EMP-1' }]));
       patch(Employee, 'findOne', () => makeChain({ _id: empId, user: userId, company: companyA, department: 'Sales', employeeId: 'EMP-1' }));
       patch(Client, 'find', () => makeChain([]));
+      patch(Client, 'create', async (doc) => ({ _id: new mongoose.Types.ObjectId(), ...doc }));
       patch(Deal, 'find', (q) => {
         capturedDealQuery = q;
         return makeChain([]);
       });
       patch(Deal, 'countDocuments', async () => 0);
+      patch(Deal, 'aggregate', async () => []);
       patch(Deal, 'findOneAndUpdate', (_q, update) => {
         capturedStageUpdate = update;
-        return makeChain({ _id: new mongoose.Types.ObjectId(), stage: update.stage, status: update.status });
+        return makeChain({
+          _id: new mongoose.Types.ObjectId(),
+          title: 'Test Deal',
+          stage: update.stage,
+          status: update.status,
+          save: async function save() { return this; },
+        });
       });
+      patch(Deal, 'findById', (id) => makeChain({
+        _id: id,
+        title: 'Test Deal',
+        stage: capturedStageUpdate?.stage || 'closed-won',
+        status: capturedStageUpdate?.status || 'won',
+      }));
 
       // 1. dealController handles owner=unassigned without CastError & changeStage syncs won status
       const dealsRes = createMockRes();

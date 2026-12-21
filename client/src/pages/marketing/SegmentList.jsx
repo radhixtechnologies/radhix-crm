@@ -20,8 +20,8 @@ const SegmentList = () => {
             if (typeFilter) params.type = typeFilter;
 
             const res = await marketingService.getSegments(params);
-            if (res.data.success) {
-                setSegments(res.data.data.segments || []);
+            if (res.data?.success) {
+                setSegments(res.data.data?.segments || []);
             }
         } catch (error) {
             console.error('Error fetching segments:', error);

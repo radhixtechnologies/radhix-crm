@@ -1,13 +1,17 @@
 import SavedFilters from '../../components/common/SavedFilters';
 import { useState, useEffect, useCallback, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { FiPlus, FiSearch, FiFilter, FiGrid, FiList, FiDownload, FiUpload, FiX, FiChevronDown, FiChevronUp, FiUsers, FiCheckCircle, FiTarget, FiTrendingUp, FiCpu, FiClock, FiAlertCircle, FiActivity } from 'react-icons/fi';
+import { FiPlus, FiGrid, FiList, FiDownload, FiUpload, FiX, FiChevronDown, FiChevronUp, FiUsers, FiCheckCircle, FiTarget, FiTrendingUp, FiCpu, FiClock, FiAlertCircle, FiActivity } from 'react-icons/fi';
 import { FaFacebook, FaWhatsapp } from 'react-icons/fa';
 import { salesService, normalizeSalesListResponse } from '../../services/salesService';
+import { freelancerService } from '../../services/freelancerService';
 import { marketingService } from '../../services/marketingService';
 import { aiCallingService } from '../../services/aiCallingService';
 import LeadTable from '../../components/Sales/LeadTable';
 import LeadKanban from '../../components/Sales/LeadKanban';
+import LeadFollowUpDrawer from '../../components/Sales/LeadFollowUpDrawer';
+import ConvertLeadModal from '../../components/Sales/ConvertLeadModal';
+import SalesFilterBar from '../../components/Sales/SalesFilterBar';
 import ImportLeadsModal from '../../components/Sales/ImportLeadsModal';
 import MetaAdsModal from '../../components/Sales/MetaAdsModal';
 import JustdialSyncModal from '../../components/Sales/JustdialSyncModal';
@@ -16,6 +20,7 @@ import ScheduleFollowUpModal from '../../components/Sales/ScheduleFollowUpModal'
 import Loader from '../../components/common/Loader';
 import Modal from '../../components/common/Modal';
 import { useAuth } from '../../context/AuthContext';
+import { toast } from '../../utils/toast';
 import '../../styles/employee/timesheets.css';
 
 const LeadList = () => {
@@ -85,13 +90,24 @@ const LeadList = () => {
   const [bulkProcessing, setBulkProcessing] = useState(false);
   const [bulkFeedback, setBulkFeedback] = useState(null);
   const [showBulkAssignModal, setShowBulkAssignModal] = useState(false);
+  const [freelancersList, setFreelancersList] = useState([]);
+  const [showBulkFreelancerModal, setShowBulkFreelancerModal] = useState(false);
+  const [bulkFreelancerId, setBulkFreelancerId] = useState('');
   const [showWhatsAppBroadcastModal, setShowWhatsAppBroadcastModal] = useState(false);
   const [followUpTargetLead, setFollowUpTargetLead] = useState(null);
+  const [drawerLead, setDrawerLead] = useState(null);
+  const [convertTargetLead, setConvertTargetLead] = useState(null);
 
   const handleExportCsv = async () => {
     try {
       setExporting(true);
-      const res = await salesService.exportLeadsCsv();
+      const exportParams = {
+        search: debouncedSearch,
+        ...activeFilters,
+        myLeads: showMyLeadsOnly,
+        instituteInquiry: false,
+      };
+      const res = await salesService.exportLeadsCsv(exportParams);
       const url = window.URL.createObjectURL(new Blob([res.data], { type: 'text/csv' }));
       const link = document.createElement('a');
       link.href = url;
@@ -100,18 +116,16 @@ const LeadList = () => {
       link.click();
       link.remove();
       window.URL.revokeObjectURL(url);
+      toast.success('Filtered leads exported to CSV.');
     } catch (err) {
       console.error('Export failed:', err);
-      alert('Failed to export leads. Please try again.');
+      toast.error('Failed to export leads. Please try again.');
     } finally {
       setExporting(false);
     }
   };
 
   const [actionsOpen, setActionsOpen] = useState(false);
-  const [showFilters, setShowFilters] = useState(false);
-  const filterRef = useRef(null);
-  const buttonRef = useRef(null);
 
   useEffect(() => {
     if (isSalesRep) setShowMyLeadsOnly(true);
@@ -121,6 +135,9 @@ const LeadList = () => {
   useEffect(() => {
     fetchCampaigns();
     fetchOwners();
+    if (isAdmin || roleSlug === 'super_admin' || roleSlug === 'admin' || roleSlug?.endsWith('_manager')) {
+      freelancerService.getFreelancers().then((r) => setFreelancersList(r.data?.data || [])).catch(() => setFreelancersList([]));
+    }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
@@ -220,9 +237,11 @@ const LeadList = () => {
 
   useEffect(() => { setSelectedLeads([]); }, [activeFilters, showMyLeadsOnly]);
 
-  const handleApplyFilters = () => {
-    setActiveFilters(filterInputs);
-    setPagination({ ...pagination, page: 1 }); // Reset page
+  const applyLeadFilterPatch = (patch) => {
+    setFilterInputs((prev) => ({ ...prev, ...patch }));
+    setActiveFilters((prev) => ({ ...prev, ...patch }));
+    setPagination((prev) => ({ ...prev, page: 1 }));
+    setSelectedLeads([]);
   };
 
   const handleClearFilters = () => {
@@ -232,6 +251,27 @@ const LeadList = () => {
     setFilterInputs(resetState);
     setActiveFilters(resetState);
     setSearchQuery('');
+    setDebouncedSearch('');
+    setSelectedLeads([]);
+  };
+
+  const handleConvertFromList = async (conversionData) => {
+    if (!convertTargetLead?._id) return;
+    const res = await salesService.convertLead(convertTargetLead._id, conversionData);
+    if (res.data?.success) {
+      const createdDeal = res.data.data?.deal;
+      const createdClient = res.data.data?.client;
+      toast.success(
+        createdDeal && createdClient
+          ? `Converted ${convertTargetLead.name} to Client + Deal!`
+          : createdDeal
+            ? `Converted ${convertTargetLead.name} to Deal!`
+            : `Converted ${convertTargetLead.name} to Client!`
+      );
+      setConvertTargetLead(null);
+      setDrawerLead(null);
+      await fetchLeads(false);
+    }
   };
 
   const getActiveCount = (filters = filterInputs) => {
@@ -243,6 +283,23 @@ const LeadList = () => {
     if (window.confirm('Are you sure you want to delete this lead?')) {
       await salesService.deleteLead(id);
       fetchLeads();
+    }
+  };
+
+  const handleBulkAssignFreelancer = async () => {
+    if (!bulkFreelancerId || selectedLeads.length === 0) return;
+    try {
+      setBulkProcessing(true);
+      const res = await freelancerService.bulkAssignLeads(bulkFreelancerId, selectedLeads);
+      toast.success(res.data?.message || `Assigned ${selectedLeads.length} lead(s) to freelancer!`);
+      setSelectedLeads([]);
+      setBulkFreelancerId('');
+      setShowBulkFreelancerModal(false);
+      fetchLeads(false);
+    } catch (err) {
+      toast.error(err?.response?.data?.message || 'Failed to assign leads to freelancer.');
+    } finally {
+      setBulkProcessing(false);
     }
   };
 
@@ -452,38 +509,6 @@ const LeadList = () => {
           <button className="btn btn-primary" onClick={() => navigate('/sales/leads/new')}>
             <FiPlus /> Add Lead
           </button>
-          <button
-            ref={buttonRef}
-            className="btn filter-btn-mobile"
-            onClick={() => setShowFilters(!showFilters)}
-            style={{
-              display: 'flex',
-              alignItems: 'center',
-              gap: '8px',
-              minWidth: '100px',
-              justifyContent: 'center',
-              background: showFilters ? '#eff6ff' : 'white',
-              border: showFilters ? '1px solid #3b82f6' : '1px solid #d1d5db',
-              color: showFilters ? '#2563eb' : '#374151',
-              transition: 'all 0.2s'
-            }}
-          >
-            <FiFilter style={{ color: showFilters ? '#2563eb' : '#6b7280' }} />
-            <span style={{ fontWeight: 500 }}>Filters</span>
-            {showFilters ? <FiChevronUp /> : <FiChevronDown />}
-            {(getActiveCount() > 0) && (
-              <span style={{
-                background: '#3b82f6',
-                color: 'white',
-                padding: '1px 6px',
-                borderRadius: '10px',
-                fontSize: '10px',
-                fontWeight: 700
-              }}>
-                {getActiveCount()}
-              </span>
-            )}
-          </button>
         </div>
       </div>
 
@@ -537,7 +562,6 @@ const LeadList = () => {
           setShowMyLeadsOnly(isSalesRep || myLeads);
           setSearchQuery('');
           setDebouncedSearch('');
-          setShowFilters(false);
           setPagination(prev => ({ ...prev, page: 1 }));
           setSelectedLeads([]);
         }}
@@ -682,432 +706,193 @@ const LeadList = () => {
         </div>
       </div>
 
-      {/* Search & Follow-up Quick Filters Row */}
-      <div
-        className="search-bar-section"
-        style={{
-          marginBottom: '16px',
-          display: 'flex',
-          alignItems: 'center',
-          justifyContent: 'space-between',
-          gap: '12px',
-          flexWrap: 'wrap',
-        }}
-      >
-        <div className="toolbar-search" style={{ margin: 0, width: '100%', maxWidth: '280px' }}>
-          <FiSearch className="search-icon" />
-          <input
-            type="text"
-            placeholder="Search name, phone, email..."
-            value={searchQuery}
-            onChange={(e) => setSearchQuery(e.target.value)}
-          />
-        </div>
-
-        <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
-          {[
-            { value: '', label: 'All Leads', activeBg: '#1e293b', activeColor: '#ffffff' },
-            { value: 'today', label: 'Call Today', activeBg: '#d97706', activeColor: '#ffffff' },
-            { value: 'overdue', label: 'Overdue Call', activeBg: '#dc2626', activeColor: '#ffffff' },
-            { value: 'upcoming', label: 'Upcoming Call', activeBg: '#2563eb', activeColor: '#ffffff' },
-          ].map((pill) => {
-            const isActive = activeFilters.followUpBucket === pill.value && !activeFilters.touchedToday;
-            return (
-              <button
-                key={pill.value || 'all'}
-                type="button"
-                onClick={() => {
-                  const nextFilter = { ...filterInputs, followUpBucket: pill.value, touchedToday: '' };
-                  setFilterInputs(nextFilter);
-                  setActiveFilters({ ...activeFilters, followUpBucket: pill.value, touchedToday: '' });
-                  setPagination((prev) => ({ ...prev, page: 1 }));
-                }}
-                style={{
-                  padding: '6px 12px',
-                  borderRadius: '999px',
-                  border: isActive ? `1px solid ${pill.activeBg}` : '1px solid #d1d5db',
-                  background: isActive ? pill.activeBg : '#ffffff',
-                  color: isActive ? pill.activeColor : '#374151',
-                  fontSize: '12.5px',
-                  fontWeight: 600,
-                  cursor: 'pointer',
-                  transition: 'all 0.15s ease',
-                }}
-              >
-                {pill.label}
-              </button>
-            );
-          })}
-          <button
-            type="button"
-            onClick={() => {
+      {/* Unified Command Filter Bar */}
+      <SalesFilterBar
+        searchValue={searchQuery}
+        onSearchChange={setSearchQuery}
+        searchPlaceholder="Search lead name, phone, email, company..."
+        quickFilters={[
+          {
+            id: 'all',
+            label: 'All Leads',
+            count: leadSummary.total || pagination.total || 0,
+            active: !activeFilters.followUpBucket && !activeFilters.touchedToday,
+            onClick: () => applyLeadFilterPatch({ followUpBucket: '', touchedToday: '' }),
+          },
+          {
+            id: 'today',
+            label: 'Call Today',
+            tone: 'warning',
+            active: activeFilters.followUpBucket === 'today',
+            onClick: () => applyLeadFilterPatch({ followUpBucket: activeFilters.followUpBucket === 'today' ? '' : 'today', touchedToday: '' }),
+          },
+          {
+            id: 'overdue',
+            label: 'Overdue Call',
+            tone: 'danger',
+            active: activeFilters.followUpBucket === 'overdue',
+            onClick: () => applyLeadFilterPatch({ followUpBucket: activeFilters.followUpBucket === 'overdue' ? '' : 'overdue', touchedToday: '' }),
+          },
+          {
+            id: 'upcoming',
+            label: 'Upcoming',
+            tone: 'primary',
+            active: activeFilters.followUpBucket === 'upcoming',
+            onClick: () => applyLeadFilterPatch({ followUpBucket: activeFilters.followUpBucket === 'upcoming' ? '' : 'upcoming', touchedToday: '' }),
+          },
+          {
+            id: 'worked-today',
+            label: 'Worked Today',
+            tone: 'success',
+            active: activeFilters.touchedToday === 'true',
+            onClick: () => {
               const nextTouched = activeFilters.touchedToday === 'true' ? '' : 'true';
-              const nextFilter = {
-                ...filterInputs,
-                followUpBucket: '',
-                touchedToday: nextTouched,
-                ...(nextTouched ? { sortBy: 'activity-recent' } : {}),
-              };
-              setFilterInputs(nextFilter);
-              setActiveFilters({
-                ...activeFilters,
+              applyLeadFilterPatch({
                 followUpBucket: '',
                 touchedToday: nextTouched,
                 ...(nextTouched ? { sortBy: 'activity-recent' } : {}),
               });
-              setPagination((prev) => ({ ...prev, page: 1 }));
-            }}
-            style={{
-              padding: '6px 12px',
-              borderRadius: '999px',
-              border: activeFilters.touchedToday === 'true' ? '1px solid #7c3aed' : '1px solid #d1d5db',
-              background: activeFilters.touchedToday === 'true' ? '#7c3aed' : '#ffffff',
-              color: activeFilters.touchedToday === 'true' ? '#ffffff' : '#374151',
-              fontSize: '12.5px',
-              fontWeight: 600,
-              cursor: 'pointer',
-              transition: 'all 0.15s ease',
-            }}
-          >
-            Worked Today
-          </button>
-        </div>
-      </div>
-
-      {/* Toolbar Container - Relative for Filter Panel positioning */}
-      <div style={{ position: 'relative', zIndex: 50 }}>
-
-        {/* 2. Filter Panel (Absolute Overlay) */}
-        {showFilters && (
-          <div className="filter-panel-overlay fade-in" ref={filterRef} style={{
-            position: 'absolute',
-            top: '100%',
-            left: '0',
-            width: '100%',
-            background: '#f9fafb',
-            padding: '24px',
-            marginTop: '8px',
-            border: '1px solid #e5e7eb',
-            borderRadius: '12px',
-            boxShadow: '0 20px 25px -5px rgba(0, 0, 0, 0.1), 0 10px 10px -5px rgba(0, 0, 0, 0.04)',
-            zIndex: 2000,
-            display: 'flex',
-            flexDirection: 'column',
-            gap: '24px'
-          }}>
-            <div style={{ display: 'flex', alignItems: 'flex-end', gap: '32px', width: '100%', flexWrap: 'wrap' }}>
-
-              {/* My Leads Toggle */}
-              {!isSalesRep && <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
-                <label style={{ fontSize: '11px', fontWeight: 700, color: '#6b7280', textTransform: 'uppercase', letterSpacing: '0.5px' }}>Show</label>
-                <div
-                  className="toggle-wrapper"
-                  onClick={() => {
-                    setPagination(prev => ({ ...prev, page: 1 }));
-                    setShowMyLeadsOnly(prev => !prev);
-                  }}
-                  style={{
-                    display: 'flex',
-                    alignItems: 'center',
-                    gap: '10px',
-                    background: 'white',
-                    border: '1px solid #d1d5db',
-                    borderRadius: '6px',
-                    padding: '0 12px',
-                    height: '38px',
-                    cursor: 'pointer',
-                    boxShadow: '0 1px 2px rgba(0,0,0,0.05)',
-                    transition: 'all 0.2s',
-                    minWidth: '140px'
-                  }}
-                >
-                  <span style={{ fontSize: '13px', color: '#374151', fontWeight: 500 }}>My Leads</span>
-                  <div className="unique-toggle-switch" style={{ marginLeft: 'auto' }}>
-                    <input type="checkbox" checked={showMyLeadsOnly} readOnly />
-                    <span className="unique-slider"></span>
-                  </div>
-                </div>
-              </div>}
-
-              {/* Sort By */}
-              <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
-                <label style={{ fontSize: '11px', fontWeight: 700, color: '#6b7280', textTransform: 'uppercase', letterSpacing: '0.5px' }}>Sort By</label>
-                <div style={{ position: 'relative', width: '170px' }}>
-                  <select
-                    value={filterInputs.sortBy}
-                    onChange={(e) => setFilterInputs({ ...filterInputs, sortBy: e.target.value })}
-                    style={{
-                      appearance: 'none',
-                      width: '100%',
-                      background: 'white',
-                      border: '1px solid #d1d5db',
-                      borderRadius: '6px',
-                      padding: '0 32px 0 12px',
-                      fontSize: '13px',
-                      color: '#374151',
-                      height: '38px',
-                      cursor: 'pointer',
-                      boxShadow: '0 1px 2px rgba(0,0,0,0.05)',
-                      outline: 'none'
-                    }}
-                  >
-                    <option value="newest">Newest First</option>
-                    <option value="activity-recent">Recent Activity First</option>
-                    <option value="oldest">Oldest First</option>
-                    <option value="value-high">Value: High-Low</option>
-                    <option value="followup-soon">Next Follow-up Soon</option>
-                  </select>
-                  <FiChevronDown style={{ position: 'absolute', right: '10px', top: '50%', transform: 'translateY(-50%)', color: '#9ca3af', pointerEvents: 'none' }} />
-                </div>
-              </div>
-
-              {/* Status */}
-              <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
-                <label style={{ fontSize: '11px', fontWeight: 700, color: '#6b7280', textTransform: 'uppercase', letterSpacing: '0.5px' }}>Status</label>
-                <div style={{ position: 'relative', width: '130px' }}>
-                  <select
-                    value={filterInputs.status}
-                    onChange={(e) => setFilterInputs({ ...filterInputs, status: e.target.value })}
-                    style={{
-                      appearance: 'none',
-                      width: '100%',
-                      background: 'white',
-                      border: '1px solid #d1d5db',
-                      borderRadius: '6px',
-                      padding: '0 32px 0 12px',
-                      fontSize: '13px',
-                      color: '#374151',
-                      height: '38px',
-                      cursor: 'pointer',
-                      boxShadow: '0 1px 2px rgba(0,0,0,0.05)',
-                      outline: 'none'
-                    }}
-                  >
-                    <option value="">All Statuses</option>
-                    <option value="new">New</option>
-                    <option value="contacted">Contacted</option>
-                    <option value="qualified">Qualified</option>
-                    <option value="converted">Won</option>
-                    <option value="lost">Lost</option>
-                  </select>
-                  <FiChevronDown style={{ position: 'absolute', right: '10px', top: '50%', transform: 'translateY(-50%)', color: '#9ca3af', pointerEvents: 'none' }} />
-                </div>
-              </div>
-
-              {/* Source */}
-              <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
-                <label style={{ fontSize: '11px', fontWeight: 700, color: '#6b7280', textTransform: 'uppercase', letterSpacing: '0.5px' }}>Source</label>
-                <div style={{ position: 'relative', width: '130px' }}>
-                  <select
-                    value={filterInputs.source}
-                    onChange={(e) => setFilterInputs({ ...filterInputs, source: e.target.value })}
-                    style={{
-                      appearance: 'none',
-                      width: '100%',
-                      background: 'white',
-                      border: '1px solid #d1d5db',
-                      borderRadius: '6px',
-                      padding: '0 32px 0 12px',
-                      fontSize: '13px',
-                      color: '#374151',
-                      height: '38px',
-                      cursor: 'pointer',
-                      boxShadow: '0 1px 2px rgba(0,0,0,0.05)',
-                      outline: 'none'
-                    }}
-                  >
-                    <option value="">All Sources</option>
-                    <option value="meta">Meta (Facebook / Instagram)</option>
-                    <option value="justdial">Justdial</option>
-                    <option value="indiamart">IndiaMART</option>
-                    <option value="tradeindia">TradeIndia</option>
-                    <option value="website">Website</option>
-                    <option value="referral">Referral</option>
-                    <option value="social-media">Social Media</option>
-                    <option value="campaign">Campaign</option>
-                    <option value="email">Email</option>
-                    <option value="phone">Phone Call</option>
-                    <option value="other">Other</option>
-                  </select>
-                  <FiChevronDown style={{ position: 'absolute', right: '10px', top: '50%', transform: 'translateY(-50%)', color: '#9ca3af', pointerEvents: 'none' }} />
-                </div>
-              </div>
-
-              {/* Campaign */}
-              <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
-                <label style={{ fontSize: '11px', fontWeight: 700, color: '#6b7280', textTransform: 'uppercase', letterSpacing: '0.5px' }}>Campaign</label>
-                <div style={{ position: 'relative', width: '150px' }}>
-                  <select
-                    value={filterInputs.campaign}
-                    onChange={(e) => setFilterInputs({ ...filterInputs, campaign: e.target.value })}
-                    style={{
-                      appearance: 'none',
-                      width: '100%',
-                      background: 'white',
-                      border: '1px solid #d1d5db',
-                      borderRadius: '6px',
-                      padding: '0 32px 0 12px',
-                      fontSize: '13px',
-                      color: '#374151',
-                      height: '38px',
-                      cursor: 'pointer',
-                      boxShadow: '0 1px 2px rgba(0,0,0,0.05)',
-                      outline: 'none'
-                    }}
-                  >
-                    <option value="">All Campaigns</option>
-                    {Array.isArray(campaigns) && campaigns.map(c => <option key={c._id} value={c._id}>{c.name}</option>)}
-                  </select>
-                  <FiChevronDown style={{ position: 'absolute', right: '10px', top: '50%', transform: 'translateY(-50%)', color: '#9ca3af', pointerEvents: 'none' }} />
-                </div>
-              </div>
-
-              {/* Owner */}
-              {isAdmin && <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
-                <label style={{ fontSize: '11px', fontWeight: 700, color: '#6b7280', textTransform: 'uppercase', letterSpacing: '0.5px' }}>Owner</label>
-                <div style={{ position: 'relative', width: '150px' }}>
-                  <select
-                    value={filterInputs.owner}
-                    onChange={(e) => setFilterInputs({ ...filterInputs, owner: e.target.value })}
-                    style={{
-                      appearance: 'none',
-                      width: '100%',
-                      background: 'white',
-                      border: '1px solid #d1d5db',
-                      borderRadius: '6px',
-                      padding: '0 32px 0 12px',
-                      fontSize: '13px',
-                      color: '#374151',
-                      height: '38px',
-                      cursor: 'pointer',
-                      boxShadow: '0 1px 2px rgba(0,0,0,0.05)',
-                      outline: 'none'
-                    }}
-                  >
-                    <option value="">All Owners</option>
-                    {owners.map(o => <option key={o._id} value={o._id}>{o.user?.name || o.employeeId}</option>)}
-                  </select>
-                  <FiChevronDown style={{ position: 'absolute', right: '10px', top: '50%', transform: 'translateY(-50%)', color: '#9ca3af', pointerEvents: 'none' }} />
-                </div>
-              </div>}
-
-              {/* Dates */}
-              <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
-                <label style={{ fontSize: '11px', fontWeight: 700, color: '#6b7280', textTransform: 'uppercase', letterSpacing: '0.5px' }}>Date Filter &amp; Range</label>
-                <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
-                  <select
-                    aria-label="Date filter type"
-                    value={filterInputs.dateField}
-                    onChange={(e) => setFilterInputs({ ...filterInputs, dateField: e.target.value })}
-                    style={{
-                      height: '38px',
-                      background: 'white',
-                      border: '1px solid #d1d5db',
-                      borderRadius: '6px',
-                      padding: '0 10px',
-                      fontSize: '13px',
-                      color: '#374151',
-                      boxShadow: '0 1px 2px rgba(0,0,0,0.05)',
-                      outline: 'none',
-                    }}
-                  >
-                    <option value="createdAt">Created Date</option>
-                    <option value="activity">Activity / Remark Date</option>
-                    <option value="followUpDate">Follow-up Date</option>
-                  </select>
-                  <input
-                    type="date"
-                    value={filterInputs.dateFrom}
-                    onChange={(e) => setFilterInputs({ ...filterInputs, dateFrom: e.target.value })}
-                    style={{
-                      width: '130px',
-                      height: '38px',
-                      background: 'white',
-                      border: '1px solid #d1d5db',
-                      borderRadius: '6px', // Rounded inputs
-                      padding: '0 12px',
-                      fontSize: '13px',
-                      color: '#374151',
-                      outline: 'none',
-                      boxShadow: '0 1px 2px rgba(0,0,0,0.05)'
-                    }}
-                  />
-                  <span style={{ color: '#9ca3af', fontWeight: 500 }}>→</span>
-                  <input
-                    type="date"
-                    value={filterInputs.dateTo}
-                    onChange={(e) => setFilterInputs({ ...filterInputs, dateTo: e.target.value })}
-                    style={{
-                      width: '130px',
-                      height: '38px',
-                      background: 'white',
-                      border: '1px solid #d1d5db',
-                      borderRadius: '6px',
-                      padding: '0 12px',
-                      fontSize: '13px',
-                      color: '#374151',
-                      outline: 'none',
-                      boxShadow: '0 1px 2px rgba(0,0,0,0.05)'
-                    }}
-                  />
-                </div>
-              </div>
-
-              {/* Actions */}
-              <div style={{ marginLeft: 'auto', display: 'flex', alignItems: 'center', gap: '12px', height: '38px' }}>
-                <button
-                  onClick={handleClearFilters}
-                  style={{
-                    fontSize: '13px',
-                    fontWeight: 500,
-                    color: '#6b7280',
-                    background: 'transparent',
-                    border: '1px solid transparent',
-                    cursor: 'pointer',
-                    padding: '0 12px',
-                    borderRadius: '6px',
-                    height: '100%',
-                    display: 'flex',
-                    alignItems: 'center',
-                    transition: 'color 0.2s',
-                    whiteSpace: 'nowrap'
-                  }}
-                  onMouseEnter={(e) => {
-                    e.currentTarget.style.color = '#111827';
-                    e.currentTarget.style.background = '#f3f4f6';
-                  }}
-                  onMouseLeave={(e) => {
-                    e.currentTarget.style.color = '#6b7280';
-                    e.currentTarget.style.background = 'transparent';
-                  }}
-                >
-                  Clear All
-                </button>
-                <button
-                  onClick={() => { handleApplyFilters(); setShowFilters(false); }}
-                  style={{
-                    background: '#2563eb', // Primary Blue
-                    color: 'white',
-                    border: 'none',
-                    padding: '0 20px',
-                    fontSize: '13px',
-                    fontWeight: 600,
-                    borderRadius: '6px',
-                    boxShadow: '0 1px 2px rgba(0,0,0,0.1)',
-                    height: '100%',
-                    display: 'flex',
-                    alignItems: 'center',
-                    cursor: 'pointer'
-                  }}
-                >
-                  Apply
-                </button>
-              </div>
-
-            </div>
-          </div>
-        )}
-      </div>
+            },
+          },
+        ]}
+        rightSlot={
+          !isSalesRep ? (
+            <label
+              style={{
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: '8px',
+                padding: '6px 12px',
+                borderRadius: '999px',
+                border: showMyLeadsOnly ? '1px solid #2563eb' : '1px solid var(--border-color, #cbd5e1)',
+                background: showMyLeadsOnly ? 'rgba(37, 99, 235, 0.1)' : 'transparent',
+                color: showMyLeadsOnly ? '#2563eb' : 'var(--text-main, #334155)',
+                fontSize: '12.5px',
+                fontWeight: 700,
+                cursor: 'pointer',
+              }}
+            >
+              <input
+                type="checkbox"
+                checked={showMyLeadsOnly}
+                onChange={() => {
+                  setPagination((prev) => ({ ...prev, page: 1 }));
+                  setShowMyLeadsOnly((prev) => !prev);
+                }}
+              />
+              <span>My Leads Only</span>
+            </label>
+          ) : null
+        }
+        filters={[
+          {
+            key: 'status',
+            label: 'Status',
+            value: activeFilters.status,
+            onChange: (val) => applyLeadFilterPatch({ status: val }),
+            options: [
+              { value: '', label: 'All Statuses' },
+              { value: 'new', label: 'New' },
+              { value: 'contacted', label: 'Contacted' },
+              { value: 'qualified', label: 'Qualified' },
+              { value: 'converted', label: 'Converted (Won)' },
+              { value: 'lost', label: 'Lost' },
+            ],
+          },
+          {
+            key: 'source',
+            label: 'Source',
+            value: activeFilters.source,
+            onChange: (val) => applyLeadFilterPatch({ source: val }),
+            options: [
+              { value: '', label: 'All Sources' },
+              { value: 'meta', label: 'Meta Ads (FB / IG)' },
+              { value: 'justdial', label: 'Justdial' },
+              { value: 'indiamart', label: 'IndiaMART' },
+              { value: 'tradeindia', label: 'TradeIndia' },
+              { value: 'website', label: 'Website' },
+              { value: 'referral', label: 'Referral' },
+              { value: 'social-media', label: 'Social Media' },
+              { value: 'campaign', label: 'Campaign' },
+              { value: 'email', label: 'Email' },
+              { value: 'phone', label: 'Phone Call' },
+              { value: 'webhook', label: 'Webhook' },
+              { value: 'api', label: 'API' },
+              { value: 'freelancer', label: 'Freelancer' },
+              { value: 'other', label: 'Other' },
+            ],
+          },
+          ...(isAdmin && owners.length > 0
+            ? [
+                {
+                  key: 'owner',
+                  label: 'Owner',
+                  value: activeFilters.owner,
+                  onChange: (val) => applyLeadFilterPatch({ owner: val }),
+                  options: [
+                    { value: '', label: 'All Owners' },
+                    ...owners.map((o) => ({ value: o._id, label: o.user?.name || o.employeeId })),
+                  ],
+                },
+              ]
+            : []),
+          ...(Array.isArray(campaigns) && campaigns.length > 0
+            ? [
+                {
+                  key: 'campaign',
+                  label: 'Campaign',
+                  value: activeFilters.campaign,
+                  onChange: (val) => applyLeadFilterPatch({ campaign: val }),
+                  options: [
+                    { value: '', label: 'All Campaigns' },
+                    ...campaigns.map((c) => ({ value: c._id, label: c.name })),
+                  ],
+                },
+              ]
+            : []),
+          {
+            key: 'sortBy',
+            label: 'Sort By',
+            value: activeFilters.sortBy,
+            onChange: (val) => applyLeadFilterPatch({ sortBy: val }),
+            options: [
+              { value: 'newest', label: 'Newest First' },
+              { value: 'activity-recent', label: 'Recent Activity' },
+              { value: 'followup-soon', label: 'Next Follow-up Soon' },
+              { value: 'value-high', label: 'Value: High to Low' },
+              { value: 'oldest', label: 'Oldest First' },
+            ],
+          },
+        ]}
+        dateRange={{
+          dateField: activeFilters.dateField,
+          dateFieldOptions: [
+            { value: 'createdAt', label: 'Created Date' },
+            { value: 'activity', label: 'Activity / Remark Date' },
+            { value: 'followUpDate', label: 'Follow-up Date' },
+          ],
+          onDateFieldChange: (val) => applyLeadFilterPatch({ dateField: val }),
+          dateFrom: activeFilters.dateFrom,
+          dateTo: activeFilters.dateTo,
+          onDateFromChange: (val) => applyLeadFilterPatch({ dateFrom: val }),
+          onDateToChange: (val) => applyLeadFilterPatch({ dateTo: val }),
+        }}
+        activeChips={[
+          ...(debouncedSearch ? [{ key: 'search', label: 'Search', value: debouncedSearch, onRemove: () => { setSearchQuery(''); setDebouncedSearch(''); } }] : []),
+          ...(activeFilters.status ? [{ key: 'status', label: 'Status', value: activeFilters.status, onRemove: () => applyLeadFilterPatch({ status: '' }) }] : []),
+          ...(activeFilters.source ? [{ key: 'source', label: 'Source', value: activeFilters.source, onRemove: () => applyLeadFilterPatch({ source: '' }) }] : []),
+          ...(activeFilters.followUpBucket ? [{ key: 'bucket', label: 'Follow-up', value: activeFilters.followUpBucket, onRemove: () => applyLeadFilterPatch({ followUpBucket: '' }) }] : []),
+          ...(activeFilters.touchedToday ? [{ key: 'touched', label: 'Activity', value: 'Worked Today', onRemove: () => applyLeadFilterPatch({ touchedToday: '' }) }] : []),
+          ...(activeFilters.owner ? [{ key: 'owner', label: 'Owner', value: owners.find((o) => o._id === activeFilters.owner)?.user?.name || 'Selected', onRemove: () => applyLeadFilterPatch({ owner: '' }) }] : []),
+          ...(activeFilters.campaign ? [{ key: 'campaign', label: 'Campaign', value: campaigns.find((c) => c._id === activeFilters.campaign)?.name || 'Selected', onRemove: () => applyLeadFilterPatch({ campaign: '' }) }] : []),
+          ...(activeFilters.dateFrom ? [{ key: 'dateFrom', label: 'From', value: activeFilters.dateFrom, onRemove: () => applyLeadFilterPatch({ dateFrom: '' }) }] : []),
+          ...(activeFilters.dateTo ? [{ key: 'dateTo', label: 'To', value: activeFilters.dateTo, onRemove: () => applyLeadFilterPatch({ dateTo: '' }) }] : []),
+          ...(showMyLeadsOnly && !isSalesRep ? [{ key: 'myLeads', label: 'Scope', value: 'My Leads', onRemove: () => setShowMyLeadsOnly(false) }] : []),
+        ]}
+        onClearAll={handleClearFilters}
+        totalCount={pagination.total || leads.length}
+        resultLabel="leads"
+      />
 
       {/* Content */}
       <div>
@@ -1234,6 +1019,25 @@ const LeadList = () => {
               >
                 <FiUsers /> Assign to Sales Rep
               </button>
+              {(isAdmin || roleSlug === 'super_admin' || roleSlug === 'admin' || roleSlug?.endsWith('_manager')) && (
+                <button
+                  className="btn btn-sm"
+                  onClick={() => setShowBulkFreelancerModal(true)}
+                  disabled={bulkProcessing}
+                  style={{
+                    background: '#7c3aed',
+                    color: 'white',
+                    border: 'none',
+                    fontWeight: 600,
+                    fontSize: '13px',
+                    display: 'flex',
+                    alignItems: 'center',
+                    gap: '6px'
+                  }}
+                >
+                  <FiUsers /> Assign to Freelancer
+                </button>
+              )}
 
               <select
                 onChange={(e) => {
@@ -1281,6 +1085,39 @@ const LeadList = () => {
         )}
 
         {/* Bulk Assign Modal */}
+        <Modal
+          isOpen={showBulkFreelancerModal}
+          onClose={() => setShowBulkFreelancerModal(false)}
+          title={`Assign ${selectedLeads.length} Lead(s) to Freelancer`}
+        >
+          <div style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
+            <p style={{ margin: 0, fontSize: '13.5px', color: 'var(--text-muted)' }}>
+              Selected leads will appear inside the chosen freelancer&apos;s isolated <strong>/freelancer</strong> panel (respecting contact masking &amp; NDA settings).
+            </p>
+            <select
+              className="form-select"
+              value={bulkFreelancerId}
+              onChange={(e) => setBulkFreelancerId(e.target.value)}
+            >
+              <option value="">— Choose Freelancer —</option>
+              {freelancersList.map((f) => (
+                <option key={f._id} value={f._id}>
+                  {f.name} ({f.referralCode}) — {f.status}
+                </option>
+              ))}
+            </select>
+            {freelancersList.length === 0 && (
+              <small style={{ color: '#dc2626' }}>No freelancers found. Add one in Sales CRM → Freelancers first.</small>
+            )}
+            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '8px' }}>
+              <button type="button" className="btn btn-secondary" onClick={() => setShowBulkFreelancerModal(false)}>Cancel</button>
+              <button type="button" className="btn btn-primary" disabled={!bulkFreelancerId || bulkProcessing} onClick={handleBulkAssignFreelancer}>
+                {bulkProcessing ? 'Assigning...' : `Assign ${selectedLeads.length} Leads`}
+              </button>
+            </div>
+          </div>
+        </Modal>
+
         <Modal
           isOpen={showBulkAssignModal}
           onClose={() => setShowBulkAssignModal(false)}
@@ -1449,7 +1286,9 @@ const LeadList = () => {
                   leads={leads}
                   selectedLeads={selectedLeads}
                   onSelectLeads={setSelectedLeads}
-                  onScheduleFollowUp={(lead) => setFollowUpTargetLead(lead)}
+                  onOpenDrawer={(lead) => setDrawerLead(lead)}
+                  onConvertLead={(lead) => setConvertTargetLead(lead)}
+                  onScheduleFollowUp={(lead) => setDrawerLead(lead)}
                   onDelete={handleDelete}
                   canDelete={isAdmin}
                   pagination={pagination}
@@ -1461,6 +1300,28 @@ const LeadList = () => {
           </div>
         )}
       </div>
+
+      <LeadFollowUpDrawer
+        isOpen={Boolean(drawerLead)}
+        lead={drawerLead}
+        onClose={() => setDrawerLead(null)}
+        onLeadUpdated={(updated) => {
+          setDrawerLead(updated);
+          setLeads((prev) => prev.map((item) => (item._id === updated._id ? updated : item)));
+        }}
+        onConvertClick={(target) => {
+          setDrawerLead(null);
+          setConvertTargetLead(target);
+        }}
+      />
+
+      {convertTargetLead && (
+        <ConvertLeadModal
+          lead={convertTargetLead}
+          onClose={() => setConvertTargetLead(null)}
+          onConvert={handleConvertFromList}
+        />
+      )}
 
       <ScheduleFollowUpModal
         isOpen={Boolean(followUpTargetLead)}

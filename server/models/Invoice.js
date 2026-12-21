@@ -183,6 +183,23 @@ const invoiceSchema = new mongoose.Schema({
     type: Date,
     default: null,
   },
+  reminderCount: {
+    type: Number,
+    default: 0,
+  },
+  lastReminderSentAt: {
+    type: Date,
+    default: null,
+  },
+  lastReminderStage: {
+    type: String,
+    default: '',
+  },
+  isDemoData: {
+    type: Boolean,
+    default: false,
+    index: true,
+  },
   notes: {
     type: String,
     default: '',

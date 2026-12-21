@@ -3,6 +3,7 @@ import { useNavigate, useParams } from 'react-router-dom';
 import { FiArrowLeft } from 'react-icons/fi';
 import { salesService } from '../../services/salesService';
 import Loader from '../../components/common/Loader';
+import { toast } from '../../utils/toast';
 import '../../styles/sales/lead-form.css';
 
 const AddClient = () => {
@@ -10,18 +11,22 @@ const AddClient = () => {
   const { id } = useParams();
   const isEdit = Boolean(id);
   const [loading, setLoading] = useState(isEdit);
+  const [saving, setSaving] = useState(false);
   const [formData, setFormData] = useState({
     name: '',
     email: '',
     phone: '',
     company: '',
     industry: '',
+    gstin: '',
+    pan: '',
+    stateCode: '',
     address: {
       street: '',
       city: '',
       state: '',
       zipCode: '',
-      country: '',
+      country: 'India',
     },
     status: 'active',
   });
@@ -39,12 +44,15 @@ const AddClient = () => {
           phone: c.phone || '',
           company: c.company || '',
           industry: c.industry || '',
+          gstin: c.gstin || '',
+          pan: c.pan || '',
+          stateCode: c.stateCode || '',
           address: {
             street: c.address?.street || '',
             city: c.address?.city || '',
             state: c.address?.state || '',
             zipCode: c.address?.zipCode || '',
-            country: c.address?.country || '',
+            country: c.address?.country || 'India',
           },
           status: c.status || 'active',
         });
@@ -56,21 +64,31 @@ const AddClient = () => {
     return () => { mounted = false; };
   }, [id]);
 
+  const updateAddress = (field, value) => {
+    setFormData((prev) => ({
+      ...prev,
+      address: { ...prev.address, [field]: value },
+    }));
+  };
+
   const handleSubmit = async (e) => {
     e.preventDefault();
     try {
-      setLoading(true);
+      setSaving(true);
       if (isEdit) {
         await salesService.updateClient(id, formData);
+        toast.success('Client updated successfully!');
         navigate(`/sales/clients/${id}`);
       } else {
-        await salesService.createClient(formData);
-        navigate('/sales/clients');
+        const res = await salesService.createClient(formData);
+        const createdId = res?.data?.data?._id;
+        toast.success('Client created successfully!');
+        navigate(createdId ? `/sales/clients/${createdId}` : '/sales/clients');
       }
     } catch (err) {
-      alert(err.response?.data?.message || `Failed to ${isEdit ? 'update' : 'create'} client`);
+      toast.error(err.response?.data?.message || `Failed to ${isEdit ? 'update' : 'create'} client`);
     } finally {
-      setLoading(false);
+      setSaving(false);
     }
   };
 
@@ -78,13 +96,12 @@ const AddClient = () => {
 
   return (
     <div className="lead-form-page-wrapper">
-      {/* Compact Professional Header */}
       <div className="page-header-compact">
         <div className="header-left">
           <button
             className="btn-back"
-            onClick={() => navigate('/sales/clients')}
-            title="Back to Clients"
+            onClick={() => navigate(isEdit ? `/sales/clients/${id}` : '/sales/clients')}
+            title="Back"
             type="button"
           >
             <FiArrowLeft size={20} style={{ strokeWidth: 2.5 }} />
@@ -92,18 +109,18 @@ const AddClient = () => {
           <div className="header-title-section">
             <h1 className="page-title-compact">{isEdit ? 'Edit Client' : 'Create Client'}</h1>
             <p className="page-subtitle-compact">
-              {isEdit ? 'Update client details and portfolio information' : 'Add a new client to your portfolio'}
+              {isEdit ? 'Update client profile, billing, GST & address details' : 'Add a new client to start tracking payments, assets & documents'}
             </p>
           </div>
         </div>
       </div>
 
-      {/* Form Content */}
-      <div className="lead-form-content" style={{ maxWidth: '900px', margin: '0 auto' }}>
+      <div className="lead-form-content" style={{ maxWidth: '940px', margin: '0 auto' }}>
         <form className="lead-form" onSubmit={handleSubmit}>
+          <h3 style={{ margin: '0 0 14px', fontSize: '15px', fontWeight: 700, color: 'var(--text-main)' }}>Basic Details</h3>
           <div className="form-grid">
             <div className="form-group">
-              <label>Name *</label>
+              <label>Contact Name *</label>
               <input
                 type="text"
                 className="form-input"
@@ -164,18 +181,104 @@ const AddClient = () => {
                 required
               >
                 <option value="active">Active</option>
-                <option value="inactive">Inactive</option>
                 <option value="prospect">Prospect</option>
+                <option value="inactive">Inactive</option>
               </select>
             </div>
           </div>
 
+          <h3 style={{ margin: '24px 0 14px', fontSize: '15px', fontWeight: 700, color: 'var(--text-main)' }}>Tax &amp; Billing Details</h3>
+          <div className="form-grid">
+            <div className="form-group">
+              <label>GSTIN</label>
+              <input
+                type="text"
+                className="form-input"
+                placeholder="e.g. 27ABCDE1234F1Z5"
+                value={formData.gstin}
+                onChange={(e) => setFormData({ ...formData, gstin: e.target.value.toUpperCase() })}
+              />
+            </div>
+
+            <div className="form-group">
+              <label>PAN</label>
+              <input
+                type="text"
+                className="form-input"
+                placeholder="e.g. ABCDE1234F"
+                value={formData.pan}
+                onChange={(e) => setFormData({ ...formData, pan: e.target.value.toUpperCase() })}
+              />
+            </div>
+
+            <div className="form-group">
+              <label>State Code</label>
+              <input
+                type="text"
+                className="form-input"
+                placeholder="e.g. 27"
+                value={formData.stateCode}
+                onChange={(e) => setFormData({ ...formData, stateCode: e.target.value })}
+              />
+            </div>
+          </div>
+
+          <h3 style={{ margin: '24px 0 14px', fontSize: '15px', fontWeight: 700, color: 'var(--text-main)' }}>Billing Address</h3>
+          <div className="form-grid">
+            <div className="form-group" style={{ gridColumn: '1 / -1' }}>
+              <label>Street Address</label>
+              <input
+                type="text"
+                className="form-input"
+                placeholder="Building, floor, street..."
+                value={formData.address.street}
+                onChange={(e) => updateAddress('street', e.target.value)}
+              />
+            </div>
+            <div className="form-group">
+              <label>City</label>
+              <input
+                type="text"
+                className="form-input"
+                value={formData.address.city}
+                onChange={(e) => updateAddress('city', e.target.value)}
+              />
+            </div>
+            <div className="form-group">
+              <label>State</label>
+              <input
+                type="text"
+                className="form-input"
+                value={formData.address.state}
+                onChange={(e) => updateAddress('state', e.target.value)}
+              />
+            </div>
+            <div className="form-group">
+              <label>PIN / ZIP Code</label>
+              <input
+                type="text"
+                className="form-input"
+                value={formData.address.zipCode}
+                onChange={(e) => updateAddress('zipCode', e.target.value)}
+              />
+            </div>
+            <div className="form-group">
+              <label>Country</label>
+              <input
+                type="text"
+                className="form-input"
+                value={formData.address.country}
+                onChange={(e) => updateAddress('country', e.target.value)}
+              />
+            </div>
+          </div>
+
           <div className="form-actions">
-            <button type="button" className="btn btn-secondary" onClick={() => navigate('/sales/clients')}>
+            <button type="button" className="btn btn-secondary" onClick={() => navigate(isEdit ? `/sales/clients/${id}` : '/sales/clients')}>
               Cancel
             </button>
-            <button type="submit" className="btn btn-primary" disabled={loading}>
-              {loading ? 'Saving...' : (isEdit ? 'Update Client' : 'Create Client')}
+            <button type="submit" className="btn btn-primary" disabled={saving}>
+              {saving ? 'Saving...' : isEdit ? 'Update Client' : 'Create Client'}
             </button>
           </div>
         </form>
@@ -185,21 +288,3 @@ const AddClient = () => {
 };
 
 export default AddClient;
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-

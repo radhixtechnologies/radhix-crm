@@ -26,10 +26,22 @@ const TABLE_COLUMNS = [
   { label: 'AMOUNT', width: 121, align: 'right' },
 ];
 
-const money = (value) => `Rs. ${(Number(value) || 0).toLocaleString('en-IN', {
-  minimumFractionDigits: 2,
-  maximumFractionDigits: 2,
-})}`;
+const CURRENCY_PREFIX = {
+  INR: 'Rs. ',
+  USD: '$',
+  EUR: 'EUR ',
+  GBP: 'GBP ',
+  AUD: 'AUD ',
+  CAD: 'CAD ',
+};
+
+const money = (value, currency = 'INR') => {
+  const prefix = CURRENCY_PREFIX[String(currency || 'INR').toUpperCase()] || `${currency} `;
+  return `${prefix}${(Number(value) || 0).toLocaleString('en-IN', {
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2,
+  })}`;
+};
 
 const dateText = (value) => {
   if (!value) return 'Not specified';
@@ -68,14 +80,17 @@ function drawTableHeader(doc, y) {
   return y + 23;
 }
 
-async function generateRadhixQuotationPDF(quotation, outputPath) {
+async function generateRadhixQuotationPDF(quotation, outputPath, options = {}) {
+  const company = options.company || {};
+  const currency = quotation.currency || 'INR';
+  const fmt = (val) => money(val, currency);
   return new Promise((resolve, reject) => {
     const doc = new PDFDocument({
       size: 'A4',
       margin: 0,
       info: {
         Title: `Quotation ${quotation.quotationNumber || ''}`,
-        Author: 'Radhix Technologies',
+        Author: company.name || 'Radhix Technologies',
         Subject: quotation.quotationName || 'Sales quotation',
       },
     });
@@ -107,13 +122,17 @@ async function generateRadhixQuotationPDF(quotation, outputPath) {
     };
 
     const drawItemRow = (item, index) => {
-      const description = String(item.description || item.name || 'Item');
+      const titleText = String(item.itemName || item.name || '').trim();
+      const descText = String(item.description || '').trim();
+      const description = titleText && descText && descText !== titleText
+        ? `${titleText}\n${descText}`
+        : (titleText || descText || 'Item');
       const descriptionHeight = Math.max(10, doc.heightOfString(description, {
         width: TABLE_COLUMNS[1].width - 8,
         font: FONT,
         fontSize: 7.2,
       }));
-      const rowHeight = Math.max(25, Math.min(52, descriptionHeight + 12));
+      const rowHeight = Math.max(25, Math.min(58, descriptionHeight + 12));
       if (ensureSpace(rowHeight + 6)) y = drawTableHeader(doc, y);
       if (index % 2 === 0) doc.rect(CONTENT.left, y, CONTENT.width, rowHeight).fill('#f7fbfe');
       doc.moveTo(CONTENT.left, y + rowHeight).lineTo(CONTENT.left + CONTENT.width, y + rowHeight)
@@ -124,9 +143,9 @@ async function generateRadhixQuotationPDF(quotation, outputPath) {
         String(index + 1),
         description,
         String(Number(item.quantity) || 0),
-        money(item.unitPrice),
+        fmt(item.unitPrice),
         `${Number(item.discount) || 0}%`,
-        money(itemAmount(item)),
+        fmt(itemAmount(item)),
       ];
       TABLE_COLUMNS.forEach((column, columnIndex) => {
         doc.font(columnIndex === 5 ? BOLD_FONT : FONT)
@@ -149,7 +168,7 @@ async function generateRadhixQuotationPDF(quotation, outputPath) {
         .text(label, CONTENT.left + 310, y, { width: 105 });
       doc.font(bold ? BOLD_FONT : FONT).fontSize(bold ? 9 : 7.2)
         .fillColor(COLORS.ink)
-        .text(money(value), CONTENT.left + 420, y, { width: 104, align: 'right' });
+        .text(fmt(value), CONTENT.left + 420, y, { width: 104, align: 'right' });
       y += bold ? 22 : 16;
     };
 
@@ -268,6 +287,31 @@ async function generateRadhixQuotationPDF(quotation, outputPath) {
           .filter(Boolean)
           .join('\n'),
       );
+    }
+    if (Array.isArray(quotation.customFields) && quotation.customFields.length) {
+      drawParagraph(
+        'Additional details',
+        quotation.customFields
+          .filter((entry) => entry && (entry.fieldName || entry.fieldValue))
+          .map((entry) => `${entry.fieldName || 'Field'}: ${entry.fieldValue || ''}`)
+          .join('\n'),
+      );
+    }
+    if (quotation.clientSignature?.signedByName) {
+      ensureSpace(58);
+      y = drawSectionTitle(doc, 'Client approval & signature', y);
+      if (quotation.clientSignature.signatureDataUrl && quotation.clientSignature.signatureDataUrl.startsWith('data:image/')) {
+        try {
+          const base64 = quotation.clientSignature.signatureDataUrl.split(',')[1];
+          doc.image(Buffer.from(base64, 'base64'), CONTENT.left, y, { width: 120, height: 34, fit: [120, 34] });
+          y += 36;
+        } catch {
+          // Ignore malformed signature image data
+        }
+      }
+      doc.font(FONT).fontSize(7.2).fillColor(COLORS.muted)
+        .text(`Signed by ${quotation.clientSignature.signedByName} on ${dateText(quotation.clientSignature.signedAt)}`, CONTENT.left, y);
+      y += 14;
     }
 
     doc.end();

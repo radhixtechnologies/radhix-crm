@@ -196,6 +196,37 @@ const companySchema = new mongoose.Schema(
       type: Boolean,
       default: false,
     },
+    securitySettings: {
+      maskLeadContactForReps: { type: Boolean, default: false },
+      disableCsvExportForReps: { type: Boolean, default: false },
+      enforce2FAForAdmins: { type: Boolean, default: false },
+      sessionTimeoutMinutes: { type: Number, default: 10080, min: 15, max: 43200 },
+    },
+    briefingSettings: {
+      enabled: { type: Boolean, default: false },
+      sendHourIst: { type: Number, default: 9, min: 6, max: 22 },
+      recipientEmails: { type: [String], default: [] },
+      lastSentAt: { type: Date, default: null },
+    },
+    paymentRecoverySettings: {
+      autoDripEnabled: { type: Boolean, default: false },
+      daysBeforeDue: { type: Number, default: 3, min: 1, max: 14 },
+      overdueFollowUpDays: { type: Number, default: 3, min: 1, max: 30 },
+      lastRunAt: { type: Date, default: null },
+    },
+    deletionRequest: {
+      status: { type: String, enum: ['none', 'pending', 'cancelled', 'completed'], default: 'none' },
+      reason: { type: String, default: '', maxlength: 500 },
+      requestedBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User', default: null },
+      requestedAt: { type: Date, default: null },
+    },
+    widgetSettings: {
+      enabled: { type: Boolean, default: true },
+      title: { type: String, default: 'Chat with Us', maxlength: 80 },
+      greeting: { type: String, default: 'Namaste! Share your details and our team will call you back shortly.', maxlength: 240 },
+      primaryColor: { type: String, default: '#4f46e5', maxlength: 20 },
+      whatsappNumber: { type: String, default: '', maxlength: 30 },
+    },
     smtpConfig: {
       enabled: { type: Boolean, default: false },
       host: { type: String, default: '', trim: true },

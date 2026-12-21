@@ -71,6 +71,11 @@ const dealSchema = new mongoose.Schema({
     min: 0,
     max: 100
   },
+  isDemoData: {
+    type: Boolean,
+    default: false,
+    index: true,
+  },
   expectedCloseDate: {
     type: Date,
     required: false

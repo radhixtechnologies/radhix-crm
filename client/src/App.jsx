@@ -14,6 +14,11 @@ import TestingNotice from './components/common/TestingNotice';
 import Breadcrumbs from './components/common/Breadcrumbs';
 import CommandPalette from './components/common/CommandPalette';
 import ToastHost from './components/common/ToastHost';
+import LiveEventCenter from './components/common/LiveEventCenter';
+import ErrorBoundary from './components/common/ErrorBoundary';
+import NeedHelpWidget from './components/common/NeedHelpWidget';
+import PageSkeleton from './components/common/PageSkeleton';
+import WelcomeTourModal from './components/common/WelcomeTourModal';
 import SubscriptionBanner from './components/common/SubscriptionBanner';
 import OnboardingChecklist from './components/dashboard/OnboardingChecklist';
 
@@ -115,6 +120,36 @@ const BranchHub = lazy(() => import('./pages/branches/BranchHub'));
 const BrandingSettings = lazy(() => import('./pages/settings/BrandingSettings'));
 const IntegrationsSettings = lazy(() => import('./pages/settings/IntegrationsSettings'));
 const AuditLogViewer = lazy(() => import('./pages/settings/AuditLogViewer'));
+const SecurityCenter = lazy(() => import('./pages/settings/SecurityCenter'));
+const SetupWizard = lazy(() => import('./pages/settings/SetupWizard'));
+const PublicClientPortal = lazy(() => import('./pages/sales/PublicClientPortal'));
+const PublicContractView = lazy(() => import('./pages/sales/PublicContractView'));
+const RenewalsCenter = lazy(() => import('./pages/sales/RenewalsCenter'));
+const ContractsPage = lazy(() => import('./pages/sales/ContractsPage'));
+const PartnersPage = lazy(() => import('./pages/sales/PartnersPage'));
+const GstComplianceHub = lazy(() => import('./pages/finance/GstComplianceHub'));
+const FreelancersHub = lazy(() => import('./pages/sales/FreelancersHub'));
+const FreelancerPortal = lazy(() => import('./pages/freelancer/FreelancerPortal'));
+const PublicFreelancerForm = lazy(() => import('./pages/freelancer/PublicFreelancerForm'));
+const FieldVisitsHub = lazy(() => import('./pages/sales/FieldVisitsHub'));
+const SalesTargetsHub = lazy(() => import('./pages/sales/SalesTargetsHub'));
+const AiCopilotHub = lazy(() => import('./pages/sales/AiCopilotHub'));
+const PaymentRecoveryHub = lazy(() => import('./pages/finance/PaymentRecoveryHub'));
+const PosBillingHub = lazy(() => import('./pages/industry/PosBillingHub'));
+const RealEstateMatrix = lazy(() => import('./pages/realEstate/RealEstateMatrix'));
+const ClinicQueueHub = lazy(() => import('./pages/healthcare/ClinicQueueHub'));
+const LandingPage = lazy(() => import('./pages/public/LandingPage'));
+const PricingPage = lazy(() => import('./pages/public/PricingPage'));
+const BookDemoPage = lazy(() => import('./pages/public/BookDemoPage'));
+const LegalPage = lazy(() => import('./pages/public/LegalPage'));
+const NotFoundPage = lazy(() => import('./pages/public/NotFoundPage'));
+const HelpCenterPage = lazy(() => import('./pages/public/HelpCenterPage'));
+const OpsHealthDashboard = lazy(() => import('./pages/settings/OpsHealthDashboard'));
+const StatusPage = lazy(() => import('./pages/public/StatusPage'));
+const ChangelogPage = lazy(() => import('./pages/public/ChangelogPage'));
+const WebWidgetBuilder = lazy(() => import('./pages/sales/WebWidgetBuilder'));
+const IntegrationMarketplace = lazy(() => import('./pages/settings/IntegrationMarketplace'));
+const DeveloperPortal = lazy(() => import('./pages/public/DeveloperPortal'));
 const NotificationsPage = lazy(() => import('./pages/settings/NotificationsPage'));
 const WorkflowAutomation = lazy(() => import('./pages/automation/WorkflowAutomation'));
 const PublicLeadForm = lazy(() => import('./pages/sales/PublicLeadForm'));
@@ -271,19 +306,56 @@ const AppRoutes = () => {
   const { isAuthenticated, loading } = useAuth();
 
   if (loading) {
-    return (
-      <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', minHeight: '100vh', background: '#f8fafc', color: '#64748b', gap: '14px', fontFamily: 'sans-serif' }}>
-        <div style={{ width: '36px', height: '36px', border: '3px solid #e2e8f0', borderTopColor: '#4f46e5', borderRadius: '50%', animation: 'spin 0.75s linear infinite' }} />
-        <span style={{ fontSize: '14px', fontWeight: 600, letterSpacing: '-0.01em', color: '#334155' }}>Initializing CRM Workspace...</span>
-        <style>{`@keyframes spin { to { transform: rotate(360deg); } }`}</style>
-      </div>
-    );
+    return <PageSkeleton boot />;
   }
 
   return (
-    <Suspense fallback={<div style={{ padding: 24, textAlign: 'center', color: '#64748b' }}>Loading Page...</div>}>
+    <Suspense fallback={<PageSkeleton />}>
       <ToastHost />
+      <LiveEventCenter />
+      <NeedHelpWidget />
+      <WelcomeTourModal />
       <Routes>
+        <Route path="/status" element={<StatusPage />} />
+        <Route path="/changelog" element={<ChangelogPage />} />
+        <Route path="/developers" element={<DeveloperPortal />} />
+        <Route
+          path="/settings/marketplace"
+          element={
+            <ProtectedRoute allowedRoles={['super_admin', 'admin']}>
+              <Layout>
+                <IntegrationMarketplace />
+              </Layout>
+            </ProtectedRoute>
+          }
+        />
+        <Route path="/pricing" element={<PricingPage />} />
+        <Route path="/book-demo" element={<BookDemoPage mode="demo" />} />
+        <Route path="/contact" element={<BookDemoPage mode="contact" />} />
+        <Route path="/privacy" element={<LegalPage type="privacy" />} />
+        <Route path="/terms" element={<LegalPage type="terms" />} />
+        <Route path="/refund-policy" element={<LegalPage type="refund" />} />
+        <Route path="/data-deletion" element={<LegalPage type="deletion" />} />
+        <Route
+          path="/help"
+          element={
+            <ProtectedRoute>
+              <Layout>
+                <HelpCenterPage />
+              </Layout>
+            </ProtectedRoute>
+          }
+        />
+        <Route
+          path="/super-admin/ops-health"
+          element={
+            <ProtectedRoute allowedRoles={['super_admin']}>
+              <Layout>
+                <OpsHealthDashboard />
+              </Layout>
+            </ProtectedRoute>
+          }
+        />
         <Route
           path="/login"
         element={isAuthenticated ? <Navigate to="/dashboard" replace /> : <Login />}
@@ -309,6 +381,26 @@ const AppRoutes = () => {
       <Route
         path="/quote/:token"
         element={<PublicQuotationView />}
+      />
+      <Route
+        path="/portal/:token"
+        element={<PublicClientPortal />}
+      />
+      <Route
+        path="/contract/:token"
+        element={<PublicContractView />}
+      />
+      <Route
+        path="/f/:code"
+        element={<PublicFreelancerForm />}
+      />
+      <Route
+        path="/freelancer"
+        element={
+          <ProtectedRoute allowedRoles={['freelancer', 'super_admin', 'admin']}>
+            <FreelancerPortal />
+          </ProtectedRoute>
+        }
       />
       <Route
         path="/offer/:token"
@@ -747,6 +839,26 @@ const AppRoutes = () => {
         }
       />
       <Route
+        path="/finance/gst-compliance"
+        element={
+          <ProtectedRoute requiredModule="finance">
+            <Layout>
+              <GstComplianceHub />
+            </Layout>
+          </ProtectedRoute>
+        }
+      />
+      <Route
+        path="/finance/payment-recovery"
+        element={
+          <ProtectedRoute requiredModule="finance">
+            <Layout>
+              <PaymentRecoveryHub />
+            </Layout>
+          </ProtectedRoute>
+        }
+      />
+      <Route
         path="/finance/salary-slips"
         element={
           <ProtectedRoute requiredModule="finance">
@@ -992,6 +1104,16 @@ const AppRoutes = () => {
         }
       />
       <Route
+        path="/real-estate/inventory-matrix"
+        element={
+          <ProtectedRoute requiredModule="sales" requiredSuite="real-estate">
+            <Layout>
+              <RealEstateMatrix />
+            </Layout>
+          </ProtectedRoute>
+        }
+      />
+      <Route
         path="/real-estate/properties/:id"
         element={
           <ProtectedRoute requiredModule="sales" requiredSuite="real-estate">
@@ -1037,6 +1159,16 @@ const AppRoutes = () => {
           <ProtectedRoute requiredModule="sales" requiredSuite="healthcare">
             <Layout>
               <HealthcareDashboard />
+            </Layout>
+          </ProtectedRoute>
+        }
+      />
+      <Route
+        path="/healthcare/clinic-queue"
+        element={
+          <ProtectedRoute requiredModule="sales" requiredSuite="healthcare">
+            <Layout>
+              <ClinicQueueHub />
             </Layout>
           </ProtectedRoute>
         }
@@ -1232,6 +1364,26 @@ const AppRoutes = () => {
         }
       />
       <Route
+        path="/settings/security"
+        element={
+          <ProtectedRoute>
+            <Layout>
+              <SecurityCenter />
+            </Layout>
+          </ProtectedRoute>
+        }
+      />
+      <Route
+        path="/settings/setup-wizard"
+        element={
+          <ProtectedRoute>
+            <Layout>
+              <SetupWizard />
+            </Layout>
+          </ProtectedRoute>
+        }
+      />
+      <Route
         path="/settings/integrations"
         element={
           <ProtectedRoute allowedRoles={['super_admin', 'admin']}>
@@ -1393,6 +1545,96 @@ const AppRoutes = () => {
           <ProtectedRoute requiredModule="sales">
             <Layout>
               <ClientList />
+            </Layout>
+          </ProtectedRoute>
+        }
+      />
+      <Route
+        path="/sales/renewals"
+        element={
+          <ProtectedRoute requiredModule="sales">
+            <Layout>
+              <RenewalsCenter />
+            </Layout>
+          </ProtectedRoute>
+        }
+      />
+      <Route
+        path="/sales/contracts"
+        element={
+          <ProtectedRoute requiredModule="sales">
+            <Layout>
+              <ContractsPage />
+            </Layout>
+          </ProtectedRoute>
+        }
+      />
+      <Route
+        path="/sales/partners"
+        element={
+          <ProtectedRoute requiredModule="sales">
+            <Layout>
+              <PartnersPage />
+            </Layout>
+          </ProtectedRoute>
+        }
+      />
+      <Route
+        path="/sales/freelancers"
+        element={
+          <ProtectedRoute requiredModule="sales">
+            <Layout>
+              <FreelancersHub />
+            </Layout>
+          </ProtectedRoute>
+        }
+      />
+      <Route
+        path="/sales/field-visits"
+        element={
+          <ProtectedRoute requiredModule="sales">
+            <Layout>
+              <FieldVisitsHub />
+            </Layout>
+          </ProtectedRoute>
+        }
+      />
+      <Route
+        path="/sales/targets"
+        element={
+          <ProtectedRoute requiredModule="sales">
+            <Layout>
+              <SalesTargetsHub />
+            </Layout>
+          </ProtectedRoute>
+        }
+      />
+      <Route
+        path="/sales/ai-copilot"
+        element={
+          <ProtectedRoute requiredModule="sales">
+            <Layout>
+              <AiCopilotHub />
+            </Layout>
+          </ProtectedRoute>
+        }
+      />
+      <Route
+        path="/sales/web-widget"
+        element={
+          <ProtectedRoute requiredModule="sales">
+            <Layout>
+              <WebWidgetBuilder />
+            </Layout>
+          </ProtectedRoute>
+        }
+      />
+      <Route
+        path="/industry/pos"
+        element={
+          <ProtectedRoute requiredModule="sales">
+            <Layout>
+              <PosBillingHub />
             </Layout>
           </ProtectedRoute>
         }
@@ -2287,7 +2529,7 @@ const AppRoutes = () => {
 
 
 
-      <Route path="/" element={<Navigate to="/dashboard" replace />} />
+      <Route path="/" element={isAuthenticated ? <Navigate to="/dashboard" replace /> : <LandingPage />} />
 
 
       {/* HRM - Policies Routes */}
@@ -2361,7 +2603,7 @@ const AppRoutes = () => {
           </ProtectedRoute>
         }
       />
-      <Route path="*" element={<Navigate to="/dashboard" replace />} />
+      <Route path="*" element={<NotFoundPage />} />
       </Routes>
     </Suspense>
   );
@@ -2375,7 +2617,9 @@ function App() {
           <Router>
             <IndustrySuiteProvider>
               <BrandingProvider>
-                <AppRoutes />
+                <ErrorBoundary>
+                  <AppRoutes />
+                </ErrorBoundary>
                 {(import.meta.env.DEV || import.meta.env.VITE_SHOW_TESTING_NOTICE === 'true') && <TestingNotice />}
               </BrandingProvider>
             </IndustrySuiteProvider>

@@ -371,7 +371,7 @@ exports.getStatus = async (req, res) => {
     data: {
       connected: hasToken && hasPhoneId,
       mode: (hasToken && hasPhoneId) ? 'live_meta_cloud_api' : 'simulated_and_click_to_chat',
-      webhookUrl: 'https://api.radhix.com/api/webhooks/meta',
+      webhookUrl: 'https://api.radhix.com/api/webhooks/whatsapp',
       hasToken,
       hasPhoneId,
       graphApiVersion: process.env.META_GRAPH_API_VERSION || 'v23.0'

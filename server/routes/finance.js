@@ -255,4 +255,11 @@ router.post('/salary-structures', authorize('super_admin', 'admin'), createSalar
 router.put('/salary-structures/:id', authorize('super_admin', 'admin'), updateSalaryStructure);
 router.delete('/salary-structures/:id', authorize('super_admin', 'admin'), deleteSalaryStructure);
 
+// GST Compliance & Tally XML Export routes
+const gstExportController = require('../controllers/finance/gstExportController');
+router.get('/gst/summary', gstExportController.getGstSummary);
+router.get('/gst/gstr1/json', gstExportController.downloadGstr1Json);
+router.get('/gst/gstr1/csv', gstExportController.downloadGstr1Csv);
+router.get('/gst/tally-xml', gstExportController.downloadTallyXml);
+
 module.exports = router;

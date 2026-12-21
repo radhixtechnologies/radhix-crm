@@ -49,9 +49,45 @@
     letter-spacing: 0.5px;
 }
 
+.quotation-view-header-top {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 16px;
+}
+
 .quotation-view-header-actions {
     display: flex;
-    gap: 12px;
+    gap: 10px;
+    flex-wrap: wrap;
+    align-items: center;
+}
+
+[data-theme='dark'] .quotation-view-header,
+[data-theme='dark'] .quotation-view-section {
+    background: rgba(15, 23, 42, 0.92);
+    border-color: rgba(148, 163, 184, 0.2);
+}
+
+[data-theme='dark'] .quotation-view-field p,
+[data-theme='dark'] .quotation-view-table,
+[data-theme='dark'] .quotation-view-totals,
+[data-theme='dark'] .quotation-view-highlight {
+    background: rgba(30, 41, 59, 0.78);
+    border-color: rgba(148, 163, 184, 0.2);
+    color: #f1f5f9;
+}
+
+[data-theme='dark'] .quotation-view-table thead {
+    background: rgba(15, 23, 42, 0.95);
+}
+
+[data-theme='dark'] .quotation-view-table td,
+[data-theme='dark'] .quotation-view-title h1,
+[data-theme='dark'] .quotation-view-section-title,
+[data-theme='dark'] .quotation-view-totals-row {
+    color: #f1f5f9;
 }
 
 /* Content */

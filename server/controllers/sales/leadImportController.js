@@ -956,6 +956,8 @@ exports.parseLeadNotesText = parseLeadNotesText;
  * Export Leads to CSV
  */
 exports.exportLeads = asyncHandler(async (req, res) => {
+    const { assertCsvExportAllowed } = require('../../utils/privacyMask');
+    await assertCsvExportAllowed(req.user);
     let baseFilter = { isDeleted: { $ne: true } };
     if (!isTeamManagerOrAdmin(req.user)) {
         const { ownUserId, assigneeIds } = await resolveOwnAssigneeIds(req.user);

@@ -1,8 +1,20 @@
 import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { FiEye, FiEdit, FiTrash2, FiMail, FiPhone, FiCalendar, FiDollarSign, FiMessageSquare, FiClock } from 'react-icons/fi';
+import {
+  FiEye,
+  FiEdit,
+  FiTrash2,
+  FiMail,
+  FiPhone,
+  FiCalendar,
+  FiDollarSign,
+  FiMessageSquare,
+  FiClock,
+  FiArrowRight,
+  FiUserCheck,
+  FiBriefcase,
+} from 'react-icons/fi';
 import dayjs from 'dayjs';
-import StatusBadge from './StatusBadge';
 import { formatCurrency, formatDate } from '../../utils/format';
 import Modal from '../common/Modal';
 import '../../styles/employee/employees.css';
@@ -54,6 +66,8 @@ const LeadTable = ({
   leads,
   onDelete,
   onScheduleFollowUp,
+  onOpenDrawer,
+  onConvertLead,
   canDelete = true,
   pagination,
   onPageChange,
@@ -62,6 +76,12 @@ const LeadTable = ({
 }) => {
   const navigate = useNavigate();
   const [deleteModal, setDeleteModal] = useState({ open: false, lead: null });
+
+  const openSlideDrawer = (lead) => {
+    if (onOpenDrawer) onOpenDrawer(lead);
+    else if (onScheduleFollowUp) onScheduleFollowUp(lead);
+    else navigate(`/sales/leads/${lead._id}`);
+  };
 
   const allVisibleSelected = leads.length > 0 && leads.every((l) => selectedLeads.includes(l._id));
   const someVisibleSelected = leads.some((l) => selectedLeads.includes(l._id)) && !allVisibleSelected;
@@ -124,6 +144,8 @@ const LeadTable = ({
       case 'justdial': return '#d97706';
       case 'indiamart': return '#2563eb';
       case 'tradeindia': return '#7c3aed';
+      case 'webhook': return '#0d9488';
+      case 'api': return '#475569';
       default: return '#6b7280';
     }
   };
@@ -134,6 +156,8 @@ const LeadTable = ({
       case 'justdial': return 'Justdial';
       case 'indiamart': return 'IndiaMART';
       case 'tradeindia': return 'TradeIndia';
+      case 'webhook': return 'Webhook';
+      case 'api': return 'API';
       default: return source || 'N/A';
     }
   };
@@ -170,243 +194,323 @@ const LeadTable = ({
             leads.map((lead) => {
               const followUpBadge = getLeadFollowUpBadge(lead.followUpDate, lead.followUpTime, lead.status);
               const remarkInfo = getLatestRemarkInfo(lead);
+              const clientId = lead.convertedToClient?._id || lead.convertedToClient;
+              const dealId = lead.convertedToDeal?._id || lead.convertedToDeal;
+              const isConverted = lead.status === 'converted' || Boolean(clientId || dealId);
+
               return (
-              <tr
-                key={lead._id}
-                style={{
-                  backgroundColor: selectedLeads.includes(lead._id) ? '#eff6ff' : undefined,
-                  transition: 'background-color 0.15s ease'
-                }}
-              >
-                <td style={{ width: '40px', textAlign: 'center' }} onClick={(e) => e.stopPropagation()}>
-                  <input
-                    type="checkbox"
-                    checked={selectedLeads.includes(lead._id)}
-                    onChange={(e) => handleToggleSelect(lead._id, e)}
-                    style={{ cursor: 'pointer', width: '16px', height: '16px', accentColor: '#3b82f6' }}
-                  />
-                </td>
-                <td>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
-                    <div className="employee-avatar-table">
-                      {lead.avatar ? (
-                        <img
-                          src={lead.avatar}
-                          alt={lead.name || 'Lead'}
-                        />
-                      ) : (
-                        <span>{getInitials(lead.name)}</span>
-                      )}
-                    </div>
-                    <button
-                      type="button"
-                      onClick={() => navigate(`/sales/leads/${lead._id}`)}
-                      style={{
-                        border: 'none',
-                        background: 'transparent',
-                        padding: 0,
-                        font: 'inherit',
-                        fontWeight: '600',
-                        color: 'var(--text-main)',
-                        cursor: 'pointer',
-                        textAlign: 'left',
-                      }}
-                    >
-                      {lead.name || 'N/A'}
-                    </button>
-                  </div>
-                </td>
-                <td>{lead.company || 'N/A'}</td>
-                <td>
-                  <div style={{ fontSize: '13px', color: 'var(--text-muted)' }}>
-                    {lead.phone && !['true', 'false', 'null', 'undefined'].includes(String(lead.phone).toLowerCase()) && (
-                      <div style={{ display: 'flex', alignItems: 'center', gap: '6px', marginBottom: '4px' }}>
-                        <FiPhone size={12} />
-                        <span>{lead.phone}</span>
+                <tr
+                  key={lead._id}
+                  onClick={() => openSlideDrawer(lead)}
+                  style={{
+                    backgroundColor: selectedLeads.includes(lead._id) ? 'rgba(59, 130, 246, 0.08)' : undefined,
+                    transition: 'background-color 0.15s ease',
+                    cursor: 'pointer',
+                  }}
+                >
+                  <td style={{ width: '40px', textAlign: 'center' }} onClick={(e) => e.stopPropagation()}>
+                    <input
+                      type="checkbox"
+                      checked={selectedLeads.includes(lead._id)}
+                      onChange={(e) => handleToggleSelect(lead._id, e)}
+                      style={{ cursor: 'pointer', width: '16px', height: '16px', accentColor: '#3b82f6' }}
+                    />
+                  </td>
+                  <td>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
+                      <div className="employee-avatar-table">
+                        {lead.avatar ? (
+                          <img src={lead.avatar} alt={lead.name || 'Lead'} />
+                        ) : (
+                          <span>{getInitials(lead.name)}</span>
+                        )}
                       </div>
-                    )}
-                    {lead.email && (
-                      <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-                        <FiMail size={12} />
-                        <span>{lead.email}</span>
-                      </div>
-                    )}
-                    {!lead.phone && !lead.email && 'N/A'}
-                  </div>
-                </td>
-                <td>
-                  <span
-                    className="badge"
-                    style={{
-                      backgroundColor: getSourceColor(lead.source) + '20',
-                      color: getSourceColor(lead.source),
-                      border: `1px solid ${getSourceColor(lead.source)}40`,
-                      padding: '4px 12px',
-                      borderRadius: '6px',
-                      fontSize: '12px',
-                      fontWeight: '600',
-                      textTransform: 'capitalize'
-                    }}
-                  >
-                    {formatSourceLabel(lead.source)}
-                  </span>
-                  {lead.source === 'meta' && (lead.metaAttribution?.adName || lead.metaAttribution?.platform) && (
-                    <div style={{ fontSize: '10.5px', marginTop: '4px', color: '#0866ff', fontWeight: 600, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', maxWidth: '130px' }} title={lead.metaAttribution.adName || lead.metaAttribution.platform}>
-                      {lead.metaAttribution.adName || lead.metaAttribution.platform}
-                    </div>
-                  )}
-                  {lead.source === 'campaign' && lead.campaign && (
-                    <div style={{ fontSize: '10px', marginTop: '4px', color: 'var(--text-muted)', fontWeight: 500, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', maxWidth: '120px' }} title={lead.campaign.name || ''}>
-                      {lead.campaign.name}
-                    </div>
-                  )}
-                </td>
-                <td>
-                  <span
-                    className="badge"
-                    style={{
-                      backgroundColor: getStatusColor(lead.status) + '20',
-                      color: getStatusColor(lead.status),
-                      border: `1px solid ${getStatusColor(lead.status)}40`,
-                      padding: '4px 12px',
-                      borderRadius: '6px',
-                      fontSize: '12px',
-                      fontWeight: '500',
-                      textTransform: 'capitalize'
-                    }}
-                  >
-                    {lead.status || 'N/A'}
-                  </span>
-                </td>
-                <td>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-                    <FiDollarSign size={14} style={{ color: 'var(--text-muted)' }} />
-                    <span style={{ fontWeight: '600', color: 'var(--text-main)' }}>
-                      {formatCurrency(lead.value || 0)}
-                    </span>
-                  </div>
-                </td>
-                <td>
-                  <span style={{ fontSize: '13px', fontWeight: 600, color: 'var(--text-main)' }}>
-                    {getOwnerName(lead)}
-                  </span>
-                </td>
-                <td style={{ minWidth: '210px', maxWidth: '280px' }}>
-                  <div style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
-                    {followUpBadge ? (
-                      <button
-                        type="button"
-                        onClick={() => (onScheduleFollowUp ? onScheduleFollowUp(lead) : navigate(`/sales/leads/${lead._id}`))}
-                        title="Click to update or add follow-up"
-                        style={{
-                          alignSelf: 'flex-start',
-                          display: 'inline-flex',
-                          alignItems: 'center',
-                          gap: '4px',
-                          fontSize: '11px',
-                          fontWeight: 700,
-                          padding: '3px 9px',
-                          borderRadius: '999px',
-                          background: followUpBadge.bg,
-                          color: followUpBadge.color,
-                          border: `1px solid ${followUpBadge.border}`,
-                          cursor: 'pointer',
-                        }}
-                      >
-                        <FiClock size={10} /> {followUpBadge.text}
-                      </button>
-                    ) : (
-                      <button
-                        type="button"
-                        onClick={() => (onScheduleFollowUp ? onScheduleFollowUp(lead) : navigate(`/sales/leads/${lead._id}`))}
-                        style={{
-                          alignSelf: 'flex-start',
-                          display: 'inline-flex',
-                          alignItems: 'center',
-                          gap: '4px',
-                          fontSize: '11px',
-                          fontWeight: 600,
-                          padding: '3px 9px',
-                          borderRadius: '999px',
-                          background: '#f8fafc',
-                          color: '#2563eb',
-                          border: '1px dashed #93c5fd',
-                          cursor: 'pointer',
-                        }}
-                      >
-                        <FiCalendar size={10} /> + Set Follow-up
-                      </button>
-                    )}
-                    {remarkInfo?.text && (
-                      <div
-                        style={{
-                          fontSize: '12px',
-                          color: '#475569',
-                          display: 'flex',
-                          alignItems: 'flex-start',
-                          gap: '4px',
-                        }}
-                        title={`${remarkInfo.text}${remarkInfo.author ? ` — by ${remarkInfo.author}` : ''}`}
-                      >
-                        <FiMessageSquare size={11} style={{ marginTop: '3px', flexShrink: 0, color: '#64748b' }} />
-                        <span
+                      <div>
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            openSlideDrawer(lead);
+                          }}
+                          title="Open quick follow-up & remark drawer"
                           style={{
-                            overflow: 'hidden',
-                            textOverflow: 'ellipsis',
-                            whiteSpace: 'nowrap',
-                            maxWidth: '230px',
+                            border: 'none',
+                            background: 'transparent',
+                            padding: 0,
+                            font: 'inherit',
+                            fontWeight: '600',
+                            color: 'var(--text-main)',
+                            cursor: 'pointer',
+                            textAlign: 'left',
                           }}
                         >
-                          {remarkInfo.text}
-                        </span>
+                          {lead.name || 'N/A'}
+                        </button>
+                        {(clientId || dealId) && (
+                          <div style={{ display: 'flex', gap: '4px', marginTop: '4px', flexWrap: 'wrap' }} onClick={(e) => e.stopPropagation()}>
+                            {clientId && (
+                              <button
+                                type="button"
+                                onClick={() => navigate(`/sales/clients/${clientId}`)}
+                                style={{
+                                  fontSize: '10.5px',
+                                  fontWeight: 700,
+                                  padding: '1px 6px',
+                                  borderRadius: '999px',
+                                  border: '1px solid #6ee7b7',
+                                  background: '#ecfdf5',
+                                  color: '#047857',
+                                  display: 'inline-flex',
+                                  alignItems: 'center',
+                                  gap: '3px',
+                                  cursor: 'pointer',
+                                }}
+                              >
+                                <FiUserCheck size={10} /> Client
+                              </button>
+                            )}
+                            {dealId && (
+                              <button
+                                type="button"
+                                onClick={() => navigate(`/sales/deals/${dealId}`)}
+                                style={{
+                                  fontSize: '10.5px',
+                                  fontWeight: 700,
+                                  padding: '1px 6px',
+                                  borderRadius: '999px',
+                                  border: '1px solid #93c5fd',
+                                  background: '#eff6ff',
+                                  color: '#1d4ed8',
+                                  display: 'inline-flex',
+                                  alignItems: 'center',
+                                  gap: '3px',
+                                  cursor: 'pointer',
+                                }}
+                              >
+                                <FiBriefcase size={10} /> Deal
+                              </button>
+                            )}
+                          </div>
+                        )}
+                      </div>
+                    </div>
+                  </td>
+                  <td>{lead.company || 'N/A'}</td>
+                  <td>
+                    <div style={{ fontSize: '13px', color: 'var(--text-muted)' }}>
+                      {lead.phone && !['true', 'false', 'null', 'undefined'].includes(String(lead.phone).toLowerCase()) && (
+                        <div style={{ display: 'flex', alignItems: 'center', gap: '6px', marginBottom: '4px' }}>
+                          <FiPhone size={12} />
+                          <span>{lead.phone}</span>
+                        </div>
+                      )}
+                      {lead.email && (
+                        <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+                          <FiMail size={12} />
+                          <span>{lead.email}</span>
+                        </div>
+                      )}
+                      {!lead.phone && !lead.email && 'N/A'}
+                    </div>
+                  </td>
+                  <td>
+                    <span
+                      className="badge"
+                      style={{
+                        backgroundColor: getSourceColor(lead.source) + '20',
+                        color: getSourceColor(lead.source),
+                        border: `1px solid ${getSourceColor(lead.source)}40`,
+                        padding: '4px 12px',
+                        borderRadius: '6px',
+                        fontSize: '12px',
+                        fontWeight: '600',
+                        textTransform: 'capitalize',
+                      }}
+                    >
+                      {formatSourceLabel(lead.source)}
+                    </span>
+                    {lead.source === 'meta' && (lead.metaAttribution?.campaignName || lead.metaAttribution?.adName || lead.metaAttribution?.platform) && (
+                      <div
+                        style={{
+                          fontSize: '10.5px',
+                          marginTop: '4px',
+                          color: '#0866ff',
+                          fontWeight: 600,
+                          whiteSpace: 'nowrap',
+                          overflow: 'hidden',
+                          textOverflow: 'ellipsis',
+                          maxWidth: '135px',
+                        }}
+                        title={lead.metaAttribution.campaignName || lead.metaAttribution.adName || lead.metaAttribution.platform}
+                      >
+                        {lead.metaAttribution.campaignName || lead.metaAttribution.adName || lead.metaAttribution.platform}
                       </div>
                     )}
-                  </div>
-                </td>
-                <td>
-                  {lead.createdAt ? (
-                    <div style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '13px' }}>
-                      <FiCalendar size={14} />
-                      {formatDate(lead.createdAt)}
+                    {lead.source === 'campaign' && lead.campaign && (
+                      <div style={{ fontSize: '10px', marginTop: '4px', color: 'var(--text-muted)', fontWeight: 500, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', maxWidth: '120px' }} title={lead.campaign.name || ''}>
+                        {lead.campaign.name}
+                      </div>
+                    )}
+                  </td>
+                  <td>
+                    <span
+                      className="badge"
+                      style={{
+                        backgroundColor: getStatusColor(lead.status) + '20',
+                        color: getStatusColor(lead.status),
+                        border: `1px solid ${getStatusColor(lead.status)}40`,
+                        padding: '4px 12px',
+                        borderRadius: '6px',
+                        fontSize: '12px',
+                        fontWeight: '500',
+                        textTransform: 'capitalize',
+                      }}
+                    >
+                      {lead.status || 'N/A'}
+                    </span>
+                  </td>
+                  <td>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+                      <FiDollarSign size={14} style={{ color: 'var(--text-muted)' }} />
+                      <span style={{ fontWeight: '600', color: 'var(--text-main)' }}>
+                        {formatCurrency(lead.value || 0, lead.currency || 'INR')}
+                      </span>
                     </div>
-                  ) : 'N/A'}
-                </td>
-                <td>
-                  <div style={{ display: 'flex', gap: '6px' }}>
-                    <button
-                      type="button"
-                      className="btn btn-sm"
-                      onClick={() => (onScheduleFollowUp ? onScheduleFollowUp(lead) : navigate(`/sales/leads/${lead._id}`))}
-                      title="Schedule Follow-up & Reminder"
-                      style={{ background: '#eff6ff', color: '#2563eb', border: '1px solid #bfdbfe' }}
-                    >
-                      <FiClock />
-                    </button>
-                    <button
-                      className="btn btn-sm btn-secondary"
-                      onClick={() => navigate(`/sales/leads/${lead._id}`)}
-                      title="Open Lead, Remarks & Next Follow-up"
-                    >
-                      <FiEye />
-                    </button>
-                    <button
-                      className="btn btn-sm btn-secondary"
-                      onClick={() => navigate(`/sales/leads/${lead._id}/edit`)}
-                      title="Edit"
-                    >
-                      <FiEdit />
-                    </button>
-                    {canDelete && <button
-                      className="btn btn-sm"
-                      style={{ background: '#fee2e2', color: '#ef4444', border: '1px solid #fecaca' }}
-                      onClick={() => handleDelete(lead)}
-                      title="Delete"
-                    >
-                      <FiTrash2 />
-                    </button>}
-                  </div>
-                </td>
-              </tr>
+                  </td>
+                  <td>
+                    <span style={{ fontSize: '13px', fontWeight: 600, color: 'var(--text-main)' }}>
+                      {getOwnerName(lead)}
+                    </span>
+                  </td>
+                  <td style={{ minWidth: '210px', maxWidth: '280px' }} onClick={(e) => e.stopPropagation()}>
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
+                      {followUpBadge ? (
+                        <button
+                          type="button"
+                          onClick={() => openSlideDrawer(lead)}
+                          title="Slide open follow-up & remark drawer"
+                          style={{
+                            alignSelf: 'flex-start',
+                            display: 'inline-flex',
+                            alignItems: 'center',
+                            gap: '4px',
+                            fontSize: '11px',
+                            fontWeight: 700,
+                            padding: '3px 9px',
+                            borderRadius: '999px',
+                            background: followUpBadge.bg,
+                            color: followUpBadge.color,
+                            border: `1px solid ${followUpBadge.border}`,
+                            cursor: 'pointer',
+                          }}
+                        >
+                          <FiClock size={10} /> {followUpBadge.text}
+                        </button>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={() => openSlideDrawer(lead)}
+                          style={{
+                            alignSelf: 'flex-start',
+                            display: 'inline-flex',
+                            alignItems: 'center',
+                            gap: '4px',
+                            fontSize: '11px',
+                            fontWeight: 600,
+                            padding: '3px 9px',
+                            borderRadius: '999px',
+                            background: 'rgba(37, 99, 235, 0.08)',
+                            color: '#2563eb',
+                            border: '1px dashed #93c5fd',
+                            cursor: 'pointer',
+                          }}
+                        >
+                          <FiCalendar size={10} /> + Follow-up / Remark
+                        </button>
+                      )}
+                      {remarkInfo?.text && (
+                        <div
+                          style={{
+                            fontSize: '12px',
+                            color: 'var(--text-muted)',
+                            display: 'flex',
+                            alignItems: 'flex-start',
+                            gap: '4px',
+                          }}
+                          title={`${remarkInfo.text}${remarkInfo.author ? ` — by ${remarkInfo.author}` : ''}`}
+                        >
+                          <FiMessageSquare size={11} style={{ marginTop: '3px', flexShrink: 0 }} />
+                          <span
+                            style={{
+                              overflow: 'hidden',
+                              textOverflow: 'ellipsis',
+                              whiteSpace: 'nowrap',
+                              maxWidth: '230px',
+                            }}
+                          >
+                            {remarkInfo.text}
+                          </span>
+                        </div>
+                      )}
+                    </div>
+                  </td>
+                  <td>
+                    {lead.createdAt ? (
+                      <div style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '13px' }}>
+                        <FiCalendar size={14} />
+                        {formatDate(lead.createdAt)}
+                      </div>
+                    ) : 'N/A'}
+                  </td>
+                  <td onClick={(e) => e.stopPropagation()}>
+                    <div style={{ display: 'flex', gap: '6px', flexWrap: 'nowrap' }}>
+                      <button
+                        type="button"
+                        className="btn btn-sm"
+                        onClick={() => openSlideDrawer(lead)}
+                        title="Slide open follow-up & remarks"
+                        style={{ background: '#eff6ff', color: '#2563eb', border: '1px solid #bfdbfe' }}
+                      >
+                        <FiClock />
+                      </button>
+                      {!isConverted && lead.status !== 'lost' && onConvertLead && (
+                        <button
+                          type="button"
+                          className="btn btn-sm"
+                          onClick={() => onConvertLead(lead)}
+                          title="Convert Lead to Client / Deal"
+                          style={{ background: '#ecfdf5', color: '#059669', border: '1px solid #a7f3d0' }}
+                        >
+                          <FiArrowRight />
+                        </button>
+                      )}
+                      <button
+                        className="btn btn-sm btn-secondary"
+                        onClick={() => navigate(`/sales/leads/${lead._id}`)}
+                        title="Open full Lead Details"
+                      >
+                        <FiEye />
+                      </button>
+                      <button
+                        className="btn btn-sm btn-secondary"
+                        onClick={() => navigate(`/sales/leads/${lead._id}/edit`)}
+                        title="Edit"
+                      >
+                        <FiEdit />
+                      </button>
+                      {canDelete && (
+                        <button
+                          className="btn btn-sm"
+                          style={{ background: '#fee2e2', color: '#ef4444', border: '1px solid #fecaca' }}
+                          onClick={() => handleDelete(lead)}
+                          title="Delete"
+                        >
+                          <FiTrash2 />
+                        </button>
+                      )}
+                    </div>
+                  </td>
+                </tr>
               );
             })
           ) : (

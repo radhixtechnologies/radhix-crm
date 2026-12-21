@@ -28,8 +28,8 @@ const EmailList = () => {
         try {
             setLoading(true);
             const res = await marketingService.getEmails(filters);
-            if (res.data.success) {
-                setEmails(res.data.data.emails || []);
+            if (res.data?.success) {
+                setEmails(res.data.data?.emails || []);
             }
         } catch (error) {
             console.error('Error fetching emails:', error);

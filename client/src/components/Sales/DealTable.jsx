@@ -138,12 +138,59 @@ const DealTable = ({
                 </td>
                 <td>
                   <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
-                                        <div className="employee-avatar-table">
-                                            <span>{getInitials(deal.name || deal.title)}</span>
-                                        </div>
-                                        <span style={{ fontWeight: '500' }}>{deal.name || deal.title || 'N/A'}</span>
-                                    </div>
-                                </td>
+                    <div className="employee-avatar-table">
+                      <span>{getInitials(deal.name || deal.title)}</span>
+                    </div>
+                    <div>
+                      <button
+                        type="button"
+                        onClick={() => navigate(`/sales/deals/${deal._id}`)}
+                        style={{
+                          border: 'none',
+                          background: 'transparent',
+                          padding: 0,
+                          font: 'inherit',
+                          fontWeight: 600,
+                          color: 'var(--text-main)',
+                          cursor: 'pointer',
+                          textAlign: 'left',
+                        }}
+                      >
+                        {deal.name || deal.title || 'N/A'}
+                      </button>
+                      {(deal.client || deal.leadId || deal.lead) && (
+                        <div style={{ display: 'flex', gap: '5px', marginTop: '3px', flexWrap: 'wrap' }}>
+                          {deal.client && (
+                            <button
+                              type="button"
+                              onClick={() => navigate(`/sales/clients/${deal.client?._id || deal.client}`)}
+                              style={{
+                                fontSize: '10.5px', fontWeight: 700, padding: '1px 6px',
+                                borderRadius: '999px', border: '1px solid #6ee7b7',
+                                background: '#ecfdf5', color: '#047857', cursor: 'pointer',
+                              }}
+                            >
+                              Client →
+                            </button>
+                          )}
+                          {(deal.leadId || deal.lead) && (
+                            <button
+                              type="button"
+                              onClick={() => navigate(`/sales/leads/${(deal.leadId || deal.lead)?._id || deal.leadId || deal.lead}`)}
+                              style={{
+                                fontSize: '10.5px', fontWeight: 700, padding: '1px 6px',
+                                borderRadius: '999px', border: '1px solid #c4b5fd',
+                                background: '#f5f3ff', color: '#6d28d9', cursor: 'pointer',
+                              }}
+                            >
+                              Lead →
+                            </button>
+                          )}
+                        </div>
+                      )}
+                    </div>
+                  </div>
+                </td>
                                 <td>{deal.company || 'N/A'}</td>
                                 <td>
                                     <div style={{ fontSize: '13px', color: 'var(--text-muted)' }}>
@@ -204,7 +251,7 @@ const DealTable = ({
                                 </td>
                                 <td>
                                     <span style={{ fontSize: '13px' }}>
-                                        {deal.assignedTo?.name || 'Unassigned'}
+                                        {deal.assignedTo?.user?.name || deal.assignedTo?.name || 'Unassigned'}
                                     </span>
                                 </td>
                                 <td>

@@ -23,8 +23,8 @@ const CampaignList = () => {
         try {
             setLoading(true);
             const res = await marketingService.getCampaigns(filters);
-            if (res.data.success) {
-                setCampaigns(res.data.data.campaigns || []);
+            if (res.data?.success) {
+                setCampaigns(res.data.data?.campaigns || []);
             }
         } catch (error) {
             console.error('Error fetching campaigns:', error);
