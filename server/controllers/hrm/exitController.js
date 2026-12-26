@@ -212,7 +212,8 @@ exports.approveExitRequest = async (req, res) => {
     const comments = req.body?.comments || '';
     const approverType = req.body?.approverType || 'hrManager';
 
-    const exitRequest = await ExitRequest.findById(req.params.id);
+    if (!mongoose.isValidObjectId(req.params.id)) return res.status(400).json({ success: false, message: 'Invalid exit request id' });
+    const exitRequest = await ExitRequest.findOne(await applyTenantScope({ _id: req.params.id }, req.user, 'attendance'));
     if (!exitRequest) {
       return res.status(404).json({
         success: false,
@@ -272,14 +273,19 @@ exports.approveExitRequest = async (req, res) => {
 
 exports.requestEarlyRelease = async (req, res) => {
   try {
-    const request = await ExitRequest.findByIdAndUpdate(req.params.id, { $set: { earlyRelease: { requested: true, requestedAt: new Date(), reason: req.body.reason || '' } } }, { new: true });
+    if (!mongoose.isValidObjectId(req.params.id)) return res.status(400).json({ success: false, message: 'Invalid exit request id' });
+    const scoped = await applyTenantScope({ _id: req.params.id }, req.user, 'attendance');
+    const request = await ExitRequest.findOneAndUpdate(scoped, { $set: { earlyRelease: { requested: true, requestedAt: new Date(), reason: req.body.reason || '' } } }, { new: true });
     if (!request) return res.status(404).json({ success: false, message: 'Exit request not found' });
     res.json({ success: true, data: request });
   } catch (error) { res.status(500).json({ success: false, message: error.message }); }
 };
 
 exports.getPendingApprovals = async (req, res) => {
-  try { res.json({ success: true, data: await ExitRequest.find({ status: { $in: ['submitted', 'under_review'] } }).populate('employee', 'employeeId user').sort({ submittedAt: -1 }) }); }
+  try {
+    const scoped = await applyTenantScope({ status: { $in: ['submitted', 'under_review'] } }, req.user, 'attendance');
+    res.json({ success: true, data: await ExitRequest.find(scoped).populate('employee', 'employeeId user').sort({ submittedAt: -1 }) });
+  }
   catch (error) { res.status(500).json({ success: false, message: error.message }); }
 };
 
@@ -288,7 +294,8 @@ exports.getPendingApprovals = async (req, res) => {
 // @access  Private (HR/Admin)
 exports.conductExitInterview = async (req, res) => {
   try {
-    const exitRequest = await ExitRequest.findById(req.params.id);
+    if (!mongoose.isValidObjectId(req.params.id)) return res.status(400).json({ success: false, message: 'Invalid exit request id' });
+    const exitRequest = await ExitRequest.findOne(await applyTenantScope({ _id: req.params.id }, req.user, 'attendance'));
     if (!exitRequest) {
       return res.status(404).json({
         success: false,
@@ -324,7 +331,8 @@ exports.updateExitChecklist = async (req, res) => {
   try {
     const { checklist } = req.body;
 
-    const exitRequest = await ExitRequest.findById(req.params.id);
+    if (!mongoose.isValidObjectId(req.params.id)) return res.status(400).json({ success: false, message: 'Invalid exit request id' });
+    const exitRequest = await ExitRequest.findOne(await applyTenantScope({ _id: req.params.id }, req.user, 'attendance'));
     if (!exitRequest) {
       return res.status(404).json({
         success: false,
@@ -355,7 +363,8 @@ exports.updateExitChecklist = async (req, res) => {
 // @access  Private (HR/Admin)
 exports.calculateFinalSettlement = async (req, res) => {
   try {
-    const exitRequest = await ExitRequest.findById(req.params.id);
+    if (!mongoose.isValidObjectId(req.params.id)) return res.status(400).json({ success: false, message: 'Invalid exit request id' });
+    const exitRequest = await ExitRequest.findOne(await applyTenantScope({ _id: req.params.id }, req.user, 'attendance'));
     if (!exitRequest) {
       return res.status(404).json({
         success: false,

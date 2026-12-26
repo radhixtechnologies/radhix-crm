@@ -269,7 +269,7 @@ const EmployeeDashboard = () => {
           {activeTab === 'payroll' && (
             <>
               <KPIBadge icon={<FiTrendingUp />} label="Last Net Pay" value={formatCurrency(salarySlip?.netSalary || 0)} color="green" />
-              <KPIBadge icon={<FiCalendar />} label="Latest slip period" value={salarySlip?.year && salarySlip?.month ? new Date(salarySlip.year, salarySlip.month - 1).toLocaleDateString('en-US', { month: 'short', year: 'numeric' }) : 'N/A'} color="blue" />
+              <KPIBadge icon={<FiCalendar />} label="Latest slip period" value={salarySlip?.year && salarySlip?.month ? new Date(salarySlip.year, salarySlip.month - 1).toLocaleDateString('en-IN', { month: 'short', year: 'numeric' }) : 'N/A'} color="blue" />
               <KPIBadge icon={<FiFileText />} label="Deductions" value={formatCurrency(typeof salarySlip?.deductions === 'object' ? (salarySlip?.deductions?.totalDeductions ?? salarySlip?.deductions?.total ?? 0) : (salarySlip?.deductions || 0))} color="orange" />
               <KPIBadge icon={<FiClock />} label="Slips Available" value={formatNumber(displaySlips.length)} color="purple" />
             </>
@@ -439,7 +439,7 @@ const EmployeeDashboard = () => {
                   <tbody>
                     {displaySlips.length > 0 ? displaySlips.map((slip, idx) => {
                       const monthLabel = slip.year && slip.month
-                        ? new Date(slip.year, slip.month - 1).toLocaleDateString('en-US', { month: 'short', year: 'numeric' })
+                        ? new Date(slip.year, slip.month - 1).toLocaleDateString('en-IN', { month: 'short', year: 'numeric' })
                         : 'N/A';
                       const deductionsAmount = typeof slip.deductions === 'object'
                         ? (slip.deductions?.totalDeductions ?? slip.deductions?.total ?? 0)

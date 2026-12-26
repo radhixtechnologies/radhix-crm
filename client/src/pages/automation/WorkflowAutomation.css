@@ -302,21 +302,25 @@
 .wf-modal-backdrop {
   position: fixed;
   inset: 0;
-  background: rgba(0, 0, 0, 0.45);
+  background: rgba(15, 23, 42, 0.55);
+  backdrop-filter: blur(4px);
   display: flex;
   align-items: center;
   justify-content: center;
-  z-index: 1000;
+  z-index: 99999;
   padding: 16px;
 }
 
 .wf-modal-box {
-  background: #ffffff;
-  border-radius: 12px;
+  background: var(--surface, #ffffff);
+  color: var(--text-primary, #111827);
+  border: 1px solid var(--border, #e2e8f0);
+  border-radius: 16px;
   width: 100%;
-  max-width: 520px;
-  box-shadow: 0 20px 25px -5px rgba(0, 0, 0, 0.1);
-  overflow: hidden;
+  max-width: min(560px, calc(100vw - 28px));
+  max-height: 88dvh;
+  overflow-y: auto;
+  box-shadow: 0 25px 50px -12px rgba(15, 23, 42, 0.28);
 }
 
 .wf-modal-header {
@@ -402,5 +406,30 @@
 }
 
 
-.wf-modal-box { max-height: 88dvh; overflow-y: auto; max-width: calc(100vw - 24px); }
 .wf-modal-footer { flex-wrap: wrap; }
+
+[data-theme='dark'] .wf-modal-box,
+.dark .wf-modal-box {
+  background: #0f172a;
+  border-color: #1e293b;
+  color: #f8fafc;
+}
+
+[data-theme='dark'] .wf-modal-header,
+.dark .wf-modal-header {
+  border-bottom-color: #1e293b;
+}
+
+[data-theme='dark'] .wf-modal-header h3,
+.dark .wf-modal-header h3,
+[data-theme='dark'] .wf-modal-body label,
+.dark .wf-modal-body label {
+  color: #e2e8f0;
+}
+
+[data-theme='dark'] .wf-modal-body .form-control,
+.dark .wf-modal-body .form-control {
+  background: #1e293b;
+  border-color: #334155;
+  color: #f8fafc;
+}

@@ -293,6 +293,10 @@ const leadSchema = new mongoose.Schema({
     type: Boolean,
     default: false,
   },
+  customFields: {
+    type: mongoose.Schema.Types.Mixed,
+    default: {},
+  },
   tenantCompany: {
     type: mongoose.Schema.Types.ObjectId,
     ref: 'Company',

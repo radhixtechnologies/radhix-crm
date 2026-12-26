@@ -19,7 +19,7 @@ exports.getOnboardingTasks = async (req, res) => {
 
 exports.createOnboardingTasks = async (req, res) => {
   try {
-    const companyId = getTenantCompanyId(req.user) || null;
+    const companyId = (await getTenantCompanyId(req.user)) || null;
     const rawTasks = Array.isArray(req.body.tasks) ? req.body.tasks : [req.body];
     const tasks = rawTasks.map((task) => ({
       ...task,

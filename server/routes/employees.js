@@ -23,6 +23,9 @@ const {
   getTask,
   createTask,
   updateTask,
+  deleteTask,
+  archiveTask,
+  restoreTask,
   submitTask,
   approveTask,
   rejectTask,
@@ -93,6 +96,9 @@ router.get('/tasks', checkModuleAccess('employee'), getTasks);
 router.get('/tasks/:id', checkModuleAccess('employee'), getTask);
 router.post('/tasks', checkModuleAccess('employee'), createTask); // Allow employees to create tasks for themselves
 router.put('/tasks/:id', checkModuleAccess('employee'), updateTask);
+router.delete('/tasks/:id', checkModuleAccess('employee'), deleteTask);
+router.post('/tasks/:id/archive', checkModuleAccess('employee'), archiveTask);
+router.post('/tasks/:id/restore', checkModuleAccess('employee'), restoreTask);
 router.post('/tasks/:id/submit', checkModuleAccess('employee'), submitTask);
 router.post('/tasks/:id/approve', checkModuleAccess('employee'), authorize('admin', 'super_admin', 'hrm_admin', 'hrm_manager'), approveTask);
 router.post('/tasks/:id/reject', checkModuleAccess('employee'), authorize('admin', 'super_admin', 'hrm_admin', 'hrm_manager'), rejectTask);

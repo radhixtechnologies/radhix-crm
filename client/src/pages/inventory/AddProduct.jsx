@@ -2,6 +2,7 @@ import { useState, useEffect, useCallback } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { FiArrowLeft, FiSave } from 'react-icons/fi';
 import api from '../../services/api';
+import { toast } from '../../utils/toast';
 import Loader from '../../components/common/Loader';
 import './AddProduct.css';
 
@@ -56,7 +57,7 @@ const AddProduct = () => {
             }
         } catch (error) {
             console.error('Error fetching product:', error);
-            alert('Failed to fetch product details');
+            toast.error(error?.response?.data?.message || 'Failed to fetch product details');
             navigate('/inventory/products');
         } finally {
             setLoading(false);
@@ -79,7 +80,7 @@ const AddProduct = () => {
         e.preventDefault();
 
         if (!formData.name || !formData.sku || !formData.price) {
-            alert('Please fill in all required fields');
+            toast.warning('Please fill in all required fields');
             return;
         }
 
@@ -97,16 +98,16 @@ const AddProduct = () => {
 
             if (isEdit) {
                 await api.put(`/inventory/products/${id}`, payload);
-                alert('Product updated successfully');
+                toast.success('Product updated successfully!');
             } else {
                 await api.post('/inventory/products', payload);
-                alert('Product created successfully');
+                toast.success('Product created successfully!');
             }
 
             navigate('/inventory/products');
         } catch (error) {
             console.error('Error saving product:', error);
-            alert(error.response?.data?.message || 'Failed to save product');
+            toast.error(error.response?.data?.message || 'Failed to save product');
         } finally {
             setSaving(false);
         }
@@ -182,7 +183,7 @@ const AddProduct = () => {
                                 <div className="form-group">
                                     <label>Selling Price</label>
                                     <div className="input-prefix">
-                                        <span>$</span>
+                                        <span>₹</span>
                                         <input
                                             type="number"
                                             name="price"
@@ -198,7 +199,7 @@ const AddProduct = () => {
                                 <div className="form-group">
                                     <label>Cost Price</label>
                                     <div className="input-prefix">
-                                        <span>$</span>
+                                        <span>₹</span>
                                         <input
                                             type="number"
                                             name="costPrice"

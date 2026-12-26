@@ -1075,6 +1075,9 @@ describe('CRM & All 11 Industry Suites Integrity Tests (Offline)', () => {
         return [];
       }],
       [Project, 'find', () => makeChain([])],
+      [Client, 'find', () => makeChain([])],
+      [require('../models/Task'), 'find', () => makeChain([])],
+      [require('../models/Invoice'), 'find', () => makeChain([])],
       [AiCallLog, 'find', (q) => {
         aiCallFindQuery = q;
         return makeChain([]);

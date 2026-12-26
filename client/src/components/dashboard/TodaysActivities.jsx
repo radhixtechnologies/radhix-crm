@@ -78,7 +78,7 @@ const TodaysActivities = () => {
     };
 
     const formatTime = (date) => {
-        return new Date(date).toLocaleTimeString('en-US', {
+        return new Date(date).toLocaleTimeString('en-IN', {
             hour: 'numeric',
             minute: '2-digit'
         });

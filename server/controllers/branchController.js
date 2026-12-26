@@ -274,10 +274,17 @@ exports.updateBranch = async (req, res) => {
 // DELETE /api/branches/:id - Delete branch
 exports.deleteBranch = async (req, res) => {
   try {
+    if (!mongoose.isValidObjectId(req.params.id)) {
+      return res.status(400).json({ success: false, message: 'Invalid branch ID' });
+    }
     const isSuperAdmin = isSuperAdminUser(req.user);
     const query = { _id: req.params.id };
     if (!isSuperAdmin) {
-      query.company = await getTenantCompanyId(req.user);
+      const companyId = await getTenantCompanyId(req.user);
+      if (!companyId) {
+        return res.status(403).json({ success: false, message: 'A workspace company is required to delete branches' });
+      }
+      query.company = companyId;
     }
 
     const branch = await Branch.findOne(query);

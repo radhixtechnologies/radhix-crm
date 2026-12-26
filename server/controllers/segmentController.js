@@ -152,15 +152,22 @@ exports.getSegmentById = async (req, res) => {
 exports.createSegment = async (req, res) => {
   try {
     const payload = sanitizeSegmentPayload(req.body);
+    const companyId = await getTenantCompanyId(req.user);
     const created = await Segment.create({
       ...payload,
-      company: getTenantCompanyId(req.user) || null,
+      company: companyId || null,
       createdBy: req.user._id,
     });
     const resolved = await resolveSegment(created._id, req.user);
+    const counts = {
+      total: resolved.totalMembers,
+      totalMembers: resolved.totalMembers,
+      contacts: resolved.contacts.length,
+      leads: resolved.leads.length,
+    };
     const updated = await Segment.findByIdAndUpdate(
       created._id,
-      { cachedCounts: { total: resolved.totalMembers, contacts: resolved.contacts.length, leads: resolved.leads.length } },
+      { cachedCounts: counts },
       { new: true }
     );
     res.status(201).json({ success: true, data: updated || created });

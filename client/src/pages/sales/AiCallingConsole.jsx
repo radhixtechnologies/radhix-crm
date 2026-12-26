@@ -647,7 +647,7 @@ const AiCallingConsole = () => {
             <div style={{ display: 'flex', gap: '20px', flexWrap: 'wrap', marginTop: '18px', paddingTop: '14px', borderTop: '1px solid #e2e8f0', fontSize: '13.5px', color: '#475569' }}>
               <div><strong>Avg Connected Call:</strong> {formatCallDuration(summary.avgDurationSeconds)}</div>
               <div><strong>Total Voice Talk-Time:</strong> {formatCallDuration(summary.totalDurationSeconds)}</div>
-              <div><strong>Tracked Provider Spend:</strong> ${(Number(summary.totalCost) || 0).toFixed(2)}</div>
+              <div><strong>Tracked Provider Spend:</strong> ₹{(Number(summary.totalCost) || 0).toFixed(2)}</div>
             </div>
           </div>
         </div>

@@ -6,13 +6,17 @@ const { generateEmployeeId } = require('../utils/employeeHelper');
 const LeaveBalance = require('../models/LeaveBalance');
 const { filterSuperAdminData, canAccessEmployeeResource } = require('../utils/roleFilter');
 const { applyTenantScope, isTeamManagerOrAdmin } = require('../utils/tenantHelper');
+const { computeCappedAttendanceHours } = require('../utils/attendanceHours');
+
+const getRoleSlugSafe = (user) => (typeof user?.role === 'object' ? user.role?.slug : user?.role);
 
 const withLiveHours = (att) => {
   if (!att) return att;
   const obj = typeof att.toObject === 'function' ? att.toObject() : { ...att };
   if (obj.checkIn && !obj.checkOut) {
-    const diffMs = Math.max(0, Date.now() - new Date(obj.checkIn).getTime());
-    obj.hoursWorked = Math.round((diffMs / 3600000) * 10) / 10;
+    const { hours, missingCheckout } = computeCappedAttendanceHours(obj);
+    obj.hoursWorked = hours;
+    obj.missingCheckout = missingCheckout;
     if (obj.status === 'absent') {
       obj.status = 'present';
     }
@@ -625,7 +629,7 @@ class AttendanceService {
     let employee = await employeeRepository.findByUserId(user._id);
 
     // Auto-create employee record for admins/super_admins if not found
-    if (!employee && (user.role === 'admin' || user.role === 'super_admin')) {
+    if (!employee && ['admin', 'super_admin'].includes(getRoleSlugSafe(user))) {
       employee = await this.autoCreateEmployeeForAdmin(user);
     } else if (!employee) {
       throw new AppError('Employee record not found. Please contact administrator to create an employee profile.', 404, 'EMPLOYEE_NOT_FOUND');
@@ -647,7 +651,7 @@ class AttendanceService {
     let employee = await employeeRepository.findByUserId(user._id);
 
     // Auto-create employee record for admins/super_admins if not found
-    if (!employee && (user.role === 'admin' || user.role === 'super_admin')) {
+    if (!employee && ['admin', 'super_admin'].includes(getRoleSlugSafe(user))) {
       employee = await this.autoCreateEmployeeForAdmin(user);
     } else if (!employee) {
       throw new AppError('Employee record not found. Please contact administrator to create an employee profile.', 404, 'EMPLOYEE_NOT_FOUND');
@@ -669,7 +673,7 @@ class AttendanceService {
     let employee = await employeeRepository.findByUserId(user._id);
 
     // Auto-create employee record for admins/super_admins if not found
-    if (!employee && (user.role === 'admin' || user.role === 'super_admin')) {
+    if (!employee && ['admin', 'super_admin'].includes(getRoleSlugSafe(user))) {
       employee = await this.autoCreateEmployeeForAdmin(user);
     } else if (!employee) {
       throw new AppError('Employee record not found. Please contact administrator to create an employee profile.', 404, 'EMPLOYEE_NOT_FOUND');

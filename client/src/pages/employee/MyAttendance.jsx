@@ -36,17 +36,20 @@ const MyAttendance = () => {
             const hasCheckedOut = Boolean(hasCheckedIn && attendance.checkOut);
 
             if (hasCheckedIn && !hasCheckedOut) {
-                // Calculate live duration
+                // Calculate live duration (capped at 16h so forgotten check-ins never show 193h+)
                 const start = dayjs(attendance.checkIn);
                 const now = dayjs();
                 const diffMs = Math.max(0, now.diff(start));
-
-                const hrs = Math.floor(diffMs / 3600000);
-                const mins = Math.floor((diffMs % 3600000) / 60000);
-                const secs = Math.floor((diffMs % 60000) / 1000);
-                setWorkDuration(
-                    `${String(hrs).padStart(2, '0')}:${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`
-                );
+                if (diffMs > 16 * 3600000) {
+                    setWorkDuration('Missing checkout');
+                } else {
+                    const hrs = Math.floor(diffMs / 3600000);
+                    const mins = Math.floor((diffMs % 3600000) / 60000);
+                    const secs = Math.floor((diffMs % 60000) / 1000);
+                    setWorkDuration(
+                        `${String(hrs).padStart(2, '0')}:${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`
+                    );
+                }
             } else if (hasCheckedOut) {
                 // Show final duration (static)
                 if (attendance.hoursWorked) {
@@ -184,9 +187,13 @@ const MyAttendance = () => {
         if (inTime) {
             const endMs = outTime ? new Date(outTime).getTime() : Date.now();
             const diff = Math.max(0, endMs - new Date(inTime).getTime());
-            const hrs = Math.floor(diff / 3600000);
-            const mins = Math.floor((diff % 3600000) / 60000);
-            const secs = Math.floor((diff % 60000) / 1000);
+            if (!outTime && diff > 16 * 3600000) {
+                return 'Missing checkout';
+            }
+            const safeDiff = outTime ? Math.min(diff, 24 * 3600000) : diff;
+            const hrs = Math.floor(safeDiff / 3600000);
+            const mins = Math.floor((safeDiff % 3600000) / 60000);
+            const secs = Math.floor((safeDiff % 60000) / 1000);
             return outTime ? `${hrs}h ${mins}m ${secs}s` : `${hrs}h ${mins}m (Live)`;
         }
         return '-';
@@ -194,12 +201,16 @@ const MyAttendance = () => {
 
     const totalLoggedHours = Math.round(
         attendanceHistory.reduce((sum, item) => {
-            if (item.hoursWorked) return sum + Number(item.hoursWorked);
+            if (item.missingCheckout) return sum;
             if (item.checkIn && !item.checkOut) {
-                return sum + Math.max(0, (Date.now() - new Date(item.checkIn).getTime()) / 3600000);
+                const elapsed = Date.now() - new Date(item.checkIn).getTime();
+                if (elapsed > 16 * 3600000) return sum;
+                return sum + Math.max(0, elapsed / 3600000);
             }
+            if (item.hoursWorked) return sum + Math.min(24, Number(item.hoursWorked));
             if (item.checkIn && item.checkOut) {
-                return sum + Math.max(0, (new Date(item.checkOut).getTime() - new Date(item.checkIn).getTime()) / 3600000);
+                const elapsed = new Date(item.checkOut).getTime() - new Date(item.checkIn).getTime();
+                return sum + Math.min(24, Math.max(0, elapsed / 3600000));
             }
             return sum;
         }, 0) * 10

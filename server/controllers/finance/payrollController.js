@@ -72,6 +72,15 @@ exports.generatePayroll = async (req, res) => {
     if (req.body.employee && !mongoose.isValidObjectId(req.body.employee)) {
       return res.status(400).json({ success: false, message: 'Invalid employee id' });
     }
+    const sumComponent = (val) => {
+      if (val === null || val === undefined) return 0;
+      if (typeof val === 'number') return Number.isFinite(val) ? val : 0;
+      if (typeof val === 'object') {
+        return Object.values(val).reduce((acc, item) => acc + (Number(item) || 0), 0);
+      }
+      const n = Number(val);
+      return Number.isFinite(n) ? n : 0;
+    };
     const employees = await Employee.find(await applyTenantScope(empFilter, req.user, 'employee'));
     const records = [];
     let skippedPaid = 0;
@@ -79,8 +88,12 @@ exports.generatePayroll = async (req, res) => {
       const structure = await SalaryStructure.findOne({ employee: employee._id, isActive: true }).sort({ effectiveFrom: -1 });
       const useSubmittedValues = Boolean(req.body.employee) && req.body.basicSalary !== undefined;
       const basicSalary = useSubmittedValues ? Number(req.body.basicSalary) : Number(structure?.basic || employee.salaryStructure?.basic || employee.salary || 0);
-      const allowances = useSubmittedValues ? Number(req.body.allowances || 0) : Number(structure?.allowances || employee.salaryStructure?.hra || 0);
-      const deductions = useSubmittedValues ? Number(req.body.deductions || 0) : Number(structure?.deductions || (employee.salaryStructure?.pf || 0) + (employee.salaryStructure?.esi || 0) + (employee.salaryStructure?.tds || 0));
+      const allowances = useSubmittedValues
+        ? sumComponent(req.body.allowances)
+        : sumComponent(structure?.allowances !== undefined ? structure.allowances : employee.salaryStructure?.hra);
+      const deductions = useSubmittedValues
+        ? sumComponent(req.body.deductions)
+        : sumComponent(structure?.deductions !== undefined ? structure.deductions : (employee.salaryStructure?.pf || 0) + (employee.salaryStructure?.esi || 0) + (employee.salaryStructure?.tds || 0));
       if (![basicSalary, allowances, deductions].every(n => Number.isFinite(n) && n >= 0) || deductions > basicSalary + allowances) {
         return res.status(400).json({ success: false, message: 'Check payroll amounts for ' + employee.employeeId });
       }

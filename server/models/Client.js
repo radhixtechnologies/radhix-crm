@@ -52,6 +52,10 @@ const clientSchema = new mongoose.Schema({
     type: Number,
     default: 0,
   },
+  customFields: {
+    type: mongoose.Schema.Types.Mixed,
+    default: {},
+  },
   tenantCompany: {
     type: mongoose.Schema.Types.ObjectId,
     ref: 'Company',

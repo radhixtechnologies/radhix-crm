@@ -33,6 +33,8 @@ const {
 // Meta Ads Integration controllers
 const {
   getMetaConfig,
+  getMetaDiagnostics,
+  syncMetaLeadsNow,
   createMetaTestLead,
 } = require('../controllers/sales/metaIntegrationController');
 
@@ -174,6 +176,8 @@ router.get('/lead-owners', checkModuleAccess('sales'), getLeadOwners);
 
 // Meta Ads Integration routes
 router.get('/meta-integration/config', checkModuleAccess('sales'), getMetaConfig);
+router.get('/meta-integration/diagnostics', checkModuleAccess('sales'), getMetaDiagnostics);
+router.post('/meta-integration/sync-now', checkModuleAccess('sales'), syncMetaLeadsNow);
 router.post('/meta-integration/test-lead', checkModuleAccess('sales'), createMetaTestLead);
 
 const {

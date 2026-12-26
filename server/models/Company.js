@@ -91,7 +91,36 @@ const companySchema = new mongoose.Schema(
         type: Date,
         default: null,
       },
+      graceDays: {
+        type: Number,
+        default: 3,
+      },
     },
+    customDomain: {
+      domain: { type: String, default: '', trim: true, lowercase: true },
+      verificationToken: { type: String, default: '' },
+      status: { type: String, enum: ['unconfigured', 'pending_dns', 'verified'], default: 'unconfigured' },
+      updatedAt: { type: Date, default: null },
+    },
+    ssoConfig: {
+      enabled: { type: Boolean, default: false },
+      provider: { type: String, enum: ['google', 'microsoft', 'saml'], default: 'google' },
+      allowedDomain: { type: String, default: '', trim: true, lowercase: true },
+      clientId: { type: String, default: '', trim: true },
+      enforceSso: { type: Boolean, default: false },
+      updatedAt: { type: Date, default: null },
+    },
+    addonOrders: [
+      {
+        packId: { type: String, required: true },
+        label: { type: String, required: true },
+        quantity: { type: Number, default: 1 },
+        amount: { type: Number, default: 0 },
+        status: { type: String, enum: ['requested', 'approved', 'active', 'cancelled'], default: 'requested' },
+        requestedBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User', default: null },
+        requestedAt: { type: Date, default: Date.now },
+      },
+    ],
     address: {
       street: { type: String, default: '' },
       city: { type: String, default: '' },

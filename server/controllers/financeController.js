@@ -720,7 +720,7 @@ exports.deleteExpense = async (req, res) => {
 // @access  Private
 exports.getClients = async (req, res) => {
   try {
-    const filter = await applyTenantScope({ isDeleted: { $ne: true } }, req.user, 'default');
+    const filter = await applyTenantScope({ isDeleted: { $ne: true } }, req.user, 'client');
     const clients = await Client.find(filter).select('name company email gstin pan stateCode address').sort({ name: 1 });
     res.status(200).json({
       success: true,
@@ -752,7 +752,7 @@ exports.parseInvoicePDF = async (req, res) => {
     let matchedClient = null;
     if (parsed.billedTo?.gstin) {
       matchedClient = await Client.findOne(
-        await applyTenantScope({ gstin: new RegExp(`^${escapeRegex(parsed.billedTo.gstin)}$`, 'i') }, req.user, 'default')
+        await applyTenantScope({ gstin: new RegExp(`^${escapeRegex(parsed.billedTo.gstin)}$`, 'i') }, req.user, 'client')
       ).select('name company email gstin').lean();
     }
     if (!matchedClient && parsed.billedTo?.name) {
@@ -803,11 +803,11 @@ exports.importInvoicePDF = async (req, res) => {
     // Resolve or auto-create CRM Client within tenant
     let clientDoc = null;
     if (payload.client && mongoose.isValidObjectId(payload.client)) {
-      clientDoc = await Client.findOne(await applyTenantScope({ _id: payload.client }, req.user, 'default'));
+      clientDoc = await Client.findOne(await applyTenantScope({ _id: payload.client }, req.user, 'client'));
     }
     if (!clientDoc && billedTo.gstin) {
       clientDoc = await Client.findOne(
-        await applyTenantScope({ gstin: new RegExp(`^${escapeRegex(billedTo.gstin)}$`, 'i') }, req.user, 'default')
+        await applyTenantScope({ gstin: new RegExp(`^${escapeRegex(billedTo.gstin)}$`, 'i') }, req.user, 'client')
       );
     }
     if (!clientDoc && buyerName) {

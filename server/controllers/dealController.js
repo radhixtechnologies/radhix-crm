@@ -125,11 +125,20 @@ exports.createDeal = async (req, res) => {
     try {
         const companyId = await getTenantCompanyId(req.user);
         const isManager = isTeamManagerOrAdmin(req.user);
+        const { sanitizeCustomFields } = require('../utils/customFieldSanitizer');
+        const body = { ...(req.body || {}) };
+        delete body._id;
+        delete body.tenantCompany;
+        delete body.createdBy;
+        delete body.isDeleted;
+        if (body.customFields !== undefined) {
+            body.customFields = sanitizeCustomFields(body.customFields);
+        }
         const dealData = {
-            ...(req.body || {}),
-            ...(companyId ? { tenantCompany: companyId } : {}),
+            ...body,
+            tenantCompany: companyId || null,
             createdBy: req.user._id,
-            assignedTo: isManager ? (req.body?.assignedTo || req.user._id) : req.user._id
+            assignedTo: isManager ? (body.assignedTo || req.user._id) : req.user._id
         };
 
         const deal = await Deal.create(dealData);
@@ -169,11 +178,15 @@ exports.updateDeal = async (req, res) => {
             return res.status(403).json({ success: false, message: 'Access denied' });
         }
 
+        const { sanitizeCustomFields } = require('../utils/customFieldSanitizer');
         const safeUpdates = { ...(req.body || {}) };
         delete safeUpdates.tenantCompany;
         delete safeUpdates.createdBy;
         delete safeUpdates.isDeleted;
         delete safeUpdates._id;
+        if (Object.prototype.hasOwnProperty.call(safeUpdates, 'customFields')) {
+            safeUpdates.customFields = sanitizeCustomFields(safeUpdates.customFields);
+        }
         if (!isTeamManagerOrAdmin(req.user)) {
             delete safeUpdates.assignedTo;
         }

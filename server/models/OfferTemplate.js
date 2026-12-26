@@ -1,10 +1,15 @@
 const mongoose = require('mongoose');
 
 const offerTemplateSchema = new mongoose.Schema({
+    company: {
+        type: mongoose.Schema.Types.ObjectId,
+        ref: 'Company',
+        default: null,
+        index: true,
+    },
     name: {
         type: String,
         required: true,
-        unique: true,
     },
     description: String,
     htmlContent: {

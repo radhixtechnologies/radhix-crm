@@ -302,6 +302,14 @@ exports.getSalesSummary = async (req, res) => {
       monthRanges.push({ monthStart, monthEnd });
     }
 
+    // Tenant-scope & exclude soft-deleted records so dashboard reconciles with Sales/Finance
+    const [leadScope, dealScope, invoiceScope] = await Promise.all([
+      applyTenantScope({ isDeleted: { $ne: true } }, req.user, 'lead'),
+      applyTenantScope({ isDeleted: { $ne: true } }, req.user, 'deal'),
+      applyTenantScope({}, req.user, 'default'),
+    ]);
+    const andScope = (scope, extra) => (Object.keys(scope).length ? { $and: [scope, extra] } : extra);
+
     // Run parallel queries
     const [
       totalLeads,
@@ -319,16 +327,17 @@ exports.getSalesSummary = async (req, res) => {
       upcomingDeals,
       leadTrendData,
     ] = await Promise.all([
-      Lead.countDocuments(),
-      Lead.countDocuments({ status: 'new' }),
-      Lead.countDocuments({ status: 'contacted' }),
-      Lead.countDocuments({ status: 'qualified' }),
-      Lead.countDocuments({ status: 'won' }),
+      Lead.countDocuments(leadScope),
+      Lead.countDocuments(andScope(leadScope, { status: 'new' })),
+      Lead.countDocuments(andScope(leadScope, { status: 'contacted' })),
+      Lead.countDocuments(andScope(leadScope, { status: 'qualified' })),
+      Lead.countDocuments(andScope(leadScope, { status: { $in: ['won', 'converted'] } })),
       Deal.aggregate([
+        { $match: dealScope },
         { $group: { _id: '$stage', count: { $sum: 1 }, totalValue: { $sum: '$value' } } },
       ]),
       Deal.aggregate([
-        { $match: { stage: 'closed-won' } },
+        { $match: andScope(dealScope, { stage: 'closed-won' }) },
         {
           $group: {
             _id: '$assignedTo',
@@ -347,16 +356,16 @@ exports.getSalesSummary = async (req, res) => {
           },
         },
       ]),
-      Deal.countDocuments({ stage: 'proposal-sent' }),
-      Deal.countDocuments({ stage: 'negotiation' }),
-      Invoice.countDocuments({ status: { $in: ['paid', 'pending', 'sent'] } }),
+      Deal.countDocuments(andScope(dealScope, { stage: 'proposal-sent' })),
+      Deal.countDocuments(andScope(dealScope, { stage: 'negotiation' })),
+      Invoice.countDocuments(andScope(invoiceScope, { status: { $in: ['paid', 'partially-paid', 'pending', 'sent'] } })),
       Invoice.aggregate([
-        { $match: { status: 'paid' } },
+        { $match: andScope(invoiceScope, { status: { $in: ['paid', 'Paid'] } }) },
         { $unwind: '$items' },
         { $group: { _id: null, total: { $sum: '$items.quantity' } } },
       ]),
       Invoice.aggregate([
-        { $match: { status: 'paid' } },
+        { $match: andScope(invoiceScope, { status: { $in: ['paid', 'Paid'] } }) },
         { $unwind: '$items' },
         {
           $group: {
@@ -368,19 +377,19 @@ exports.getSalesSummary = async (req, res) => {
         { $sort: { sales: -1 } },
         { $limit: 5 },
       ]),
-      Deal.find({
+      Deal.find(andScope(dealScope, {
         expectedCloseDate: { $gte: new Date(now.getFullYear(), now.getMonth(), 1), $lt: threeMonthsAhead },
         status: 'open',
-      }).select('expectedCloseDate value probability').lean(),
+      })).select('expectedCloseDate value probability').lean(),
       Promise.all(
         monthRanges.map(async (r) => {
           const [nLeads, wLeads, lLeads] = await Promise.all([
-            Lead.countDocuments({ createdAt: { $gte: r.monthStart, $lt: r.monthEnd } }),
-            Lead.countDocuments({ status: 'won', updatedAt: { $gte: r.monthStart, $lt: r.monthEnd } }),
-            Lead.countDocuments({ status: 'lost', updatedAt: { $gte: r.monthStart, $lt: r.monthEnd } }),
+            Lead.countDocuments(andScope(leadScope, { createdAt: { $gte: r.monthStart, $lt: r.monthEnd } })),
+            Lead.countDocuments(andScope(leadScope, { status: { $in: ['won', 'converted'] }, updatedAt: { $gte: r.monthStart, $lt: r.monthEnd } })),
+            Lead.countDocuments(andScope(leadScope, { status: 'lost', updatedAt: { $gte: r.monthStart, $lt: r.monthEnd } })),
           ]);
           return {
-            month: r.monthStart.toLocaleDateString('en-US', { month: 'short' }),
+            month: r.monthStart.toLocaleDateString('en-IN', { month: 'short' }),
             new: nLeads,
             loyal: wLeads,
             lost: lLeads,

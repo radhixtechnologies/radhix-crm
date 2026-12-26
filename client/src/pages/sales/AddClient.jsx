@@ -3,6 +3,7 @@ import { useNavigate, useParams } from 'react-router-dom';
 import { FiArrowLeft } from 'react-icons/fi';
 import { salesService } from '../../services/salesService';
 import Loader from '../../components/common/Loader';
+import CustomFieldsSection from '../../components/common/CustomFieldsSection';
 import { toast } from '../../utils/toast';
 import '../../styles/sales/lead-form.css';
 
@@ -29,6 +30,7 @@ const AddClient = () => {
       country: 'India',
     },
     status: 'active',
+    customFields: {},
   });
 
   useEffect(() => {
@@ -55,6 +57,7 @@ const AddClient = () => {
             country: c.address?.country || 'India',
           },
           status: c.status || 'active',
+          customFields: c.customFields && typeof c.customFields === 'object' ? c.customFields : {},
         });
       })
       .catch((err) => console.error('Error loading client:', err))
@@ -271,6 +274,11 @@ const AddClient = () => {
                 onChange={(e) => updateAddress('country', e.target.value)}
               />
             </div>
+            <CustomFieldsSection
+              entityType="client"
+              values={formData.customFields}
+              onChange={(next) => setFormData((prev) => ({ ...prev, customFields: next }))}
+            />
           </div>
 
           <div className="form-actions">

@@ -103,14 +103,14 @@ const ExpenseDetail = () => {
   };
 
   const formatCurrency = (amount) => {
-    return new Intl.NumberFormat('en-US', {
+    return new Intl.NumberFormat('en-IN', {
       style: 'currency',
       currency: 'INR'
     }).format(amount || 0);
   };
 
   const formatDate = (date) => {
-    return new Date(date).toLocaleDateString('en-US', {
+    return new Date(date).toLocaleDateString('en-IN', {
       year: 'numeric',
       month: 'short',
       day: 'numeric'
@@ -358,7 +358,7 @@ const ExpenseDetail = () => {
                     Created At
                   </span>
                   <span className="info-list-value">
-                    {new Date(expense.createdAt).toLocaleDateString('en-US', {
+                    {new Date(expense.createdAt).toLocaleDateString('en-IN', {
                       year: 'numeric',
                       month: 'short',
                       day: 'numeric',
@@ -383,7 +383,7 @@ const ExpenseDetail = () => {
                       Last Updated
                     </span>
                     <span className="info-list-value">
-                      {new Date(expense.updatedAt).toLocaleDateString('en-US', {
+                      {new Date(expense.updatedAt).toLocaleDateString('en-IN', {
                         year: 'numeric',
                         month: 'short',
                         day: 'numeric',

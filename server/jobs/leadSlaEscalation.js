@@ -3,8 +3,16 @@ const Lead = require('../models/Lead');
 const Employee = require('../models/Employee');
 const Notification = require('../models/Notification');
 const { recordLeadRemarkAndFollowUp } = require('../utils/followUpSync');
+const { isWorkingDay, toIstParts } = require('../utils/businessHours');
 
-const runLeadSlaEscalation = async () => {
+const isWithinBusinessWindow = (now = new Date(), company = {}) => {
+  const holidays = Array.isArray(company.leadRouting?.holidays) ? company.leadRouting.holidays : [];
+  if (!isWorkingDay(now, { holidays })) return false;
+  const { minutes } = toIstParts(now);
+  return minutes >= 9 * 60 + 30 && minutes <= 19 * 60;
+};
+
+const runLeadSlaEscalation = async (now = new Date()) => {
   const companies = await Company.find({ 'leadRouting.slaAutoReassignEnabled': true }).lean();
   if (!companies.length) return { checkedCompanies: 0, reassigned: 0 };
 
@@ -12,8 +20,9 @@ const runLeadSlaEscalation = async () => {
 
   for (const company of companies) {
     try {
+      if (!isWithinBusinessWindow(now, company)) continue;
       const slaHours = Math.min(72, Math.max(1, Number(company.leadRouting?.slaHours) || 4));
-      const cutoff = new Date(Date.now() - slaHours * 3600000);
+      const cutoff = new Date(now.getTime() - slaHours * 3600000);
 
       const salesPool = await Employee.find({
         company: company._id,

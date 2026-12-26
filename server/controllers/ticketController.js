@@ -179,7 +179,7 @@ exports.createTicket = async (req, res) => {
         }
 
         // Verify contact exists within tenant
-        const contactExists = await Contact.findOne(await applyTenantScope({ _id: contact }, req.user, 'default'));
+        const contactExists = await Contact.findOne(await applyTenantScope({ _id: contact }, req.user, 'contact'));
         if (!contactExists) {
             console.log('❌ Contact not found:', contact);
             return res.status(400).json({

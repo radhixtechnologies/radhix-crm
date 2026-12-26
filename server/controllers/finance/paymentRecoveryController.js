@@ -76,7 +76,7 @@ exports.getRecoveryQueue = async (req, res) => {
     };
 
     const invoices = await Invoice.find(filter)
-      .populate('client', 'name companyName email phone')
+      .populate('client', 'name company email phone')
       .sort({ dueDate: 1 })
       .limit(250)
       .lean();
@@ -97,7 +97,7 @@ exports.getRecoveryQueue = async (req, res) => {
           note: `Inv ${inv.invoiceNumber}`,
           ref: inv.invoiceNumber,
         });
-        const clientName = inv.client?.companyName || inv.client?.name || inv.billedTo?.name || 'Client';
+        const clientName = inv.client?.company || inv.client?.name || inv.billedTo?.name || 'Client';
         const clientPhone = (inv.client?.phone || '').replace(/\D/g, '');
         const whatsappMessage = buildWhatsappRecoveryText({
           invoice: inv,

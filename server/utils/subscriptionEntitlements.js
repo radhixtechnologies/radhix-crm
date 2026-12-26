@@ -55,9 +55,36 @@ const isPlanSuiteAllowed = (company, suiteId) => {
     (selectedSuites.length === 0 && String(company?.industry || '').toLowerCase().trim() === target);
 };
 
+const DEFAULT_GRACE_DAYS = 3;
+
+const getDunningState = (subscription, now = new Date()) => {
+  if (!subscription) return { state: 'expired', daysPastDue: 0, graceDaysLeft: 0 };
+  const status = String(subscription.status || 'trial').toLowerCase();
+  const expiry = status === 'trial' ? subscription.trialEndsAt : subscription.currentPeriodEnd;
+  const expiryDate = expiry ? new Date(expiry) : null;
+  if (!expiryDate || Number.isNaN(expiryDate.getTime())) {
+    return { state: 'expired', daysPastDue: 0, graceDaysLeft: 0 };
+  }
+  if (['canceled', 'cancelled'].includes(status)) {
+    return { state: 'suspended', daysPastDue: 0, graceDaysLeft: 0 };
+  }
+  const diffMs = expiryDate.getTime() - now.getTime();
+  if (diffMs > 0) {
+    return { state: 'active', daysPastDue: 0, graceDaysLeft: 0, daysRemaining: Math.ceil(diffMs / 86400000) };
+  }
+  const graceDays = Number(subscription.graceDays ?? DEFAULT_GRACE_DAYS);
+  const daysPastDue = Math.floor(Math.abs(diffMs) / 86400000);
+  if (daysPastDue < graceDays) {
+    return { state: 'grace', daysPastDue, graceDaysLeft: graceDays - daysPastDue };
+  }
+  return { state: 'expired', daysPastDue, graceDaysLeft: 0 };
+};
+
 module.exports = {
   INDUSTRY_SUITE_IDS,
+  DEFAULT_GRACE_DAYS,
   isSubscriptionCurrent,
+  getDunningState,
   isPlanModuleAllowed,
   isPlanSuiteAllowed,
 };

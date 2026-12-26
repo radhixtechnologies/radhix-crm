@@ -83,11 +83,11 @@ const ActivitySection = ({ relatedTo, activeTab = 'activities', leadNotes = [], 
         tomorrow.setDate(tomorrow.getDate() + 1);
 
         if (d.toDateString() === today.toDateString()) {
-            return `Today at ${d.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' })}`;
+            return `Today at ${d.toLocaleTimeString('en-IN', { hour: 'numeric', minute: '2-digit' })}`;
         } else if (d.toDateString() === tomorrow.toDateString()) {
-            return `Tomorrow at ${d.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' })}`;
+            return `Tomorrow at ${d.toLocaleTimeString('en-IN', { hour: 'numeric', minute: '2-digit' })}`;
         } else {
-            return d.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' }) + ' at ' + d.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' });
+            return d.toLocaleDateString('en-IN', { month: 'short', day: 'numeric', year: 'numeric' }) + ' at ' + d.toLocaleTimeString('en-IN', { hour: 'numeric', minute: '2-digit' });
         }
     };
 

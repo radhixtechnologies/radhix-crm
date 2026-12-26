@@ -2,6 +2,7 @@ import { useState, useEffect, useCallback } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import { FiArrowLeft, FiEdit2, FiSend, FiTrash2, FiMail, FiCheckCircle, FiClock } from 'react-icons/fi';
 import { marketingService } from '../../services/marketingService';
+import { toast } from '../../utils/toast';
 import Loader from '../../components/common/Loader';
 import { formatDate, formatNumber } from '../../utils/format';
 import '../../styles/marketing/email-marketing.css';
@@ -22,6 +23,7 @@ const EmailDetails = () => {
       }
     } catch (error) {
       console.error('Error loading email details:', error);
+      toast.error(error?.response?.data?.message || 'Failed to load email details.');
     } finally {
       setLoading(false);
     }
@@ -37,10 +39,12 @@ const EmailDetails = () => {
       const res = await marketingService.sendEmail(id);
       if (res.data?.success) {
         setEmail(res.data.data);
-        alert('Email campaign sent.');
+        toast.success(res.data.message || 'Email campaign sent!');
+      } else {
+        toast.error(res.data?.message || 'Failed to send email.');
       }
     } catch (error) {
-      alert(error.response?.data?.message || 'Failed to send email');
+      toast.error(error.response?.data?.message || 'Failed to send email');
     } finally {
       setActionLoading(false);
     }
@@ -51,10 +55,10 @@ const EmailDetails = () => {
     if (!testEmail || !testEmail.trim()) return;
     try {
       setActionLoading(true);
-      await marketingService.sendTestEmail(id, testEmail.trim());
-      alert(`Test email queued for ${testEmail.trim()}`);
+      const res = await marketingService.sendTestEmail(id, testEmail.trim());
+      toast.success(res.data?.message || `Test email sent to ${testEmail.trim()}`);
     } catch (error) {
-      alert(error.response?.data?.message || 'Failed to send test email');
+      toast.error(error.response?.data?.message || 'Failed to send test email');
     } finally {
       setActionLoading(false);
     }
@@ -65,9 +69,10 @@ const EmailDetails = () => {
     try {
       setActionLoading(true);
       await marketingService.deleteEmail(id);
+      toast.success('Email campaign deleted.');
       navigate('/marketing/emails');
     } catch (error) {
-      alert(error.response?.data?.message || 'Failed to delete email');
+      toast.error(error.response?.data?.message || 'Failed to delete email');
       setActionLoading(false);
     }
   };

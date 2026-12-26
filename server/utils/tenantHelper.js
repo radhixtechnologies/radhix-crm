@@ -294,12 +294,18 @@ async function applyTenantScope(query = {}, user, modelType = 'default') {
     tenantCondition = {
       $or: [
         { tenantCompany: compObjId },
-        { company: compObjId },
         { createdBy: { $in: userIds } },
         ...(assigneeScope.length ? [{ assignedTo: { $in: assigneeScope } }] : []),
       ],
     };
-  } else if (modelType === 'vendor' || modelType === 'quotation' || modelType === 'proposal') {
+  } else if (
+    modelType === 'vendor' ||
+    modelType === 'quotation' ||
+    modelType === 'proposal' ||
+    modelType === 'contract' ||
+    modelType === 'partner' ||
+    modelType === 'freelancer'
+  ) {
     tenantCondition = {
       $or: [
         { tenantCompany: compObjId },

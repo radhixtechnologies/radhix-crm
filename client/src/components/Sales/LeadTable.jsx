@@ -117,8 +117,9 @@ const LeadTable = ({
   };
 
   const confirmDelete = async () => {
-    if (deleteModal.lead) {
-      await onDelete(deleteModal.lead._id);
+    if (!deleteModal.lead) return;
+    const ok = await onDelete(deleteModal.lead._id);
+    if (ok !== false) {
       setDeleteModal({ open: false, lead: null });
     }
   };

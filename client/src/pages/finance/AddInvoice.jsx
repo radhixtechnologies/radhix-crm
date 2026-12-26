@@ -2,6 +2,7 @@ import { useState, useEffect, useCallback } from 'react';
 import { useNavigate, useParams, useLocation } from 'react-router-dom';
 import { FiArrowLeft } from 'react-icons/fi';
 import { financeService } from '../../services/financeService';
+import { toast } from '../../utils/toast';
 import InvoiceForm from '../../components/Finance/InvoiceForm';
 import Loader from '../../components/common/Loader';
 import '../../styles/finance/invoice-form-modern.css';
@@ -23,7 +24,7 @@ const AddInvoice = () => {
       }
     } catch (error) {
       console.error('Error fetching invoice:', error);
-      alert('Failed to load invoice');
+      toast.error(error?.response?.data?.message || 'Failed to load invoice');
       navigate('/finance/invoices');
     } finally {
       setInitialLoading(false);
@@ -50,6 +51,12 @@ const AddInvoice = () => {
         notes: `Generated from Deal: ${deal.name || deal.title}`
       };
       setInvoice(prefilledData);
+    } else if (location.state?.client) {
+      const c = location.state.client;
+      setInvoice({
+        client: typeof c === 'object' ? (c._id || '') : c,
+        notes: '',
+      });
     }
   }, [fetchInvoice, id, isEditMode, location.state]);
 
@@ -57,8 +64,10 @@ const AddInvoice = () => {
     try {
       if (isEditMode) {
         await financeService.updateInvoice(id, data);
+        toast.success('Invoice updated successfully!');
       } else {
         await financeService.createInvoice(data);
+        toast.success('Invoice created successfully!');
       }
       navigate('/finance/invoices');
     } catch (error) {

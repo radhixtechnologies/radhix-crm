@@ -8,6 +8,7 @@ import Modal from '../../components/common/Modal';
 import EmployeeForm from '../../components/Employees/EditEmployeeForm';
 import ResetUserPasswordModal from '../../components/common/ResetUserPasswordModal';
 import { formatDate, formatCurrency } from '../../utils/format';
+import { toast } from '../../utils/toast';
 import {
   FiUser, FiBriefcase, FiMapPin, FiMail, FiPhone, FiCalendar,
   FiFileText, FiClock, FiCheckCircle, FiDollarSign, FiPackage,
@@ -34,6 +35,8 @@ const EmployeeProfile = () => {
 
   // Modal States
   const [modals, setModals] = useState({ edit: false, doc: false, skill: false });
+  const [docForm, setDocForm] = useState({ name: '', type: 'other', file: null, url: '' });
+  const [uploadingDoc, setUploadingDoc] = useState(false);
   const [, setForms] = useState({
     profile: {},
     doc: { name: '', url: '', type: 'other' },
@@ -133,7 +136,7 @@ const EmployeeProfile = () => {
   useEffect(() => {
     if (authLoading) return;
     fetchEmployee();
-  }, [profileId, authLoading, user._id, fetchEmployee]);
+  }, [profileId, authLoading, user?._id, fetchEmployee]);
 
   const fetchRelatedData = useCallback(async () => {
     if (!employee) return;
@@ -146,14 +149,16 @@ const EmployeeProfile = () => {
         employeeService.getAttendance(employeeId, { startDate: new Date(Date.now() - 30 * 24 * 60 * 60 * 1000).toISOString(), endDate: new Date().toISOString() }),
         employeeService.getLeaves(),
         employeeService.getTasks(),
-        employeeService.getAssets({ employeeId })
+        employeeService.getAssets({ employeeId }),
+        employeeService.getSalarySlips({ employeeId })
       ]);
 
       const newData = {};
-      if (responses[0].status === 'fulfilled' && responses[0].value.data.success) newData.attendance = responses[0].value.data.data.slice(0, 5);
-      if (responses[1].status === 'fulfilled' && responses[1].value.data.success) newData.leaves = responses[1].value.data.data.filter(l => l.employee?._id === employeeId).slice(0, 5);
-      if (responses[2].status === 'fulfilled' && responses[2].value.data.success) newData.tasks = responses[2].value.data.data.filter(t => t.assignedTo?._id === employeeId).slice(0, 5);
-      if (responses[3].status === 'fulfilled' && responses[3].value.data.success) newData.assets = responses[3].value.data.data;
+      if (responses[0].status === 'fulfilled' && responses[0].value.data.success) newData.attendance = (responses[0].value.data.data || []).slice(0, 10);
+      if (responses[1].status === 'fulfilled' && responses[1].value.data.success) newData.leaves = (responses[1].value.data.data || []).filter(l => (l.employee?._id || l.employee) === employeeId).slice(0, 10);
+      if (responses[2].status === 'fulfilled' && responses[2].value.data.success) newData.tasks = (responses[2].value.data.data || []).filter(t => (t.assignedTo?._id || t.assignedTo) === employeeId).slice(0, 10);
+      if (responses[3].status === 'fulfilled' && responses[3].value.data.success) newData.assets = responses[3].value.data.data || [];
+      if (responses[4].status === 'fulfilled' && responses[4].value.data.success) newData.payroll = (responses[4].value.data.data || []).slice(0, 12);
 
       setData(prev => ({ ...prev, ...newData }));
     } catch (e) { console.error(e); }
@@ -535,15 +540,79 @@ const EmployeeProfile = () => {
                     <td><span className={a.status === 'present' ? 'status-active' : 'status-inactive'}>{a.status}</span></td>
                   </tr>
                 ))}
+                {(!data.attendance || data.attendance.length === 0) && (
+                  <tr><td colSpan="4" style={{ textAlign: 'center', color: '#999' }}>No recent attendance records</td></tr>
+                )}
               </tbody>
             </table>
           </div>
         )}
 
-        {['leaves', 'assets', 'payroll'].includes(activeTab) && (
-          <div className="ep-card" style={{ textAlign: 'center', padding: '40px' }}>
-            <FiLayers style={{ fontSize: '32px', color: '#ccc', marginBottom: '16px' }} />
-            <p style={{ color: '#666' }}>Detailed view for <strong>{activeTab}</strong> component.</p>
+        {activeTab === 'leaves' && (
+          <div className="ep-card">
+            <div className="ep-card-header"><div className="ep-card-title">Leave History</div></div>
+            <table className="ep-table">
+              <thead><tr><th>Type</th><th>From</th><th>To</th><th>Days</th><th>Status</th></tr></thead>
+              <tbody>
+                {(data.leaves || []).map((lv) => (
+                  <tr key={lv._id}>
+                    <td style={{ textTransform: 'capitalize' }}>{lv.type || lv.leaveType || 'Leave'}</td>
+                    <td>{formatDate(lv.startDate || lv.fromDate)}</td>
+                    <td>{formatDate(lv.endDate || lv.toDate)}</td>
+                    <td>{lv.days ?? lv.numberOfDays ?? '-'}</td>
+                    <td><span className={lv.status === 'approved' ? 'status-active' : 'status-inactive'}>{lv.status || 'pending'}</span></td>
+                  </tr>
+                ))}
+                {(!data.leaves || data.leaves.length === 0) && (
+                  <tr><td colSpan="5" style={{ textAlign: 'center', color: '#999' }}>No leave requests found</td></tr>
+                )}
+              </tbody>
+            </table>
+          </div>
+        )}
+
+        {activeTab === 'assets' && (
+          <div className="ep-card">
+            <div className="ep-card-header"><div className="ep-card-title">Assigned Assets</div></div>
+            <table className="ep-table">
+              <thead><tr><th>Asset</th><th>Category</th><th>Serial / Tag</th><th>Status</th></tr></thead>
+              <tbody>
+                {(data.assets || []).map((asset) => (
+                  <tr key={asset._id}>
+                    <td>{asset.name || asset.assetName || 'Asset'}</td>
+                    <td style={{ textTransform: 'capitalize' }}>{asset.category || asset.type || '-'}</td>
+                    <td>{asset.serialNumber || asset.assetTag || '-'}</td>
+                    <td><span className="status-active">{asset.status || 'assigned'}</span></td>
+                  </tr>
+                ))}
+                {(!data.assets || data.assets.length === 0) && (
+                  <tr><td colSpan="4" style={{ textAlign: 'center', color: '#999' }}>No assets assigned to this profile</td></tr>
+                )}
+              </tbody>
+            </table>
+          </div>
+        )}
+
+        {activeTab === 'payroll' && (
+          <div className="ep-card">
+            <div className="ep-card-header"><div className="ep-card-title">Salary Slips &amp; Payroll</div></div>
+            <table className="ep-table">
+              <thead><tr><th>Period</th><th>Gross</th><th>Deductions</th><th>Net Pay</th><th>Status</th></tr></thead>
+              <tbody>
+                {(data.payroll || []).map((slip) => (
+                  <tr key={slip._id}>
+                    <td>{slip.month}/{slip.year}</td>
+                    <td>₹{Number(slip.grossSalary ?? slip.basicSalary ?? 0).toLocaleString('en-IN')}</td>
+                    <td>₹{Number(slip.deductions ?? 0).toLocaleString('en-IN')}</td>
+                    <td><strong>₹{Number(slip.netSalary ?? 0).toLocaleString('en-IN')}</strong></td>
+                    <td><span className={slip.status === 'paid' ? 'status-active' : 'status-inactive'}>{slip.status || 'processed'}</span></td>
+                  </tr>
+                ))}
+                {(!data.payroll || data.payroll.length === 0) && (
+                  <tr><td colSpan="5" style={{ textAlign: 'center', color: '#999' }}>No salary slips generated yet</td></tr>
+                )}
+              </tbody>
+            </table>
           </div>
         )}
 
@@ -569,6 +638,115 @@ const EmployeeProfile = () => {
           role: employee.user.role,
         } : null}
       />
+
+      <Modal
+        isOpen={modals.doc}
+        onClose={() => !uploadingDoc && setModals((prev) => ({ ...prev, doc: false }))}
+        title="Upload Employee Document"
+        size="md"
+      >
+        <form
+          onSubmit={async (e) => {
+            e.preventDefault();
+            if (!docForm.name.trim()) {
+              toast.warning('Please enter a document name.');
+              return;
+            }
+            if (!docForm.file && !docForm.url.trim()) {
+              toast.warning('Please attach a file or paste a document link.');
+              return;
+            }
+            const targetEmpId = employee?._id;
+            if (!targetEmpId || targetEmpId === user?._id) {
+              toast.error('Please ensure a valid employee profile exists before uploading documents.');
+              return;
+            }
+            setUploadingDoc(true);
+            try {
+              if (docForm.file && typeof employeeService.addDocumentWithFile === 'function') {
+                const fd = new FormData();
+                fd.append('name', docForm.name.trim());
+                fd.append('type', docForm.type);
+                fd.append('file', docForm.file);
+                await employeeService.addDocumentWithFile(targetEmpId, fd);
+              } else {
+                await employeeService.addDocument(targetEmpId, {
+                  name: docForm.name.trim(),
+                  type: docForm.type,
+                  url: docForm.url.trim(),
+                });
+              }
+              toast.success(`Document "${docForm.name.trim()}" uploaded!`);
+              setDocForm({ name: '', type: 'other', file: null, url: '' });
+              setModals((prev) => ({ ...prev, doc: false }));
+              await fetchEmployee();
+            } catch (err) {
+              toast.error(err?.response?.data?.message || 'Failed to upload document.');
+            } finally {
+              setUploadingDoc(false);
+            }
+          }}
+          style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}
+        >
+          <div className="form-group">
+            <label>Document Name *</label>
+            <input
+              type="text"
+              className="form-input"
+              placeholder="e.g., Aadhaar Card, Offer Letter, PAN"
+              value={docForm.name}
+              onChange={(e) => setDocForm((p) => ({ ...p, name: e.target.value }))}
+              required
+            />
+          </div>
+          <div className="form-group">
+            <label>Category</label>
+            <select
+              className="form-select"
+              value={docForm.type}
+              onChange={(e) => setDocForm((p) => ({ ...p, type: e.target.value }))}
+            >
+              <option value="id">ID Proof</option>
+              <option value="contract">Contract / Offer</option>
+              <option value="education">Education</option>
+              <option value="payroll">Payroll / Bank</option>
+              <option value="other">Other</option>
+            </select>
+          </div>
+          <div className="form-group">
+            <label>Upload File (PDF / Image)</label>
+            <input
+              type="file"
+              className="form-input"
+              accept=".pdf,.png,.jpg,.jpeg,.doc,.docx"
+              onChange={(e) => setDocForm((p) => ({ ...p, file: e.target.files?.[0] || null }))}
+            />
+          </div>
+          <div className="form-group">
+            <label>Or Document URL</label>
+            <input
+              type="url"
+              className="form-input"
+              placeholder="https://..."
+              value={docForm.url}
+              onChange={(e) => setDocForm((p) => ({ ...p, url: e.target.value }))}
+            />
+          </div>
+          <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '10px' }}>
+            <button
+              type="button"
+              className="btn btn-secondary"
+              disabled={uploadingDoc}
+              onClick={() => setModals((prev) => ({ ...prev, doc: false }))}
+            >
+              Cancel
+            </button>
+            <button type="submit" className="btn btn-primary" disabled={uploadingDoc}>
+              {uploadingDoc ? 'Uploading...' : 'Save Document'}
+            </button>
+          </div>
+        </form>
+      </Modal>
 
     </div>
   );

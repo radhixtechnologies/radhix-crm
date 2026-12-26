@@ -42,7 +42,8 @@
   color: #64748b;
 }
 
-.pro-actions {
+.pro-actions,
+.pro-hero-actions {
   display: flex;
   flex-wrap: wrap;
   gap: 10px;
@@ -115,16 +116,21 @@
   margin-bottom: 20px;
 }
 
-.pro-kpi {
+.pro-kpi,
+.pro-kpi-card {
   background: #ffffff;
   border: 1px solid #e2e8f0;
   border-radius: 16px;
   padding: 16px 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
   box-shadow: 0 6px 18px rgba(15, 23, 42, 0.03);
   transition: transform 0.2s ease, box-shadow 0.2s ease;
 }
 
-.pro-kpi:hover {
+.pro-kpi:hover,
+.pro-kpi-card:hover {
   transform: translateY(-2px);
   box-shadow: 0 12px 28px rgba(15, 23, 42, 0.07);
 }
@@ -138,7 +144,8 @@
   gap: 6px;
 }
 
-.pro-kpi-val {
+.pro-kpi-val,
+.pro-kpi-value {
   margin-top: 8px;
   font-size: 24px;
   font-weight: 800;
@@ -258,12 +265,12 @@
   white-space: nowrap;
 }
 
-.pro-badge.green { background: #dcfce7; color: #166534; }
-.pro-badge.amber { background: #fef3c7; color: #92400e; }
-.pro-badge.red { background: #fee2e2; color: #991b1b; }
-.pro-badge.indigo { background: #e0e7ff; color: #3730a3; }
+.pro-badge.green, .pro-badge-success { background: #dcfce7; color: #166534; }
+.pro-badge.amber, .pro-badge-warning { background: #fef3c7; color: #92400e; }
+.pro-badge.red, .pro-badge-danger { background: #fee2e2; color: #991b1b; }
+.pro-badge.indigo, .pro-badge-info { background: #e0e7ff; color: #3730a3; }
 .pro-badge.sky { background: #e0f2fe; color: #075985; }
-.pro-badge.slate { background: #f1f5f9; color: #475569; }
+.pro-badge.slate, .pro-badge-neutral { background: #f1f5f9; color: #475569; }
 
 .pro-input,
 .pro-select,
@@ -471,6 +478,8 @@
 .dark .pro-card,
 [data-theme='dark'] .pro-kpi,
 .dark .pro-kpi,
+[data-theme='dark'] .pro-kpi-card,
+.dark .pro-kpi-card,
 [data-theme='dark'] .pro-modal,
 .dark .pro-modal,
 [data-theme='dark'] .pos-item-card,
@@ -484,6 +493,8 @@
 .dark .pro-hero-title,
 [data-theme='dark'] .pro-kpi-val,
 .dark .pro-kpi-val,
+[data-theme='dark'] .pro-kpi-value,
+.dark .pro-kpi-value,
 [data-theme='dark'] .pro-modal-head h3,
 .dark .pro-modal-head h3 {
   color: #f8fafc;
@@ -517,6 +528,59 @@
 .dark .re-floor-label {
   background: #1e293b;
   color: #cbd5e1;
+}
+
+/* Global mobile responsive polish across wide tables & headers */
+@media (max-width: 768px) {
+  .pro-page {
+    padding: 12px 10px 88px;
+  }
+  .pro-hero {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 12px;
+    padding: 16px;
+  }
+  .pro-actions,
+  .pro-hero-actions {
+    width: 100%;
+    flex-wrap: wrap;
+  }
+  .pro-actions .pro-btn,
+  .pro-hero-actions .pro-btn {
+    flex: 1 1 auto;
+    justify-content: center;
+  }
+  .pro-kpi-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px;
+  }
+  .pro-table-wrap {
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+  }
+  .pro-table th,
+  .pro-table td {
+    white-space: nowrap;
+    padding: 10px 10px;
+    font-size: 12.5px;
+  }
+  .tenant-actions-cell,
+  .table-actions,
+  .action-buttons {
+    flex-wrap: wrap !important;
+    gap: 6px !important;
+  }
+  .main-content {
+    padding-bottom: 84px;
+  }
+}
+
+/* Ensure overlay modals & drawers always render above sidebar rail & floating pills */
+.bh-modal-overlay,
+.wf-modal-backdrop,
+.modal-overlay {
+  z-index: 99999 !important;
 }
 
 @media (max-width: 960px) {

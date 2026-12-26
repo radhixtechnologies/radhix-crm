@@ -114,7 +114,7 @@ const EmployeeTimeline = () => {
       case 'transfer':
         return `Transferred from ${details.fromLocation || details.oldDepartment || 'Previous Location'} to ${details.toLocation || details.newDepartment || 'New Location'}`;
       case 'compensation_update':
-        return `Salary updated from ${details.oldSalary ? `$${details.oldSalary.toLocaleString()}` : 'Previous'} to ${details.newSalary ? `$${details.newSalary.toLocaleString()}` : 'New'}`;
+        return `Salary updated from ${details.oldSalary ? `₹${Number(details.oldSalary).toLocaleString('en-IN')}` : 'Previous'} to ${details.newSalary ? `₹${Number(details.newSalary).toLocaleString('en-IN')}` : 'New'}`;
       case 'role_change':
         return `Role changed from ${details.oldRole || 'Previous Role'} to ${details.newRole || 'New Role'}`;
       case 'department_change':

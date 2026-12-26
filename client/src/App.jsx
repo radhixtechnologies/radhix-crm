@@ -20,6 +20,8 @@ import NeedHelpWidget from './components/common/NeedHelpWidget';
 import PageSkeleton from './components/common/PageSkeleton';
 import WelcomeTourModal from './components/common/WelcomeTourModal';
 import SubscriptionBanner from './components/common/SubscriptionBanner';
+import PlatformBroadcastBanner from './components/common/PlatformBroadcastBanner';
+import KeyboardShortcutsModal from './components/common/KeyboardShortcutsModal';
 import OnboardingChecklist from './components/dashboard/OnboardingChecklist';
 
 // Auth
@@ -229,8 +231,47 @@ const SelfAssessment = lazy(() => import('./pages/hrm/Performance/SelfAssessment
 const ManagerReview = lazy(() => import('./pages/hrm/Performance/ManagerReview'));
 const GoalsList = lazy(() => import('./pages/hrm/Performance/GoalsList'));
 const OnboardingDashboard = lazy(() => import('./pages/hrm/Onboarding/OnboardingDashboard'));
+const OnboardingIndex = lazy(() => import('./pages/hrm/Onboarding/OnboardingIndex'));
 const OnboardingTasks = lazy(() => import('./pages/hrm/Onboarding/OnboardingTasks'));
 const NewHireChecklist = lazy(() => import('./pages/hrm/Onboarding/NewHireChecklist'));
+const OrgChartPage = lazy(() => import('./pages/hrm/OrgChartPage'));
+const AttendanceRegularizationsPage = lazy(() => import('./pages/hrm/AttendanceRegularizationsPage'));
+const RecycleBinPage = lazy(() => import('./pages/settings/RecycleBinPage'));
+const RolePermissionsPage = lazy(() => import('./pages/settings/RolePermissionsPage'));
+const LedgerPage = lazy(() => import('./pages/finance/LedgerPage'));
+const PurchaseOrdersPage = lazy(() => import('./pages/finance/PurchaseOrdersPage'));
+const LandingPagesHub = lazy(() => import('./pages/marketing/LandingPagesHub'));
+const PublicLandingMicrosite = lazy(() => import('./pages/public/PublicLandingMicrosite'));
+const DripSequencesPage = lazy(() => import('./pages/marketing/DripSequencesPage'));
+const SaasBillingHub = lazy(() => import('./pages/settings/SaasBillingHub'));
+const SsoSettingsPage = lazy(() => import('./pages/settings/SsoSettingsPage'));
+const CreditNotesPage = lazy(() => import('./pages/finance/CreditNotesPage'));
+const RecurringInvoicesPage = lazy(() => import('./pages/finance/RecurringInvoicesPage'));
+const MeetingLinksHub = lazy(() => import('./pages/sales/MeetingLinksHub'));
+const PublicMeetingBooking = lazy(() => import('./pages/public/PublicMeetingBooking'));
+const WarehousesPage = lazy(() => import('./pages/inventory/WarehousesPage'));
+const ApprovalRulesPage = lazy(() => import('./pages/approvals/ApprovalRulesPage'));
+const OmnichannelInboxPage = lazy(() => import('./pages/marketing/OmnichannelInboxPage'));
+const VisualWorkflowBuilder = lazy(() => import('./pages/automation/VisualWorkflowBuilder'));
+const CustomReportBuilderPage = lazy(() => import('./pages/reports/CustomReportBuilderPage'));
+const CustomerSuccessHub = lazy(() => import('./pages/sales/CustomerSuccessHub'));
+const PublicSurveyPage = lazy(() => import('./pages/public/PublicSurveyPage'));
+const KnowledgeBaseAdmin = lazy(() => import('./pages/support/KnowledgeBaseAdmin'));
+const PublicKnowledgeBase = lazy(() => import('./pages/public/PublicKnowledgeBase'));
+const BankReconciliationPage = lazy(() => import('./pages/finance/BankReconciliationPage'));
+const VendorPayablesPage = lazy(() => import('./pages/finance/VendorPayablesPage'));
+const CommissionsHub = lazy(() => import('./pages/sales/CommissionsHub'));
+const PlatformFeatureFlagsPage = lazy(() => import('./pages/settings/PlatformFeatureFlagsPage'));
+const CallSummaryHub = lazy(() => import('./pages/sales/CallSummaryHub'));
+const CustomFieldsPage = lazy(() => import('./pages/settings/CustomFieldsPage'));
+const SavedViewsPage = lazy(() => import('./pages/settings/SavedViewsPage'));
+const DataCenterPage = lazy(() => import('./pages/settings/DataCenterPage'));
+const ReferralPortalPage = lazy(() => import('./pages/settings/ReferralPortalPage'));
+const RoasDashboardPage = lazy(() => import('./pages/marketing/RoasDashboardPage'));
+const RfqComparisonPage = lazy(() => import('./pages/finance/RfqComparisonPage'));
+const DocumentVaultPage = lazy(() => import('./pages/settings/DocumentVaultPage'));
+const ServiceJobsPage = lazy(() => import('./pages/operations/ServiceJobsPage'));
+const LmsHubPage = lazy(() => import('./pages/hrm/LmsHubPage'));
 const JobList = lazy(() => import('./pages/hrm/Recruitment/JobList'));
 const AddJob = lazy(() => import('./pages/hrm/Recruitment/AddJob'));
 const JobDetails = lazy(() => import('./pages/hrm/Recruitment/JobDetails'));
@@ -278,12 +319,14 @@ const Layout = ({ children }) => {
         <Navbar />
         <Breadcrumbs />
         <StageSync />
+        <PlatformBroadcastBanner />
         {home && <div ref={setSlot} />}
         <SubscriptionBanner>
           {home && <OnboardingChecklist />}
           {children}
         </SubscriptionBanner>
         <CommandPalette />
+        <KeyboardShortcutsModal />
         {!isOpen && <MobileDock openSidebar={openSidebar} />}
       </div>
     </div>
@@ -1404,6 +1447,350 @@ const AppRoutes = () => {
         }
       />
       <Route
+        path="/settings/recycle-bin"
+        element={
+          <ProtectedRoute allowedRoles={['super_admin', 'admin', 'sales_manager', 'hrm_admin', 'hrm_manager']}>
+            <Layout>
+              <RecycleBinPage />
+            </Layout>
+          </ProtectedRoute>
+        }
+      />
+      <Route
+        path="/settings/role-permissions"
+        element={
+          <ProtectedRoute allowedRoles={['super_admin', 'admin']}>
+            <Layout>
+              <RolePermissionsPage />
+            </Layout>
+          </ProtectedRoute>
+        }
+      />
+      <Route
+        path="/hrm/org-chart"
+        element={
+          <ProtectedRoute requiredModule="hrm">
+            <Layout>
+              <OrgChartPage />
+            </Layout>
+          </ProtectedRoute>
+        }
+      />
+      <Route
+        path="/hrm/attendance/regularizations"
+        element={
+          <ProtectedRoute requiredModule="employee">
+            <Layout>
+              <AttendanceRegularizationsPage />
+            </Layout>
+          </ProtectedRoute>
+        }
+      />
+      <Route
+        path="/finance/ledger"
+        element={
+          <ProtectedRoute requiredModule="finance">
+            <Layout>
+              <LedgerPage />
+            </Layout>
+          </ProtectedRoute>
+        }
+      />
+      <Route
+        path="/finance/purchase-orders"
+        element={
+          <ProtectedRoute requiredModule="finance">
+            <Layout>
+              <PurchaseOrdersPage />
+            </Layout>
+          </ProtectedRoute>
+        }
+      />
+      <Route
+        path="/marketing/landing-pages"
+        element={
+          <ProtectedRoute requiredModule="marketing">
+            <Layout>
+              <LandingPagesHub />
+            </Layout>
+          </ProtectedRoute>
+        }
+      />
+      <Route
+        path="/marketing/sequences"
+        element={
+          <ProtectedRoute requiredModule="marketing">
+            <Layout>
+              <DripSequencesPage />
+            </Layout>
+          </ProtectedRoute>
+        }
+      />
+      <Route path="/p/:slug" element={<PublicLandingMicrosite />} />
+      <Route path="/meet/:slug" element={<PublicMeetingBooking />} />
+      <Route path="/feedback/:token" element={<PublicSurveyPage />} />
+      <Route path="/kb" element={<PublicKnowledgeBase />} />
+      <Route
+        path="/sales/customer-success"
+        element={
+          <ProtectedRoute allowedRoles={['super_admin', 'admin', 'sales_manager', 'support_manager', 'accountant', 'finance_manager']}>
+            <Layout>
+              <CustomerSuccessHub />
+            </Layout>
+          </ProtectedRoute>
+        }
+      />
+      <Route
+        path="/support/knowledge-base"
+        element={
+          <ProtectedRoute allowedRoles={['super_admin', 'admin', 'support_manager', 'hrm_admin']}>
+            <Layout>
+              <KnowledgeBaseAdmin />
+            </Layout>
+          </ProtectedRoute>
+        }
+      />
+      <Route
+        path="/finance/bank-reconciliation"
+        element={
+          <ProtectedRoute requiredModule="finance">
+            <Layout>
+              <BankReconciliationPage />
+            </Layout>
+          </ProtectedRoute>
+        }
+      />
+      <Route
+        path="/finance/vendor-payables"
+        element={
+          <ProtectedRoute requiredModule="finance">
+            <Layout>
+              <VendorPayablesPage />
+            </Layout>
+          </ProtectedRoute>
+        }
+      />
+      <Route
+        path="/sales/commissions"
+        element={
+          <ProtectedRoute allowedRoles={['super_admin', 'admin', 'sales_manager', 'finance_manager']}>
+            <Layout>
+              <CommissionsHub />
+            </Layout>
+          </ProtectedRoute>
+        }
+      />
+      <Route
+        path="/super-admin/feature-flags"
+        element={
+          <ProtectedRoute allowedRoles={['super_admin']}>
+            <Layout>
+              <PlatformFeatureFlagsPage />
+            </Layout>
+          </ProtectedRoute>
+        }
+      />
+      <Route
+        path="/sales/call-summary"
+        element={
+          <ProtectedRoute allowedModules={['sales', 'marketing', 'support']}>
+            <Layout>
+              <CallSummaryHub />
+            </Layout>
+          </ProtectedRoute>
+        }
+      />
+      <Route
+        path="/settings/custom-fields"
+        element={
+          <ProtectedRoute allowedRoles={['super_admin', 'admin']}>
+            <Layout>
+              <CustomFieldsPage />
+            </Layout>
+          </ProtectedRoute>
+        }
+      />
+      <Route
+        path="/settings/saved-views"
+        element={
+          <ProtectedRoute>
+            <Layout>
+              <SavedViewsPage />
+            </Layout>
+          </ProtectedRoute>
+        }
+      />
+      <Route
+        path="/settings/data-center"
+        element={
+          <ProtectedRoute allowedRoles={['super_admin', 'admin']}>
+            <Layout>
+              <DataCenterPage />
+            </Layout>
+          </ProtectedRoute>
+        }
+      />
+      <Route
+        path="/settings/referrals"
+        element={
+          <ProtectedRoute>
+            <Layout>
+              <ReferralPortalPage />
+            </Layout>
+          </ProtectedRoute>
+        }
+      />
+      <Route
+        path="/marketing/roas"
+        element={
+          <ProtectedRoute requiredModule="marketing">
+            <Layout>
+              <RoasDashboardPage />
+            </Layout>
+          </ProtectedRoute>
+        }
+      />
+      <Route
+        path="/finance/rfq"
+        element={
+          <ProtectedRoute requiredModule="finance">
+            <Layout>
+              <RfqComparisonPage />
+            </Layout>
+          </ProtectedRoute>
+        }
+      />
+      <Route
+        path="/settings/document-vault"
+        element={
+          <ProtectedRoute allowedRoles={['super_admin', 'admin', 'finance_manager', 'hrm_admin', 'operations_manager']}>
+            <Layout>
+              <DocumentVaultPage />
+            </Layout>
+          </ProtectedRoute>
+        }
+      />
+      <Route
+        path="/operations/service-jobs"
+        element={
+          <ProtectedRoute allowedRoles={['super_admin', 'admin', 'operations_manager', 'sales_manager', 'employee', 'sales_employee']}>
+            <Layout>
+              <ServiceJobsPage />
+            </Layout>
+          </ProtectedRoute>
+        }
+      />
+      <Route
+        path="/hrm/lms"
+        element={
+          <ProtectedRoute>
+            <Layout>
+              <LmsHubPage />
+            </Layout>
+          </ProtectedRoute>
+        }
+      />
+      <Route
+        path="/settings/saas-billing"
+        element={
+          <ProtectedRoute allowedRoles={['super_admin', 'admin']}>
+            <Layout>
+              <SaasBillingHub />
+            </Layout>
+          </ProtectedRoute>
+        }
+      />
+      <Route
+        path="/settings/sso"
+        element={
+          <ProtectedRoute allowedRoles={['super_admin', 'admin']}>
+            <Layout>
+              <SsoSettingsPage />
+            </Layout>
+          </ProtectedRoute>
+        }
+      />
+      <Route
+        path="/finance/credit-notes"
+        element={
+          <ProtectedRoute requiredModule="finance">
+            <Layout>
+              <CreditNotesPage />
+            </Layout>
+          </ProtectedRoute>
+        }
+      />
+      <Route
+        path="/finance/recurring-invoices"
+        element={
+          <ProtectedRoute requiredModule="finance">
+            <Layout>
+              <RecurringInvoicesPage />
+            </Layout>
+          </ProtectedRoute>
+        }
+      />
+      <Route
+        path="/sales/meeting-links"
+        element={
+          <ProtectedRoute requiredModule="sales">
+            <Layout>
+              <MeetingLinksHub />
+            </Layout>
+          </ProtectedRoute>
+        }
+      />
+      <Route
+        path="/inventory/warehouses"
+        element={
+          <ProtectedRoute requiredModule="inventory">
+            <Layout>
+              <WarehousesPage />
+            </Layout>
+          </ProtectedRoute>
+        }
+      />
+      <Route
+        path="/approvals/rules"
+        element={
+          <ProtectedRoute allowedRoles={['super_admin', 'admin', 'hrm_admin', 'finance_manager']}>
+            <Layout>
+              <ApprovalRulesPage />
+            </Layout>
+          </ProtectedRoute>
+        }
+      />
+      <Route
+        path="/marketing/omnichannel"
+        element={
+          <ProtectedRoute allowedModules={['marketing', 'sales', 'support']}>
+            <Layout>
+              <OmnichannelInboxPage />
+            </Layout>
+          </ProtectedRoute>
+        }
+      />
+      <Route
+        path="/automation/builder"
+        element={
+          <ProtectedRoute allowedRoles={['super_admin', 'admin']}>
+            <Layout>
+              <VisualWorkflowBuilder />
+            </Layout>
+          </ProtectedRoute>
+        }
+      />
+      <Route
+        path="/reports/builder"
+        element={
+          <ProtectedRoute requiredModule="reports_analytics">
+            <Layout>
+              <CustomReportBuilderPage />
+            </Layout>
+          </ProtectedRoute>
+        }
+      />
+      <Route
         path="/activity-logs"
         element={
           <ProtectedRoute allowedRoles={['super_admin', 'admin', 'sales_manager']}>
@@ -1961,6 +2348,16 @@ const AppRoutes = () => {
         }
       />
       {/* HRM - Onboarding Routes */}
+      <Route
+        path="/hrm/onboarding"
+        element={
+          <ProtectedRoute requiredModule="hrm">
+            <Layout>
+              <OnboardingIndex />
+            </Layout>
+          </ProtectedRoute>
+        }
+      />
       <Route
         path="/hrm/onboarding/:employeeId/tasks"
         element={

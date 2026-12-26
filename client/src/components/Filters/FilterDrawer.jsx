@@ -266,7 +266,7 @@ const FilterDrawer = ({
                         handleFilterUpdate('salaryMin', min);
                         handleFilterUpdate('salaryMax', max);
                       }}
-                      formatValue={(val) => `$${val.toLocaleString()}`}
+                      formatValue={(val) => `₹${Number(val || 0).toLocaleString('en-IN')}`}
                       step={1000}
                     />
                   )}

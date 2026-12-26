@@ -1,4 +1,5 @@
 import { useState, useEffect } from 'react';
+import { createPortal } from 'react-dom';
 import {
   FiZap,
   FiPlus,
@@ -276,9 +277,9 @@ const WorkflowAutomation = () => {
       </div>
 
       {/* CREATE MODAL */}
-      {showCreateModal && (
+      {showCreateModal && createPortal(
         <div className="wf-modal-backdrop" onClick={() => setShowCreateModal(false)}>
-          <div className="wf-modal-box" onClick={(e) => e.stopPropagation()}>
+          <div className="wf-modal-box" onClick={(e) => e.stopPropagation()} role="dialog" aria-modal="true" aria-label="Create Automation Rule">
             <div className="wf-modal-header">
               <h3>Create Automation Rule</h3>
               <button className="wf-close-btn" onClick={() => setShowCreateModal(false)}>
@@ -386,7 +387,8 @@ const WorkflowAutomation = () => {
               </div>
             </form>
           </div>
-        </div>
+        </div>,
+        document.body
       )}
     </div>
   );

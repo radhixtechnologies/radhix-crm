@@ -1,5 +1,6 @@
-import { useState, useMemo } from 'react';
+import { useState, useMemo, useEffect } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
+import api from '../../services/api';
 import {
   FiCheck,
   FiBriefcase,
@@ -56,6 +57,16 @@ const Signup = () => {
     return INDUSTRIES.some((item) => item.id === q) ? q : 'general';
   }, [searchParams]);
 
+  const referralCode = useMemo(() => {
+    const ref = (searchParams.get('ref') || '').trim().toUpperCase();
+    return /^[A-Z0-9_-]{4,24}$/.test(ref) ? ref : '';
+  }, [searchParams]);
+
+  useEffect(() => {
+    if (!referralCode) return;
+    api.get(`/referrals/public/track/${encodeURIComponent(referralCode)}`).catch(() => {});
+  }, [referralCode]);
+
   const [form, setForm] = useState({
     companyName: '',
     ownerName: '',
@@ -67,6 +78,7 @@ const Signup = () => {
     password: '',
     seedSampleData: true,
     otp: '',
+    referralCode,
   });
   const [showPassword, setShowPassword] = useState(false);
   const [otpRequiredStep, setOtpRequiredStep] = useState(false);

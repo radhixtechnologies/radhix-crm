@@ -105,6 +105,10 @@ const Sidebar = ({ shortcutSlot }) => {
       if (activeModule !== 'my-workspace') setActiveModule('my-workspace');
       return;
     }
+    if (path === '/approvals/rules') {
+      if (activeModule !== 'settings') setActiveModule('settings');
+      return;
+    }
     if (path.startsWith('/projects') || path.startsWith('/approvals') || path.startsWith('/company')) {
       if (activeModule !== 'my-workspace') setActiveModule('my-workspace');
       return;
@@ -139,7 +143,7 @@ const Sidebar = ({ shortcutSlot }) => {
       if (activeModule !== 'sales') setActiveModule('sales');
     } else if (path.startsWith('/marketing')) {
       if (activeModule !== 'marketing') setActiveModule('marketing');
-    } else if (path.startsWith('/inventory') || path.startsWith('/support')) {
+    } else if (path.startsWith('/inventory') || path.startsWith('/support') || path.startsWith('/operations')) {
       if (activeModule !== 'operations') setActiveModule('operations');
     } else if (path.startsWith('/settings/branding')) {
       if (activeModule !== 'branding') setActiveModule('branding');
@@ -269,6 +273,7 @@ const Sidebar = ({ shortcutSlot }) => {
           { path: '/dashboard', label: 'Overview', icon: FiLayout },
           ...(isSuperAdmin ? [{ path: '/super-admin/cashflow', label: 'Deal Cashflow & Expenses', icon: FiCreditCard }] : []),
           ...(isSuperAdmin ? [{ path: '/super-admin/ops-health', label: 'Ops Health & Webhooks', icon: FiActivity }] : []),
+          ...(isSuperAdmin ? [{ path: '/super-admin/feature-flags', label: 'Flags & Broadcasts', icon: FiZap }] : []),
           ...(isSuperAdmin ? [{ path: '/industry-hub', label: 'Suites Hub', icon: FiLayers }] : []),
           { path: '/help', label: 'Help Center', icon: FiFileText },
           ...(canViewReports ? [{ path: '/reports', label: 'Reports & Analytics', icon: FiBarChart2 }] : []),
@@ -298,6 +303,8 @@ const Sidebar = ({ shortcutSlot }) => {
         subItems: [
           { path: '/employees/me', label: 'My Profile', icon: FiUser },
           { path: '/employees/my-attendance', label: 'My Attendance', icon: FiClock },
+          { path: '/hrm/attendance/regularizations', label: 'Regularisations', icon: FiCheckCircle },
+          { path: '/employees/assets', label: 'My Assets', icon: FiPackage },
           { path: '/employees/my-leaves', label: 'My Leaves', icon: FiCalendar },
           { path: '/employees/tasks', label: 'My Tasks', icon: FiCheckCircle },
           { path: '/projects', label: 'Projects', icon: FiBriefcase },
@@ -327,8 +334,12 @@ const Sidebar = ({ shortcutSlot }) => {
           { path: '/sales/targets', label: 'Targets & Briefing', icon: FiTarget },
           { path: '/sales/ai-copilot', label: 'AI Copilot & Scores', icon: FiCpu },
           { path: '/sales/ai-calling', label: 'AI Calling', icon: FiCpu },
+          { path: '/sales/call-summary', label: 'Call AI & Replies', icon: FiCpu },
+          { path: '/sales/customer-success', label: 'NPS & Health', icon: FiActivity },
+          ...(isManagerOrAdmin ? [{ path: '/sales/commissions', label: 'Commissions', icon: FiDollarSign }] : []),
           ...(isManagerOrAdmin ? [{ path: '/sales/routing', label: 'Routing & Portals', icon: FiRepeat }] : []),
           { path: '/sales/whatsapp-inbox', label: 'WhatsApp Inbox', icon: FaWhatsapp },
+          { path: '/sales/meeting-links', label: 'Meeting Links', icon: FiCalendar },
           { path: '/calendar', label: 'Calendar', icon: FiCalendar },
           { path: '/sales/pipeline', label: 'Pipeline', icon: FiBarChart2 },
           { path: '/sales/deals', label: 'Deals', icon: FiDollarSign },
@@ -352,8 +363,12 @@ const Sidebar = ({ shortcutSlot }) => {
         subItems: [
           { path: '/hrm', label: 'Dashboard', icon: FiLayout },
           { path: '/hrm/attendance', label: 'Attendance', icon: FiClock },
+          { path: '/hrm/attendance/regularizations', label: 'Regularisations', icon: FiCheckCircle },
           { path: '/hrm/leaves', label: 'Leaves', icon: FiCalendar },
           { path: '/hrm/directory', label: 'Directory', icon: FiUsers },
+          { path: '/hrm/org-chart', label: 'Org Chart', icon: FiLayers },
+          { path: '/hrm/onboarding', label: 'Onboarding', icon: FiCheckCircle },
+          { path: '/employees/assets', label: 'Assets', icon: FiPackage },
           ...(isAdmin || isSuperAdmin ? [{ path: '/hrm/timesheets', label: 'Timesheets', icon: FiFileText }] : []),
           { path: '/hrm/recruitment/jobs', label: 'Recruitment', icon: FiUsers },
           { path: '/hrm/performance', label: 'Performance', icon: FiTrendingUp },
@@ -362,6 +377,7 @@ const Sidebar = ({ shortcutSlot }) => {
             { path: '/admin/appraisal-cycles', label: 'Appraisal Cycles', icon: FiCalendar },
           ] : []),
           { path: '/hrm/training', label: 'Training', icon: FiFileText },
+          { path: '/hrm/lms', label: 'LMS & Certificates', icon: FiCheckCircle },
           { path: '/hrm/skills', label: 'Skills', icon: FiCheckCircle },
           { path: '/hrm/policies', label: 'Policies', icon: FiFileText },
           { path: '/hrm/exit', label: 'Exit Mgmt', icon: FiX },
@@ -377,9 +393,16 @@ const Sidebar = ({ shortcutSlot }) => {
         subItems: [
           { path: '/finance', label: 'Dashboard', icon: FiLayout },
           { path: '/finance/invoices', label: 'Invoices', icon: FiFileText },
+          { path: '/finance/recurring-invoices', label: 'Recurring Invoices', icon: FiRepeat },
+          { path: '/finance/credit-notes', label: 'Credit/Debit Notes', icon: FiFileText },
           { path: '/finance/payment-recovery', label: 'UPI & Recovery', icon: FiRepeat },
           { path: '/finance/payments', label: 'Payments', icon: FiCreditCard },
           { path: '/finance/expenses', label: 'Expenses', icon: FiShoppingBag },
+          { path: '/finance/purchase-orders', label: 'Purchase Orders', icon: FiFileText },
+          { path: '/finance/rfq', label: 'RFQ Comparison', icon: FiLayers },
+          { path: '/finance/vendor-payables', label: 'Vendor Bills & TDS', icon: FiBriefcase },
+          { path: '/finance/bank-reconciliation', label: 'Bank Reconciliation', icon: FiRepeat },
+          { path: '/finance/ledger', label: 'Ledger / Day Book', icon: FiLayers },
           { path: '/finance/payroll', label: 'Payroll', icon: FiCreditCard },
           { path: '/finance/salary-structures', label: 'Salary Structures', icon: FiDollarSign },
           ...(isAdmin || isSuperAdmin || user?.role?.slug === 'accountant' ? [
@@ -399,8 +422,12 @@ const Sidebar = ({ shortcutSlot }) => {
           { path: '/marketing/campaigns', label: 'Campaigns', icon: FiTarget },
           { path: '/marketing/whatsapp', label: 'WhatsApp', icon: FaWhatsapp },
           { path: '/marketing/whatsapp-inbox', label: 'Live Inbox', icon: FaWhatsapp },
+          { path: '/marketing/omnichannel', label: 'Omnichannel Inbox', icon: FiActivity },
           { path: '/marketing/emails', label: 'Emails', icon: FiMail },
           { path: '/marketing/segments', label: 'Segments', icon: FiUsers },
+          { path: '/marketing/landing-pages', label: 'Landing Pages', icon: FiGlobe },
+          { path: '/marketing/sequences', label: 'Drip Sequences', icon: FiZap },
+          { path: '/marketing/roas', label: 'Ad Spend & ROAS', icon: FiTrendingUp },
         ],
       },
       {
@@ -410,7 +437,10 @@ const Sidebar = ({ shortcutSlot }) => {
         access: isSuperAdmin || hasModuleAccess('inventory') || hasModuleAccess('support'),
         subItems: [
           { path: '/inventory/products', label: 'Inventory', icon: FiPackage, access: isSuperAdmin || hasModuleAccess('inventory') },
+          { path: '/inventory/warehouses', label: 'Warehouses', icon: FiLayers, access: isSuperAdmin || hasModuleAccess('inventory') },
+          { path: '/operations/service-jobs', label: 'Field Service / AMC', icon: FiClock, access: true },
           { path: '/support', label: 'Support', icon: FiCheckCircle, access: isSuperAdmin || hasModuleAccess('support') },
+          { path: '/support/knowledge-base', label: 'Knowledge Base', icon: FiFileText, access: isSuperAdmin || hasModuleAccess('support') || isCompanyAdmin },
         ].filter((item) => item.access),
       },
       {
@@ -420,6 +450,7 @@ const Sidebar = ({ shortcutSlot }) => {
         access: isSuperAdmin || hasModuleAccess('reports_analytics'),
         subItems: [
           { path: '/reports', label: 'Overview', icon: FiBarChart2 },
+          { path: '/reports/builder', label: 'Report Builder', icon: FiFileText },
         ],
       },
       {
@@ -474,6 +505,7 @@ const Sidebar = ({ shortcutSlot }) => {
         path: '/automation/workflows',
         subItems: [
           { path: '/automation/workflows', label: 'Workflow Rules', icon: FiZap },
+          { path: '/automation/builder', label: 'Visual Builder', icon: FiLayers },
         ],
       },
       {
@@ -484,7 +516,17 @@ const Sidebar = ({ shortcutSlot }) => {
         path: isSuperAdmin ? '/settings' : '/settings/audit-logs',
         subItems: [
           ...(isSuperAdmin ? [{ path: '/settings', label: 'System Settings', icon: FiSettings }] : []),
+          ...(isCompanyAdmin ? [{ path: '/settings/saas-billing', label: 'Quotas & Add-Ons', icon: FiCreditCard }] : []),
+          ...(isCompanyAdmin ? [{ path: '/settings/sso', label: 'SSO & Mobile', icon: FiKey }] : []),
+          ...(isCompanyAdmin ? [{ path: '/approvals/rules', label: 'Approval Rules', icon: FiShield }] : []),
           ...(isCompanyAdmin ? [{ path: '/settings/integrations', label: 'SMTP, API & Backups', icon: FiKey }] : []),
+          ...(isCompanyAdmin ? [{ path: '/settings/role-permissions', label: 'Role Permissions', icon: FiShield }] : []),
+          ...(isCompanyAdmin ? [{ path: '/settings/custom-fields', label: 'Custom Fields', icon: FiLayers }] : []),
+          { path: '/settings/saved-views', label: 'Saved Views', icon: FiTarget },
+          ...(isCompanyAdmin ? [{ path: '/settings/data-center', label: 'Data Export & Demo', icon: FiFileText }] : []),
+          ...(isCompanyAdmin ? [{ path: '/settings/document-vault', label: 'Document e-Vault', icon: FiShield }] : []),
+          { path: '/settings/referrals', label: 'Referral Portal', icon: FiTrendingUp },
+          { path: '/settings/recycle-bin', label: 'Recycle Bin', icon: FiRepeat },
           { path: '/settings/audit-logs', label: 'Audit Trail', icon: FiShield },
         ],
       },

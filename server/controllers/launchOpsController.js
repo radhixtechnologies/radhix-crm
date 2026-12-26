@@ -414,18 +414,23 @@ exports.replayWebhookLog = async (req, res) => {
       return res.status(400).json({ success: false, message: 'No replayable lead payload stored for this event.' });
     }
 
-    await intakeLeadWithRouting({
-      companyId: log.company || null,
-      sourceLabel: `Replay:${log.provider}`,
-      leadFields: {
-        name: String(log.replayPayload.name || 'Recovered Lead'),
-        email: String(log.replayPayload.email || ''),
-        phone: String(log.replayPayload.phone || ''),
-        company: String(log.replayPayload.company || ''),
-        source: 'webhook',
-        status: 'new',
-      },
-    });
+    if (log.provider === 'meta-ads' && log.replayPayload.leadgen_id) {
+      const { saveMetaLead } = require('./metaLeadWebhookController');
+      await saveMetaLead(log.replayPayload, log.replayPayload.page_id || '');
+    } else {
+      await intakeLeadWithRouting({
+        companyId: log.company || null,
+        sourceLabel: `Replay:${log.provider}`,
+        leadFields: {
+          name: String(log.replayPayload.name || 'Recovered Lead'),
+          email: String(log.replayPayload.email || ''),
+          phone: String(log.replayPayload.phone || ''),
+          company: String(log.replayPayload.company || ''),
+          source: 'webhook',
+          status: 'new',
+        },
+      });
+    }
 
     log.status = 'success';
     log.replayedAt = new Date();

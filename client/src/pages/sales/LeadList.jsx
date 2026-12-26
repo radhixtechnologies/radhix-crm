@@ -280,9 +280,14 @@ const LeadList = () => {
   };
 
   const handleDelete = async (id) => {
-    if (window.confirm('Are you sure you want to delete this lead?')) {
+    try {
       await salesService.deleteLead(id);
-      fetchLeads();
+      toast.success('Lead deleted successfully.');
+      await fetchLeads(false);
+      return true;
+    } catch (err) {
+      toast.error(err?.response?.data?.message || 'Failed to delete lead.');
+      return false;
     }
   };
 

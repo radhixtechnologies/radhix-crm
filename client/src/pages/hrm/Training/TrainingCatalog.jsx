@@ -4,6 +4,8 @@ import { useAuth } from '../../../context/AuthContext';
 import { FiSearch, FiBookOpen, FiUsers, FiCalendar, FiCheckCircle, FiClock, FiFilter, FiChevronDown, FiChevronUp, FiX, FiPlus } from 'react-icons/fi';
 import { useRef } from 'react';
 import { hrmService } from '../../../services/hrmService';
+import { toast } from '../../../utils/toast';
+import Modal from '../../../components/common/Modal';
 import Loader from '../../../components/common/Loader';
 import { formatDate } from '../../../utils/format';
 import '../../../styles/employee/employees.css';
@@ -150,24 +152,52 @@ const TrainingCatalog = () => {
     }
   };
 
-  const handleCreateTraining = async () => {
-    try {
-      const defaultTraining = {
-        title: 'New Training Program',
-        description: 'Description of the new training program.',
-        category: 'technical',
-        type: 'internal',
-        status: 'draft',
-        modules: []
-      };
+  const [createModalOpen, setCreateModalOpen] = useState(false);
+  const [creatingTraining, setCreatingTraining] = useState(false);
+  const [newTrainingForm, setNewTrainingForm] = useState({
+    title: '',
+    description: '',
+    category: 'technical',
+    type: 'internal',
+    status: 'draft',
+  });
 
-      const res = await hrmService.createTraining(defaultTraining);
-      if (res.data.success) {
+  const handleCreateTraining = () => {
+    setNewTrainingForm({
+      title: '',
+      description: '',
+      category: 'technical',
+      type: 'internal',
+      status: 'draft',
+    });
+    setCreateModalOpen(true);
+  };
+
+  const submitCreateTraining = async (e) => {
+    e.preventDefault();
+    if (!newTrainingForm.title.trim()) {
+      toast.error('Please enter a training title.');
+      return;
+    }
+    setCreatingTraining(true);
+    try {
+      const res = await hrmService.createTraining({
+        ...newTrainingForm,
+        title: newTrainingForm.title.trim(),
+        description: newTrainingForm.description.trim() || 'Training program details.',
+        modules: [],
+      });
+      if (res.data?.success) {
+        toast.success(`Training "${newTrainingForm.title.trim()}" created!`);
+        setCreateModalOpen(false);
         navigate(`/hrm/training/${res.data.data._id}`);
+      } else {
+        toast.error(res.data?.message || 'Failed to create training.');
       }
     } catch (error) {
-      console.error('Failed to create training:', error);
-      alert('Failed to create training');
+      toast.error(error.response?.data?.message || 'Failed to create training.');
+    } finally {
+      setCreatingTraining(false);
     }
   };
 
@@ -656,6 +686,79 @@ const TrainingCatalog = () => {
           </div>
         )}
       </div>
+
+      <Modal
+        isOpen={createModalOpen}
+        onClose={() => !creatingTraining && setCreateModalOpen(false)}
+        title="Create Training Program"
+        size="md"
+      >
+        <form onSubmit={submitCreateTraining} style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
+          <div className="form-group">
+            <label>Program Title *</label>
+            <input
+              type="text"
+              className="form-input"
+              required
+              placeholder="e.g., Sales Objection Handling Bootcamp"
+              value={newTrainingForm.title}
+              onChange={(e) => setNewTrainingForm({ ...newTrainingForm, title: e.target.value })}
+            />
+          </div>
+          <div className="form-group">
+            <label>Description</label>
+            <textarea
+              className="form-input"
+              rows={3}
+              placeholder="Brief overview of goals, audience, and expected outcomes..."
+              value={newTrainingForm.description}
+              onChange={(e) => setNewTrainingForm({ ...newTrainingForm, description: e.target.value })}
+            />
+          </div>
+          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px' }}>
+            <div className="form-group">
+              <label>Category</label>
+              <select
+                className="form-select"
+                value={newTrainingForm.category}
+                onChange={(e) => setNewTrainingForm({ ...newTrainingForm, category: e.target.value })}
+              >
+                <option value="technical">Technical</option>
+                <option value="soft-skills">Soft Skills</option>
+                <option value="compliance">Compliance</option>
+                <option value="leadership">Leadership</option>
+                <option value="onboarding">Onboarding</option>
+              </select>
+            </div>
+            <div className="form-group">
+              <label>Delivery Type</label>
+              <select
+                className="form-select"
+                value={newTrainingForm.type}
+                onChange={(e) => setNewTrainingForm({ ...newTrainingForm, type: e.target.value })}
+              >
+                <option value="internal">Internal</option>
+                <option value="external">External</option>
+                <option value="online">Online</option>
+                <option value="workshop">Workshop</option>
+              </select>
+            </div>
+          </div>
+          <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '10px', marginTop: '6px' }}>
+            <button
+              type="button"
+              className="btn btn-secondary"
+              onClick={() => setCreateModalOpen(false)}
+              disabled={creatingTraining}
+            >
+              Cancel
+            </button>
+            <button type="submit" className="btn btn-primary" disabled={creatingTraining}>
+              {creatingTraining ? 'Creating...' : 'Create Draft'}
+            </button>
+          </div>
+        </form>
+      </Modal>
     </div >
   );
 };

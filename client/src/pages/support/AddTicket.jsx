@@ -3,6 +3,7 @@ import { useNavigate } from 'react-router-dom';
 import { FiArrowLeft, FiSave } from 'react-icons/fi';
 import { supportService } from '../../services/supportService';
 import { contactService } from '../../services/contactService';
+import { toast } from '../../utils/toast';
 import Loader from '../../components/common/Loader';
 import './AddTicket.css';
 
@@ -32,6 +33,7 @@ const AddTicket = () => {
             }
         } catch (error) {
             console.error('Error fetching contacts:', error);
+            toast.error(error?.response?.data?.message || 'Failed to load contacts.');
         }
     };
 
@@ -39,13 +41,14 @@ const AddTicket = () => {
         e.preventDefault();
 
         if (!formData.contact) {
-            alert('Please select a customer/contact for this ticket');
+            toast.warning('Please select a customer/contact for this ticket');
             return;
         }
 
         setLoading(true);
         try {
             await supportService.createTicket(formData);
+            toast.success('Support ticket created successfully!');
             navigate('/support');
         } catch (error) {
             console.error('❌ Error creating ticket:', error);
@@ -55,7 +58,7 @@ const AddTicket = () => {
                 || error.response?.data?.message
                 || 'Failed to create ticket. Please check all required fields.';
 
-            alert(errorMessage);
+            toast.error(errorMessage);
         } finally {
             setLoading(false);
         }

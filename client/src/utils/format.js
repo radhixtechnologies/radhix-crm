@@ -19,7 +19,7 @@ export const formatCurrency = (amount, currencyCode = 'INR') => {
 };
 
 export const formatNumber = (num) => {
-  return new Intl.NumberFormat('en-US').format(num || 0);
+  return new Intl.NumberFormat('en-IN').format(num || 0);
 };
 
 export const getInitials = (name) => {

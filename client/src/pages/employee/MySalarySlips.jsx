@@ -52,7 +52,7 @@ const MySalarySlips = () => {
     if (pdfUrl) {
       employeeService.downloadSalarySlip(pdfUrl);
     } else {
-      alert('PDF not available');
+      window.print();
     }
   };
 

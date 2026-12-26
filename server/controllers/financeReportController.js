@@ -36,22 +36,25 @@ exports.getRevenueDashboard = async (req, res) => {
             applyTenantScope({}, req.user, 'default'),
         ]);
 
-        // Total Revenue (from paid invoices)
+        // Total Revenue (paid invoices + collected portion of partially-paid invoices)
         const paidInvoices = await Invoice.find(withScope(invoiceScope, {
-            status: 'paid',
+            status: { $in: ['paid', 'Paid', 'partially-paid'] },
             ...invoiceDateFilter
         }));
-        const totalRevenue = paidInvoices.reduce((sum, inv) => sum + (inv.total || 0), 0);
+        const totalRevenue = paidInvoices.reduce((sum, inv) => {
+            if (inv.status === 'partially-paid') return sum + (Number(inv.amountPaid) || 0);
+            return sum + (Number(inv.total) || 0);
+        }, 0);
 
-        // Outstanding Revenue (unpaid invoices)
+        // Outstanding Revenue (unpaid & partially paid invoices)
         const unpaidInvoices = await Invoice.find(withScope(invoiceScope, {
-            status: { $in: ['sent', 'pending', 'overdue'] }
+            status: { $in: ['sent', 'pending', 'partially-paid', 'overdue'] }
         }));
-        const outstandingRevenue = unpaidInvoices.reduce((sum, inv) => sum + (inv.balanceDue || 0), 0);
+        const outstandingRevenue = unpaidInvoices.reduce((sum, inv) => sum + Math.max(0, (inv.balanceDue ?? ((Number(inv.total) || 0) - (Number(inv.amountPaid) || 0)))), 0);
 
         // Total Expenses
         const expenses = await Expense.find(withScope(expenseScope, {
-            status: { $in: ['paid', 'Paid'] },
+            status: { $in: ['paid', 'Paid', 'approved'] },
             ...expenseDateFilter
         }));
         const totalExpenses = expenses.reduce((sum, exp) => sum + (exp.total || exp.amount || 0), 0);

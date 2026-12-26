@@ -4,7 +4,7 @@ import { FiAlertTriangle, FiClock, FiLock, FiZap, FiX, FiLogOut } from 'react-ic
 import { useAuth } from '../../context/AuthContext';
 import './SubscriptionBanner.css';
 
-const ALLOWED_EXPIRED_PREFIXES = ['/subscription', '/account-security', '/change-password'];
+const ALLOWED_EXPIRED_PREFIXES = ['/subscription', '/account/security', '/change-password'];
 
 const computeSubscriptionState = (user) => {
   const company = user?.company;
@@ -20,8 +20,12 @@ const computeSubscriptionState = (user) => {
   const msRemaining = hasValidDate ? expiryDate.getTime() - now.getTime() : 0;
   const daysRemaining = hasValidDate ? Math.max(0, Math.ceil(msRemaining / (1000 * 60 * 60 * 24))) : 0;
 
-  const isStatusCurrent = status === 'trial' || status === 'active';
-  const isExpired = !isStatusCurrent || !hasValidDate || msRemaining <= 0;
+  const isStatusCurrent = status === 'trial' || status === 'active' || status === 'past_due';
+  const graceDays = Number(sub.graceDays ?? 3);
+  const daysPastDue = !hasValidDate || msRemaining > 0 ? 0 : Math.floor(Math.abs(msRemaining) / (1000 * 60 * 60 * 24));
+  const isInGracePeriod = isStatusCurrent && hasValidDate && msRemaining <= 0 && daysPastDue < graceDays;
+  const graceDaysLeft = isInGracePeriod ? graceDays - daysPastDue : 0;
+  const isExpired = (!isStatusCurrent || !hasValidDate || msRemaining <= 0) && !isInGracePeriod;
 
   return {
     companyName: company.name || 'Your Workspace',
@@ -29,6 +33,8 @@ const computeSubscriptionState = (user) => {
     planName: sub.plan?.name || (sub.planSlug ? `${String(sub.planSlug).toUpperCase()} Plan` : 'Starter Plan'),
     status,
     daysRemaining,
+    graceDaysLeft,
+    isInGracePeriod,
     expiryDate,
     isExpired,
   };
@@ -59,7 +65,11 @@ const SubscriptionBanner = ({ children }) => {
             <FiLock size={28} />
           </div>
           <span className="saas-paywall-badge">
-            {subState.status === 'trial' ? 'FREE TRIAL ENDED' : `SUBSCRIPTION ${subState.status.toUpperCase()}`}
+            {subState.status === 'trial'
+              ? 'FREE TRIAL ENDED'
+              : subState.status === 'active'
+                ? 'SUBSCRIPTION EXPIRED'
+                : `SUBSCRIPTION ${subState.status.toUpperCase()}`}
           </span>
           <h2>{subState.companyName} needs an active plan to continue</h2>
           <p>
@@ -95,16 +105,18 @@ const SubscriptionBanner = ({ children }) => {
 
   const shouldShowStrip =
     !bannerDismissed &&
-    (subState.isExpired || subState.status === 'trial' || subState.daysRemaining <= 5);
+    (subState.isExpired || subState.isInGracePeriod || subState.status === 'trial' || subState.daysRemaining <= 5);
 
   return (
     <>
       {shouldShowStrip && (
-        <div className={`saas-trial-strip ${subState.isExpired || subState.daysRemaining <= 2 ? 'is-urgent' : ''}`}>
+        <div className={`saas-trial-strip ${subState.isExpired || subState.isInGracePeriod || subState.daysRemaining <= 2 ? 'is-urgent' : ''}`}>
           <div className="saas-trial-strip-left">
-            {subState.isExpired || subState.daysRemaining <= 2 ? <FiAlertTriangle /> : <FiClock />}
+            {subState.isExpired || subState.isInGracePeriod || subState.daysRemaining <= 2 ? <FiAlertTriangle /> : <FiClock />}
             <span>
-              {subState.isExpired
+              {subState.isInGracePeriod
+                ? `Grace Period Active (${subState.planName}): ${subState.graceDaysLeft} day(s) left before workspace lock. Renew now to avoid interruption.`
+                : subState.isExpired
                 ? `Your ${subState.planName} has expired. Complete payment below to restore full workspace access.`
                 : subState.status === 'trial'
                   ? `Free Trial Active (${subState.planName}): ${subState.daysRemaining} day(s) remaining.`

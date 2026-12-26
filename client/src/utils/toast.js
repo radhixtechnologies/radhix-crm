@@ -1,6 +1,6 @@
 const EVENT_NAME = 'radhix:toast';
 const recentToasts = new Map();
-const DEDUPE_MS = 1800;
+const DEDUPE_MS = 3500;
 
 const dispatch = (type, message, title = '', duration = 4000) => {
   if (!message || typeof window === 'undefined') return;

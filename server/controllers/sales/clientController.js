@@ -17,6 +17,7 @@ const {
 } = require('../../utils/tenantHelper');
 const { removeTenantUploadByUrl } = require('../../utils/tenantStorage');
 const { computeClientFinancials, syncClientRevenue, getClientFinancialMap } = require('../../utils/clientFinancials');
+const { sanitizeCustomFields } = require('../../utils/customFieldSanitizer');
 
 const buildClientAccessQuery = async (baseQuery, user) => {
   let query = { ...(baseQuery || {}) };
@@ -64,6 +65,7 @@ const ALLOWED_UPDATE_FIELDS = [
   'address',
   'status',
   'assignedTo',
+  'customFields',
 ];
 
 const populateClientDetail = (query) => query
@@ -246,6 +248,9 @@ exports.createClient = async (req, res) => {
     delete body.tenantCompany;
     delete body.createdBy;
     delete body.totalRevenue;
+    if (body.customFields !== undefined) {
+      body.customFields = sanitizeCustomFields(body.customFields);
+    }
     const isManager = isTeamManagerOrAdmin(req.user);
     const { ownEmpId } = await resolveOwnAssigneeIds(req.user);
     if (!isManager) {
@@ -276,7 +281,9 @@ exports.updateClient = async (req, res) => {
     for (const field of ALLOWED_UPDATE_FIELDS) {
       if (field === 'assignedTo' && !isManager) continue;
       if (Object.prototype.hasOwnProperty.call(req.body || {}, field)) {
-        updates[field] = req.body[field];
+        updates[field] = field === 'customFields'
+          ? sanitizeCustomFields(req.body[field])
+          : req.body[field];
       }
     }
     const query = await buildClientAccessQuery({ _id: req.params.id }, req.user);

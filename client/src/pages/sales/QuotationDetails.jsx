@@ -110,7 +110,7 @@ const QuotationDetails = () => {
             }
         } catch (error) {
             console.error('Error generating public quotation link:', error);
-            alert(error.response?.data?.message || 'Failed to generate client share link');
+            toast.error(error.response?.data?.message || 'Failed to generate client share link');
         } finally {
             setSharingLink(false);
         }
@@ -127,12 +127,14 @@ const QuotationDetails = () => {
             setConvertingInvoice(true);
             const res = await growthService.convertQuotationToInvoice(id);
             if (res.data?.success && res.data.data?._id) {
-                alert(res.data.message || 'GST Invoice created!');
+                toast.success(res.data.message || 'GST Invoice created successfully!');
                 navigate(`/finance/invoices/${res.data.data._id}`);
+            } else {
+                toast.error(res.data?.message || 'Could not convert quotation to GST invoice.');
             }
         } catch (error) {
             console.error('Error converting quotation to invoice:', error);
-            alert(error.response?.data?.message || 'Failed to convert quotation to GST invoice');
+            toast.error(error.response?.data?.message || 'Failed to convert quotation to GST invoice');
         } finally {
             setConvertingInvoice(false);
         }

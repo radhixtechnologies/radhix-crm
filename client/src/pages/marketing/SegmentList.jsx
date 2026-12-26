@@ -39,7 +39,7 @@ const SegmentList = () => {
     };
 
     const formatDate = (date) => {
-        return new Date(date).toLocaleDateString('en-US', {
+        return new Date(date).toLocaleDateString('en-IN', {
             year: 'numeric',
             month: 'short',
             day: 'numeric'
@@ -223,7 +223,7 @@ const SegmentList = () => {
                     </div>
                     <div>
                         <div style={{ fontSize: '24px', fontWeight: '700', color: '#111827' }}>
-                            {segments.reduce((sum, s) => sum + (s.cachedCounts?.totalMembers || 0), 0)}
+                            {segments.reduce((sum, s) => sum + (s.cachedCounts?.totalMembers ?? s.cachedCounts?.total ?? 0), 0)}
                         </div>
                         <div style={{ fontSize: '13px', color: '#6b7280', fontWeight: '500' }}>
                             Total Members
@@ -274,7 +274,7 @@ const SegmentList = () => {
                                 <div className="metric-item">
                                     <span className="metric-label">Total Members</span>
                                     <span className="metric-value">
-                                        {segment.cachedCounts?.totalMembers || 0}
+                                        {segment.cachedCounts?.totalMembers ?? segment.cachedCounts?.total ?? 0}
                                     </span>
                                 </div>
                                 <div className="metric-item">

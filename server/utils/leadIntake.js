@@ -17,8 +17,8 @@ const findExistingDuplicateLead = async ({ tenantCompany = null, phone = '', ema
   const orConditions = [];
   const digits10 = normalizePhoneDigits10(phone);
   if (digits10 && digits10.length >= 7) {
-    const flexiblePattern = digits10.split('').join('[\\s\\-\\(\\)]*');
-    orConditions.push({ phone: { $regex: `${flexiblePattern}$` } });
+    const flexiblePattern = digits10.split('').join('[\\s\\-\\(\\)\\.]*');
+    orConditions.push({ phone: { $regex: `${flexiblePattern}\\s*$` } });
   }
   const cleanEmail = String(email || '').trim().toLowerCase();
   if (cleanEmail) {

@@ -10,7 +10,9 @@ import {
   FiInfo,
   FiSliders,
   FiBookOpen,
-  FiShield
+  FiShield,
+  FiActivity,
+  FiRefreshCw
 } from 'react-icons/fi';
 import { salesService } from '../../services/salesService';
 import { SERVER_ORIGIN } from '../../services/api';
@@ -18,7 +20,7 @@ import { triggerConfetti } from '../../utils/confetti';
 import './MetaAdsModal.css';
 
 const MetaAdsModal = ({ isOpen, onClose, onLeadCreated }) => {
-  const [activeTab, setActiveTab] = useState('webhook'); // 'webhook' | 'test' | 'guide'
+  const [activeTab, setActiveTab] = useState('webhook'); // 'webhook' | 'diagnostics' | 'test' | 'guide'
   const [config, setConfig] = useState({
     webhookUrl: `${SERVER_ORIGIN}/api/webhooks/meta`,
     verifyToken: '',
@@ -26,10 +28,17 @@ const MetaAdsModal = ({ isOpen, onClose, onLeadCreated }) => {
     hasSecret: false,
     hasToken: false,
     hasCompanyId: false,
+    companyCount: 0,
+    resolvedCompanyName: '',
     pageId: null,
+    recentLogs: [],
     missing: [],
     activeStatus: 'loading',
   });
+  const [diag, setDiag] = useState(null);
+  const [diagLoading, setDiagLoading] = useState(false);
+  const [syncingNow, setSyncingNow] = useState(false);
+  const [syncResult, setSyncResult] = useState(null);
   const [copiedField, setCopiedField] = useState(null);
   const [sendingTest, setSendingTest] = useState(false);
   const [testResult, setTestResult] = useState(null);
@@ -76,6 +85,34 @@ const MetaAdsModal = ({ isOpen, onClose, onLeadCreated }) => {
     navigator.clipboard.writeText(text);
     setCopiedField(fieldName);
     setTimeout(() => setCopiedField(null), 2200);
+  };
+
+  const handleRunDiagnostics = async () => {
+    setDiagLoading(true);
+    setDiag(null);
+    try {
+      const res = await salesService.getMetaDiagnostics();
+      if (res.data?.success) setDiag(res.data.data);
+    } catch (err) {
+      setDiag({ issues: [err.response?.data?.message || err.message || 'Diagnostics request failed'], forms: [], recentLogs: [] });
+    } finally {
+      setDiagLoading(false);
+    }
+  };
+
+  const handleSyncMissedLeads = async () => {
+    setSyncingNow(true);
+    setSyncResult(null);
+    try {
+      const res = await salesService.syncMetaLeadsNow();
+      setSyncResult({ success: Boolean(res.data?.success), message: res.data?.message || 'Sync completed.', data: res.data?.data });
+      if (res.data?.data?.imported > 0 && onLeadCreated) onLeadCreated();
+      loadMetaConfig();
+    } catch (err) {
+      setSyncResult({ success: false, message: err.response?.data?.message || err.message || 'Sync failed.' });
+    } finally {
+      setSyncingNow(false);
+    }
   };
 
   const handleSendTestLead = async (e) => {
@@ -166,6 +203,12 @@ const MetaAdsModal = ({ isOpen, onClose, onLeadCreated }) => {
             onClick={() => setActiveTab('webhook')}
           >
             <FiShield /> Webhook Credentials
+          </button>
+          <button
+            className={`meta-tab-btn ${activeTab === 'diagnostics' ? 'active' : ''}`}
+            onClick={() => setActiveTab('diagnostics')}
+          >
+            <FiActivity /> Diagnostics &amp; Sync
           </button>
           <button
             className={`meta-tab-btn ${activeTab === 'test' ? 'active' : ''}`}
@@ -260,6 +303,23 @@ const MetaAdsModal = ({ isOpen, onClose, onLeadCreated }) => {
                 </div>
               </div>
 
+              {config.companyCount > 1 && !config.hasCompanyId && (
+                <div
+                  className="meta-info-banner"
+                  style={{
+                    background: 'rgba(245, 158, 11, 0.1)',
+                    borderColor: 'rgba(245, 158, 11, 0.35)',
+                    color: '#92400e',
+                    marginBottom: '14px',
+                  }}
+                >
+                  <FiInfo style={{ fontSize: '20px', flexShrink: 0, marginTop: '2px' }} />
+                  <div>
+                    <strong>Multi-Tenant Note:</strong> <code>META_COMPANY_ID</code> is not set, so incoming Meta leads route to the oldest company (<strong>{config.resolvedCompanyName || 'first company'}</strong>). Set <code>META_COMPANY_ID</code> on the server to target a specific workspace.
+                  </div>
+                </div>
+              )}
+
               <div className="meta-info-banner">
                 <FiInfo style={{ fontSize: '20px', flexShrink: 0, marginTop: '2px' }} />
                 <div>
@@ -269,7 +329,107 @@ const MetaAdsModal = ({ isOpen, onClose, onLeadCreated }) => {
             </div>
           )}
 
-          {/* TAB 2: TEST LEAD SIMULATOR */}
+          {/* TAB 2: LIVE DIAGNOSTICS & PULL SYNC */}
+          {activeTab === 'diagnostics' && (
+            <div style={{ display: 'grid', gap: '14px' }}>
+              <div style={{ display: 'flex', flexWrap: 'wrap', gap: '10px' }}>
+                <button
+                  type="button"
+                  className="meta-submit-btn"
+                  style={{ flex: '1 1 180px', marginTop: 0 }}
+                  disabled={diagLoading}
+                  onClick={handleRunDiagnostics}
+                >
+                  <FiActivity /> {diagLoading ? 'Checking Graph API...' : 'Run Live Diagnostics'}
+                </button>
+                <button
+                  type="button"
+                  className="meta-submit-btn"
+                  style={{ flex: '1 1 180px', marginTop: 0, background: 'linear-gradient(135deg,#059669,#10b981)' }}
+                  disabled={syncingNow}
+                  onClick={handleSyncMissedLeads}
+                >
+                  <FiRefreshCw /> {syncingNow ? 'Pulling Leads...' : 'Sync Missed Leads Now'}
+                </button>
+              </div>
+
+              {syncResult && (
+                <div
+                  className="meta-success-card"
+                  style={{
+                    background: syncResult.success ? '#ecfdf5' : '#fef2f2',
+                    borderColor: syncResult.success ? '#6ee7b7' : '#fca5a5',
+                    color: syncResult.success ? '#065f46' : '#991b1b',
+                  }}
+                >
+                  <div>
+                    <strong>{syncResult.success ? 'Sync Complete:' : 'Sync Error:'}</strong> {syncResult.message}
+                    {Array.isArray(syncResult.data?.errors) && syncResult.data.errors.length > 0 && (
+                      <div style={{ fontSize: '12px', marginTop: '6px' }}>{syncResult.data.errors.join(' | ')}</div>
+                    )}
+                  </div>
+                </div>
+              )}
+
+              {diag && (
+                <div style={{ border: '1px solid #e2e8f0', borderRadius: '12px', padding: '14px', fontSize: '13px', display: 'grid', gap: '10px' }}>
+                  <div style={{ display: 'flex', flexWrap: 'wrap', gap: '10px', fontWeight: 600 }}>
+                    <span>Token Valid: {diag.tokenValid ? `Yes (${diag.tokenIdentity?.name || diag.tokenIdentity?.id})` : 'No'}</span>
+                    <span>•</span>
+                    <span>App Secret: {diag.hasSecret ? 'Set' : 'MISSING'}</span>
+                    <span>•</span>
+                    <span>leadgen Subscribed: {diag.subscribedToLeadgen ? 'Yes' : 'No'}</span>
+                    <span>•</span>
+                    <span>Forms Found: {(diag.forms || []).length}</span>
+                  </div>
+                  {(diag.issues || []).length > 0 ? (
+                    <div style={{ background: '#fef2f2', border: '1px solid #fecaca', borderRadius: '10px', padding: '10px 12px', color: '#991b1b' }}>
+                      <strong>Issues Found:</strong>
+                      <ul style={{ margin: '6px 0 0', paddingLeft: '18px' }}>
+                        {diag.issues.map((issue, idx) => <li key={idx}>{issue}</li>)}
+                      </ul>
+                    </div>
+                  ) : (
+                    <div style={{ background: '#ecfdf5', border: '1px solid #a7f3d0', borderRadius: '10px', padding: '10px 12px', color: '#065f46' }}>
+                      All checks passed! Token, App Secret, Page subscription &amp; leadgen_forms look healthy.
+                    </div>
+                  )}
+                  {(diag.forms || []).length > 0 && (
+                    <div>
+                      <strong>Instant Forms on Page:</strong>
+                      <ul style={{ margin: '6px 0 0', paddingLeft: '18px' }}>
+                        {diag.forms.map((f) => (
+                          <li key={f.id}>{f.name} — <code>{f.id}</code> ({f.status}, {f.leads_count ?? 0} leads)</li>
+                        ))}
+                      </ul>
+                    </div>
+                  )}
+                </div>
+              )}
+
+              <div>
+                <div className="meta-field-label" style={{ marginBottom: '6px' }}>
+                  <span>Recent Meta Webhook Logs ({(diag?.recentLogs || config.recentLogs || []).length})</span>
+                </div>
+                {(diag?.recentLogs || config.recentLogs || []).length === 0 ? (
+                  <div style={{ padding: '14px', borderRadius: '10px', background: '#f8fafc', border: '1px dashed #cbd5e1', fontSize: '12.5px', color: '#64748b' }}>
+                    No Meta webhook calls logged yet. (If live ads are submitting forms, verify Callback URL is set to your public HTTPS backend URL and the Page is subscribed to <code>leadgen</code>.)
+                  </div>
+                ) : (
+                  <div style={{ maxHeight: '220px', overflowY: 'auto', display: 'grid', gap: '6px' }}>
+                    {(diag?.recentLogs || config.recentLogs || []).map((log) => (
+                      <div key={log._id} style={{ padding: '9px 12px', borderRadius: '8px', border: '1px solid #e2e8f0', fontSize: '12px', background: log.status === 'failed' ? '#fef2f2' : '#f8fafc' }}>
+                        <strong>[{log.status.toUpperCase()} {log.statusCode}]</strong> {log.payloadSummary}
+                        {log.errorMessage ? <div style={{ color: '#b91c1c', marginTop: '3px' }}>{log.errorMessage}</div> : null}
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            </div>
+          )}
+
+          {/* TAB 3: TEST LEAD SIMULATOR */}
           {activeTab === 'test' && (
             <div>
               <p style={{ fontSize: '13px', color: '#64748b', marginTop: 0, marginBottom: '16px' }}>

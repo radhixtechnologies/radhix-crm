@@ -1,6 +1,7 @@
 const mongoose = require('mongoose');
 
 const skillLibrarySchema = new mongoose.Schema({
+  company: { type: mongoose.Schema.Types.ObjectId, ref: 'Company', default: null, index: true },
   name: { type: String, required: true, trim: true },
   skillName: { type: String, default: '' },
   description: { type: String, default: '' },

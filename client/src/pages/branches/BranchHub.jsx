@@ -22,6 +22,8 @@ import {
 } from 'react-icons/fi';
 import { useAuth } from '../../context/AuthContext';
 import { branchService } from '../../services/branchService';
+import { toast } from '../../utils/toast';
+import Modal from '../../components/common/Modal';
 import Loader from '../../components/common/Loader';
 import './BranchHub.css';
 
@@ -38,7 +40,7 @@ const BRANCH_TYPES = [
 
 const BranchHub = () => {
   const navigate = useNavigate();
-  const { isSuperAdmin } = useAuth();
+  const { isSuperAdmin, isAdmin } = useAuth();
   const [branches, setBranches] = useState([]);
   const [companyList, setCompanyList] = useState([]);
   const [selectedCompanyId, setSelectedCompanyId] = useState('all');
@@ -55,6 +57,7 @@ const BranchHub = () => {
   // Modal State
   const [showModal, setShowModal] = useState(false);
   const [editingBranch, setEditingBranch] = useState(null);
+  const [deleteTarget, setDeleteTarget] = useState(null);
   const [formData, setFormData] = useState({
     companyId: '',
     name: '',
@@ -186,22 +189,28 @@ const BranchHub = () => {
     }
   };
 
-  const handleDelete = async (branch) => {
+  const handleDelete = (branch) => {
     if (branch.isHeadOffice) {
-      alert('Central Headquarters cannot be deleted.');
+      toast.warning('Central Headquarters cannot be deleted.');
       return;
     }
-    if (!window.confirm(`Are you sure you want to delete branch "${branch.name}" (${branch.code})?`)) {
-      return;
-    }
+    setDeleteTarget(branch);
+  };
+
+  const confirmDeleteBranch = async () => {
+    if (!deleteTarget) return;
     setSaving(true);
     try {
-      await branchService.deleteBranch(branch._id);
-      setNotice('Branch deleted successfully');
+      await branchService.deleteBranch(deleteTarget._id);
+      toast.success(`Branch "${deleteTarget.name}" deleted successfully.`);
+      setNotice(`Branch "${deleteTarget.name}" deleted successfully`);
+      setDeleteTarget(null);
       await fetchBranches();
       setTimeout(() => setNotice(''), 3500);
     } catch (err) {
-      setError(err.response?.data?.message || 'Failed to delete branch');
+      const msg = err.response?.data?.message || 'Failed to delete branch';
+      toast.error(msg);
+      setError(msg);
     } finally {
       setSaving(false);
     }
@@ -445,26 +454,29 @@ const BranchHub = () => {
                     <span className="branch-code-chip">{branch.code}</span>
                   </div>
 
-                  <div className="bh-card-actions">
-                    <button
-                      type="button"
-                      className="btn-card-edit"
-                      title="Edit Branch Information"
-                      onClick={() => handleOpenEditModal(branch)}
-                    >
-                      <FiEdit2 />
-                    </button>
-                    {!isHQ && (
+                  {(isSuperAdmin || isAdmin) && (
+                    <div className="bh-card-actions">
                       <button
                         type="button"
-                        className="btn-card-delete"
-                        title="Delete Branch"
-                        onClick={() => handleDelete(branch)}
+                        className="btn-card-edit"
+                        title="Edit Branch Information"
+                        onClick={() => handleOpenEditModal(branch)}
                       >
-                        <FiTrash2 />
+                        <FiEdit2 />
                       </button>
-                    )}
-                  </div>
+                      {!isHQ && (
+                        <button
+                          type="button"
+                          className="btn-card-delete"
+                          title="Delete Branch"
+                          disabled={saving}
+                          onClick={() => handleDelete(branch)}
+                        >
+                          <FiTrash2 />
+                        </button>
+                      )}
+                    </div>
+                  )}
                 </div>
 
                 <div className="bh-card-title-block">
@@ -758,6 +770,38 @@ const BranchHub = () => {
           </div>
         </div>
       )}
+
+      <Modal
+        isOpen={Boolean(deleteTarget)}
+        onClose={() => !saving && setDeleteTarget(null)}
+        title="Delete Branch"
+        size="sm"
+      >
+        <div style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
+          <p style={{ margin: 0, lineHeight: 1.5 }}>
+            Are you sure you want to delete branch <strong>{deleteTarget?.name}</strong>
+            {deleteTarget?.code ? ` (${deleteTarget.code})` : ''}? This action cannot be undone.
+          </p>
+          <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '10px' }}>
+            <button
+              type="button"
+              className="btn btn-secondary"
+              disabled={saving}
+              onClick={() => setDeleteTarget(null)}
+            >
+              Cancel
+            </button>
+            <button
+              type="button"
+              className="btn btn-danger"
+              disabled={saving}
+              onClick={confirmDeleteBranch}
+            >
+              {saving ? 'Deleting...' : 'Delete Branch'}
+            </button>
+          </div>
+        </div>
+      </Modal>
     </div>
   );
 };

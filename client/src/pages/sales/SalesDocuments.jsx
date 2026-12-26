@@ -18,6 +18,12 @@ const SalesDocuments = () => {
     const tabParam = searchParams.get('tab');
     const [activeTab, setActiveTab] = useState(tabParam === 'quotations' ? 'quotations' : 'proposals'); // 'proposals' or 'quotations'
 
+    useEffect(() => {
+        if (tabParam === 'quotations' || tabParam === 'proposals') {
+            setActiveTab(tabParam);
+        }
+    }, [tabParam]);
+
     // Data State
     const [documents, setDocuments] = useState([]);
     const [initialLoading, setInitialLoading] = useState(true);

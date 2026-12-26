@@ -1,3 +1,4 @@
+const mongoose = require('mongoose');
 const ExitRequest = require('../../models/ExitRequest');
 const ExitTask = require('../../models/ExitTask');
 const ExitInterview = require('../../models/ExitInterview');
@@ -9,6 +10,7 @@ const Employee = require('../../models/Employee');
 const LeaveBalance = require('../../models/LeaveBalance');
 const Payroll = require('../../models/Payroll');
 const logActivity = require('../../utils/activityLogger');
+const { applyTenantScope } = require('../../utils/tenantHelper');
 
 // ========== EXIT TASK MANAGEMENT ==========
 
@@ -17,7 +19,10 @@ const logActivity = require('../../utils/activityLogger');
 // @access  Private
 exports.getExitTasks = async (req, res) => {
     try {
-        const tasks = await ExitTask.find({ exitRequest: req.params.id })
+        if (!mongoose.isValidObjectId(req.params.id)) return res.status(400).json({ success: false, message: 'Invalid exit request id' });
+        const parentExit = await ExitRequest.findOne(await applyTenantScope({ _id: req.params.id }, req.user, 'attendance')).select('_id');
+        if (!parentExit) return res.status(404).json({ success: false, message: 'Exit request not found' });
+        const tasks = await ExitTask.find({ exitRequest: parentExit._id })
             .populate('assignedTo', 'name email')
             .populate('completedBy', 'name')
             .populate('createdBy', 'name')
@@ -62,7 +67,7 @@ exports.createExitTask = async (req, res) => {
 
             if (assignedRole === 'employee') {
                 // Assign to the exiting employee
-                const exitRequest = await ExitRequest.findById(req.params.id).populate('employee');
+                const exitRequest = await ExitRequest.findOne(await applyTenantScope({ _id: req.params.id }, req.user, 'attendance')).populate('employee');
                 if (exitRequest && exitRequest.employee && exitRequest.employee.user) {
                     finalAssignedTo = exitRequest.employee.user;
                 }
@@ -287,7 +292,7 @@ exports.updateAssetRecovery = async (req, res) => {
 
         if (!assetRecovery) {
             // Create if doesn't exist
-            const exitRequest = await ExitRequest.findById(req.params.id);
+            const exitRequest = await ExitRequest.findOne(await applyTenantScope({ _id: req.params.id }, req.user, 'attendance'));
             assetRecovery = await AssetRecovery.create({
                 exitRequest: req.params.id,
                 employee: exitRequest.employee,
@@ -306,7 +311,7 @@ exports.updateAssetRecovery = async (req, res) => {
         await assetRecovery.save();
 
         // Update exit request
-        const exitRequest = await ExitRequest.findById(req.params.id);
+        const exitRequest = await ExitRequest.findOne(await applyTenantScope({ _id: req.params.id }, req.user, 'attendance'));
         exitRequest.allAssetsReturned = assetRecovery.allAssetsReturned;
         await exitRequest.save();
 
@@ -377,7 +382,7 @@ exports.giveAssetClearance = async (req, res) => {
 // @access  Private (HR/Admin)
 exports.submitExitInterview = async (req, res) => {
     try {
-        const exitRequest = await ExitRequest.findById(req.params.id);
+        const exitRequest = await ExitRequest.findOne(await applyTenantScope({ _id: req.params.id }, req.user, 'attendance'));
 
         if (!exitRequest) {
             return res.status(404).json({

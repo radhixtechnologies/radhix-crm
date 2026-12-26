@@ -173,7 +173,7 @@ const AdminHRMDashboard = () => {
     }).length;
 
     jobPostingsData.push({
-      day: monthStart.toLocaleDateString('en-US', { month: 'short' }),
+      day: monthStart.toLocaleDateString('en-IN', { month: 'short' }),
       online: monthJobs,
       offline: 0,
     });
@@ -204,7 +204,7 @@ const AdminHRMDashboard = () => {
     }).length;
 
     applicationsTrendData.push({
-      month: monthStart.toLocaleDateString('en-US', { month: 'short' }),
+      month: monthStart.toLocaleDateString('en-IN', { month: 'short' }),
       lastMonth: prevMonthApps,
       thisMonth: monthApps,
     });
@@ -225,7 +225,7 @@ const AdminHRMDashboard = () => {
     }).length;
 
     hiringFunnelData.push({
-      month: monthStart.toLocaleDateString('en-US', { month: 'short' }),
+      month: monthStart.toLocaleDateString('en-IN', { month: 'short' }),
       reality: monthHired,
       target: Math.round(monthHired * 1.2), // 20% above reality as target
     });

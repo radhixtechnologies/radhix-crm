@@ -76,6 +76,29 @@ const triggerLeadAutomations = (lead, label = 'Meta lead') => {
   }
 };
 
+const isMetaTestPing = (event, entryId = '') => {
+  const rawLeadId = event?.leadgen_id !== undefined && event?.leadgen_id !== null ? String(event.leadgen_id).trim() : '';
+  return (
+    !rawLeadId ||
+    rawLeadId === '444444444444' ||
+    rawLeadId === 'test_lead_id' ||
+    String(entryId || '').trim() === '0'
+  );
+};
+
+const logMetaWebhook = (data) => {
+  try {
+    WebhookLog.create({
+      provider: 'meta-ads',
+      direction: 'inbound',
+      eventType: 'leadgen',
+      ...data,
+    }).catch(() => {});
+  } catch {
+    // ignore logging error
+  }
+};
+
 const verifyWebhook = (req, res) => {
   const verifyToken = process.env.META_VERIFY_TOKEN || '';
 
@@ -85,6 +108,11 @@ const verifyWebhook = (req, res) => {
   if (mode === 'subscribe' && verifyToken && token === verifyToken && challenge) {
     return res.status(200).send(challenge);
   }
+  console.warn('[Meta Webhook] Verification failed:', {
+    mode: mode || 'missing',
+    hasVerifyTokenEnv: Boolean(verifyToken),
+    tokenMatched: Boolean(verifyToken && token === verifyToken),
+  });
   return res.sendStatus(403);
 };
 
@@ -113,13 +141,17 @@ const fetchMetaLead = async (leadId) => {
   if (!response.ok) {
     const err = new Error(data.error?.message || 'Meta Graph API lead lookup failed');
     err.statusCode = response.status;
+    err.metaErrorCode = data.error?.code;
     throw err;
   }
   return data;
 };
 
-const resolveTenantCompanyId = async () => {
+const resolveTenantCompanyId = async (preferredCompanyId = null) => {
   const Company = require('../models/Company');
+  if (preferredCompanyId && mongoose.isValidObjectId(preferredCompanyId)) {
+    return preferredCompanyId;
+  }
   const configured = String(process.env.META_COMPANY_ID || '').trim();
   if (configured) {
     if (!mongoose.isValidObjectId(configured)) {
@@ -138,11 +170,92 @@ const resolveTenantCompanyId = async () => {
   return firstCompany._id;
 };
 
+const ingestMetaLeadObject = async ({ metaLead, event = {}, pageId = '', tenantCompany = null }) => {
+  const effectiveLeadId = String(metaLead?.id || event?.leadgen_id || '').trim();
+  if (!effectiveLeadId) return { status: 'ignored', lead: null };
+  if (await Lead.exists({ metaLeadId: effectiveLeadId })) {
+    return { status: 'duplicate_meta_id', lead: null };
+  }
+
+  const companyId = await resolveTenantCompanyId(tenantCompany);
+  const fields = Array.isArray(metaLead?.field_data) ? metaLead.field_data : [];
+  const email = getFieldValue(fields, FIELD_ALIASES.email).toLowerCase();
+  const firstName = getFieldValue(fields, FIELD_ALIASES.firstName);
+  const lastName = getFieldValue(fields, FIELD_ALIASES.lastName);
+  const name = getFieldValue(fields, FIELD_ALIASES.fullName) || `${firstName} ${lastName}`.trim();
+  const phone = cleanMetaPhone(getFieldValue(fields, FIELD_ALIASES.phone));
+  const company = getFieldValue(fields, FIELD_ALIASES.company);
+  const industry = getFieldValue(fields, FIELD_ALIASES.industry);
+  const notes = buildMetaFormNotes(fields);
+  const { intakeLeadWithRouting } = require('../utils/leadIntake');
+
+  let intakeResult;
+  try {
+    intakeResult = await intakeLeadWithRouting({
+      leadFields: {
+        name: name || email || phone || `Meta Lead #${effectiveLeadId.slice(-6)}`,
+        email: email || '',
+        phone: phone || '',
+        company: company || '',
+        industry: industry || '',
+        source: 'meta',
+        tenantCompany: companyId,
+        metaLeadId: effectiveLeadId,
+        metaAttribution: {
+          pageId: String(pageId || event.page_id || ''),
+          formId: metaLead.form_id || event.form_id,
+          campaignId: metaLead.campaign_id || event.campaign_id,
+          campaignName: metaLead.campaign_name || event.campaign_name,
+          adId: metaLead.ad_id || event.ad_id,
+          adName: metaLead.ad_name || event.ad_name,
+          adsetId: metaLead.adset_id || event.adset_id,
+          adsetName: metaLead.adset_name || event.adset_name,
+          platform: metaLead.platform || event.platform,
+        },
+        ...(notes.length > 0 ? { notes } : {}),
+      },
+      companyId,
+      sourceLabel: 'Meta Ads',
+      summaryNote: notes.map((n) => n.content).join(' | '),
+    });
+  } catch (err) {
+    if (err?.code === 11000) {
+      return { status: 'duplicate_meta_id', lead: null };
+    }
+    throw err;
+  }
+
+  const { isDuplicate, lead: newLead } = intakeResult;
+
+  if (!isDuplicate) {
+    triggerLeadAutomations(newLead, 'Meta lead');
+
+    if (newLead.phone) {
+      const { getEffectiveAiConfig, initiateAiCallForLead } = require('../services/aiCallingService');
+      getEffectiveAiConfig({ companyId: newLead.tenantCompany })
+        .then((aiCfg) => {
+          if (aiCfg?.enabled && aiCfg?.autoCallNewLeads) {
+            return initiateAiCallForLead({ lead: newLead, companyId: newLead.tenantCompany });
+          }
+          return null;
+        })
+        .catch((aiErr) => {
+          console.warn('Auto AI Call trigger skipped/failed:', aiErr.message);
+        });
+    }
+    return { status: 'imported', lead: newLead };
+  }
+
+  return { status: 'duplicate_merged', lead: newLead };
+};
+
 const saveMetaLead = async (event, pageId) => {
   const rawLeadId = event?.leadgen_id !== undefined && event?.leadgen_id !== null ? String(event.leadgen_id).trim() : '';
-  const isTestLead = !rawLeadId || rawLeadId === '444444444444' || rawLeadId === 'test_lead_id';
+  const isTestLead = isMetaTestPing(event, pageId);
   const effectiveLeadId = isTestLead ? `test_${rawLeadId || 'sample'}_${Date.now()}` : rawLeadId;
-  if (!isTestLead && (await Lead.exists({ metaLeadId: effectiveLeadId }))) return false;
+  if (!isTestLead && (await Lead.exists({ metaLeadId: effectiveLeadId }))) {
+    return { status: 'duplicate_meta_id', imported: false };
+  }
 
   const tenantCompany = await resolveTenantCompanyId();
 
@@ -166,87 +279,31 @@ const saveMetaLead = async (event, pageId) => {
     });
 
     triggerLeadAutomations(testLead, 'Meta test lead');
-    return true;
+    return { status: 'imported', imported: true, lead: testLead };
   }
 
   // Do NOT swallow Graph API lookup errors and poison metaLeadId with a blank shell lead.
   const metaLead = await fetchMetaLead(effectiveLeadId);
-
-  const fields = Array.isArray(metaLead.field_data) ? metaLead.field_data : [];
-  const email = getFieldValue(fields, FIELD_ALIASES.email).toLowerCase();
-  const firstName = getFieldValue(fields, FIELD_ALIASES.firstName);
-  const lastName = getFieldValue(fields, FIELD_ALIASES.lastName);
-  const name = getFieldValue(fields, FIELD_ALIASES.fullName) || `${firstName} ${lastName}`.trim();
-  const phone = cleanMetaPhone(getFieldValue(fields, FIELD_ALIASES.phone));
-  const company = getFieldValue(fields, FIELD_ALIASES.company);
-  const industry = getFieldValue(fields, FIELD_ALIASES.industry);
-  const notes = buildMetaFormNotes(fields);
-  const { intakeLeadWithRouting } = require('../utils/leadIntake');
-
-  let intakeResult;
-  try {
-    intakeResult = await intakeLeadWithRouting({
-      leadFields: {
-        name: name || email || phone || `Meta Lead #${effectiveLeadId.slice(-6)}`,
-        email: email || '',
-        phone: phone || '',
-        company: company || '',
-        industry: industry || '',
-        source: 'meta',
-        tenantCompany,
-        metaLeadId: effectiveLeadId,
-        metaAttribution: {
-          pageId: String(pageId || event.page_id || ''),
-          formId: metaLead.form_id || event.form_id,
-          campaignId: metaLead.campaign_id || event.campaign_id,
-          campaignName: metaLead.campaign_name || event.campaign_name,
-          adId: metaLead.ad_id || event.ad_id,
-          adName: metaLead.ad_name || event.ad_name,
-          adsetId: metaLead.adset_id || event.adset_id,
-          adsetName: metaLead.adset_name || event.adset_name,
-          platform: metaLead.platform || event.platform,
-        },
-        ...(notes.length > 0 ? { notes } : {}),
-      },
-      companyId: tenantCompany,
-      sourceLabel: 'Meta Ads',
-      summaryNote: notes.map((n) => n.content).join(' | '),
-    });
-  } catch (err) {
-    if (err?.code === 11000) {
-      return false;
-    }
-    throw err;
-  }
-
-  const { isDuplicate, lead: newLead } = intakeResult;
-
-  if (!isDuplicate) {
-    triggerLeadAutomations(newLead, 'Meta lead');
-
-    if (newLead.phone) {
-      const { getEffectiveAiConfig, initiateAiCallForLead } = require('../services/aiCallingService');
-      getEffectiveAiConfig({ companyId: newLead.tenantCompany })
-        .then((aiCfg) => {
-          if (aiCfg?.enabled && aiCfg?.autoCallNewLeads) {
-            return initiateAiCallForLead({ lead: newLead, companyId: newLead.tenantCompany });
-          }
-          return null;
-        })
-        .catch((aiErr) => {
-          console.warn('Auto AI Call trigger skipped/failed:', aiErr.message);
-        });
-    }
-  }
-
-  return !isDuplicate;
+  const result = await ingestMetaLeadObject({ metaLead, event, pageId, tenantCompany });
+  return { ...result, imported: result.status === 'imported' };
 };
 
 const receiveWebhook = async (req, res) => {
   if (process.env.META_ALLOW_UNSIGNED !== 'true') {
     const rawBody = Buffer.isBuffer(req.body) ? req.body : req.rawBody;
-    if (!process.env.META_APP_SECRET || !hasValidSignature(rawBody, req.get('x-hub-signature-256'))) {
-      console.warn('Meta webhook signature validation failed');
+    const hasSecret = Boolean(process.env.META_APP_SECRET);
+    const sigHeader = req.get('x-hub-signature-256');
+    if (!hasSecret || !hasValidSignature(rawBody, sigHeader)) {
+      const reason = !hasSecret
+        ? 'META_APP_SECRET is not set on server — Meta POST webhook rejected (401).'
+        : 'Invalid or missing X-Hub-Signature-256 header — check META_APP_SECRET matches Meta App Secret.';
+      console.warn('[Meta Webhook]', reason);
+      logMetaWebhook({
+        status: 'failed',
+        statusCode: 401,
+        errorMessage: reason,
+        payloadSummary: !hasSecret ? 'Rejected: META_APP_SECRET missing' : 'Rejected: Invalid signature',
+      });
       return res.sendStatus(401);
     }
   }
@@ -257,6 +314,12 @@ const receiveWebhook = async (req, res) => {
       ? req.body
       : JSON.parse(req.body.toString('utf8'));
   } catch {
+    logMetaWebhook({
+      status: 'failed',
+      statusCode: 400,
+      errorMessage: 'Invalid JSON webhook payload',
+      payloadSummary: 'Malformed JSON body received from webhook caller',
+    });
     return res.status(400).json({ success: false, message: 'Invalid webhook payload' });
   }
 
@@ -264,48 +327,75 @@ const receiveWebhook = async (req, res) => {
     if (payload.sample?.field === 'leadgen') {
       const sampleValue = payload.sample.value || {};
       await saveMetaLead(sampleValue, sampleValue.page_id);
+      logMetaWebhook({
+        status: 'success',
+        statusCode: 200,
+        payloadSummary: 'Sample Meta leadgen test ping accepted',
+      });
       return res.status(200).json({ success: true, message: 'Sample lead accepted' });
     }
 
     if (payload.object !== 'page' && !Array.isArray(payload.entry)) {
+      logMetaWebhook({
+        status: 'ignored',
+        statusCode: 200,
+        payloadSummary: `Ignored non-page webhook object: ${String(payload.object || 'unknown')}`,
+      });
       return res.sendStatus(200);
     }
 
     let imported = 0;
+    let duplicates = 0;
+    let skippedPages = 0;
+    let lastLeadEvent = null;
     const configuredPageId = process.env.META_PAGE_ID ? String(process.env.META_PAGE_ID).trim() : '';
     for (const entry of payload.entry || []) {
       const entryId = entry?.id !== undefined && entry?.id !== null ? String(entry.id).trim() : '';
-      if (configuredPageId && entryId !== configuredPageId) {
-        console.warn(`[Meta Webhook] Skipping entry for page ${entryId || 'unknown'}; configured META_PAGE_ID is ${configuredPageId}`);
-        continue;
-      }
       for (const change of entry.changes || []) {
         if (change.field !== 'leadgen' || !change.value?.leadgen_id) continue;
-        if (await saveMetaLead(change.value, entryId)) imported += 1;
+        lastLeadEvent = { ...change.value, page_id: entryId || change.value.page_id || '' };
+        const isTestPing = isMetaTestPing(change.value, entryId);
+        if (configuredPageId && entryId !== configuredPageId && !isTestPing) {
+          skippedPages += 1;
+          console.warn(`[Meta Webhook] Skipping entry for page ${entryId || 'unknown'}; configured META_PAGE_ID is ${configuredPageId}`);
+          continue;
+        }
+        const outcome = await saveMetaLead(change.value, entryId);
+        if (outcome.imported) imported += 1;
+        else if (outcome.status === 'duplicate_meta_id' || outcome.status === 'duplicate_merged') duplicates += 1;
       }
     }
-    WebhookLog.create({
-      provider: 'meta-ads',
-      direction: 'inbound',
-      eventType: 'leadgen',
+    const summary = `Imported ${imported}, duplicates ${duplicates}, skippedPages ${skippedPages}`;
+    logMetaWebhook({
       status: imported > 0 ? 'success' : 'ignored',
       statusCode: 200,
-      payloadSummary: `Imported ${imported} lead(s) from Meta payload`,
-    }).catch(() => {});
-    return res.status(200).json({ success: true, imported });
+      payloadSummary: summary,
+      errorMessage: skippedPages > 0 ? `Page ID mismatch against configured META_PAGE_ID (${configuredPageId})` : '',
+      ...(lastLeadEvent ? { replayPayload: lastLeadEvent } : {}),
+    });
+    return res.status(200).json({ success: true, imported, duplicates, skippedPages });
   } catch (error) {
     console.error('Meta lead webhook processing failed:', error.message);
-    WebhookLog.create({
-      provider: 'meta-ads',
-      direction: 'inbound',
-      eventType: 'leadgen',
+    const firstChange = payload?.entry?.[0]?.changes?.find((c) => c.field === 'leadgen')?.value || null;
+    const firstEntryId = payload?.entry?.[0]?.id ? String(payload.entry[0].id).trim() : '';
+    logMetaWebhook({
       status: 'failed',
       statusCode: 502,
       errorMessage: String(error.message || 'Import failed').slice(0, 300),
-      payloadSummary: 'Meta leadgen processing error',
-    }).catch(() => {});
+      payloadSummary: 'Meta leadgen Graph API lookup / import error',
+      ...(firstChange ? { replayPayload: { ...firstChange, page_id: firstEntryId } } : {}),
+    });
     return res.status(502).json({ success: false, message: 'Meta lead could not be imported' });
   }
 };
 
-module.exports = { verifyWebhook, receiveWebhook, fetchMetaLead, resolveTenantCompanyId };
+module.exports = {
+  verifyWebhook,
+  receiveWebhook,
+  fetchMetaLead,
+  resolveTenantCompanyId,
+  hasValidSignature,
+  saveMetaLead,
+  ingestMetaLeadObject,
+  isMetaTestPing,
+};

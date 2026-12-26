@@ -48,9 +48,10 @@ exports.getProduct = async (req, res) => {
 
 exports.createProduct = async (req, res) => {
   try {
+    const companyId = await getTenantCompanyId(req.user);
     const created = await Product.create({
       ...normalizeProductData(req.body),
-      company: getTenantCompanyId(req.user) || null,
+      company: companyId || null,
       createdBy: req.user._id,
     });
     res.status(201).json({ success: true, data: created });

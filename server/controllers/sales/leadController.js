@@ -10,6 +10,7 @@ const { applyTenantScope, getTenantCompanyId, resolveCreatorCompanyId } = requir
 const { ensureEmployeeForUser } = require('../../utils/employeeHelper');
 const { getIstDayRange, getIstTimestampRange, parseFollowUpDate, recordLeadRemarkAndFollowUp } = require('../../utils/followUpSync');
 const { intakeLeadWithRouting } = require('../../utils/leadIntake');
+const { sanitizeCustomFields } = require('../../utils/customFieldSanitizer');
 const logActivity = require('../../utils/activityLogger');
 
 const sendError = (res, error) => res.status(error.statusCode || 500).json({ success: false, message: error.message });
@@ -302,6 +303,9 @@ exports.createLead = async (req, res) => {
     delete body.tenantCompany;
     delete body.createdBy;
     delete body.isDeleted;
+    if (body.customFields !== undefined) {
+      body.customFields = sanitizeCustomFields(body.customFields);
+    }
     const leadData = { ...body, tenantCompany: leadCompanyId || null, createdBy: req.user._id };
     if (!canManageSalesTeam(req.user)) {
       const [employeeId] = await getOwnLeadAssignment(req.user);
@@ -383,6 +387,20 @@ exports.createLead = async (req, res) => {
       skipRoundRobin: Boolean(leadData.assignedTo),
     });
 
+    if (isDuplicate) {
+      await data.populate({
+        path: 'assignedTo',
+        select: 'user employeeId department designation',
+        populate: { path: 'user', select: 'name email' },
+      });
+      return res.status(200).json({
+        success: true,
+        isDuplicate: true,
+        data,
+        message: 'Duplicate Guard matched an existing lead and logged a Re-inquiry remark.',
+      });
+    }
+
     if (parsedFollowUpDate && typeof FollowUp.create === 'function') {
       await FollowUp.create({
         company: data.tenantCompany || leadCompanyId || null,
@@ -404,15 +422,6 @@ exports.createLead = async (req, res) => {
       populate: { path: 'user', select: 'name email' },
     });
 
-    if (isDuplicate) {
-      return res.status(200).json({
-        success: true,
-        isDuplicate: true,
-        data,
-        message: 'Duplicate Guard matched an existing lead and logged a Re-inquiry remark.',
-      });
-    }
-
     // Execute active automation workflows asynchronously without blocking response
     executeWorkflowEngine('lead_created', data).catch(err => console.warn('Workflow execution warning:', err.message));
 
@@ -433,6 +442,9 @@ exports.updateLead = async (req, res) => {
     delete updates.tenantCompany;
     delete updates.createdBy;
     delete updates.isDeleted;
+    if (Object.prototype.hasOwnProperty.call(updates, 'customFields')) {
+      updates.customFields = sanitizeCustomFields(updates.customFields);
+    }
     const initialRemarkText = String(updates.initialRemark || '').trim();
     delete updates.initialRemark;
     if (Object.prototype.hasOwnProperty.call(updates, 'followUpDate')) {

@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { FiArrowLeft, FiSave } from 'react-icons/fi';
 import { financeService } from '../../services/financeService';
+import { toast } from '../../utils/toast';
 import Loader from '../../components/common/Loader';
 import '../../styles/finance/salary-structure.css';
 
@@ -48,7 +49,7 @@ const GeneratePayroll = () => {
     setSaving(true);
 
     try {
-      await financeService.generatePayroll({
+      const res = await financeService.generatePayroll({
         ...form,
         month: Number(form.month),
         year: Number(form.year),
@@ -56,9 +57,12 @@ const GeneratePayroll = () => {
         allowances: Number(form.allowances || 0),
         deductions: Number(form.deductions || 0),
       });
+      toast.success(res?.data?.message || 'Payroll generated successfully!');
       navigate('/finance/payroll');
     } catch (requestError) {
-      setError(requestError.response?.data?.message || 'Unable to generate payroll.');
+      const msg = requestError.response?.data?.message || 'Unable to generate payroll.';
+      toast.error(msg);
+      setError(msg);
     } finally {
       setSaving(false);
     }
@@ -88,7 +92,8 @@ const GeneratePayroll = () => {
               <option value="">Select employee</option>
               {employees.map((employee) => (
                 <option key={employee._id || employee.id} value={employee._id || employee.id}>
-                  {employee.name || employee.fullName || employee.email}
+                  {employee.user?.name || employee.name || employee.fullName || employee.user?.email || employee.email || employee.employeeId}
+                  {employee.employeeId ? ` (${employee.employeeId})` : ''}
                 </option>
               ))}
             </select>

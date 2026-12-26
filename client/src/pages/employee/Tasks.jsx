@@ -2,7 +2,8 @@ import SavedFilters from '../../components/common/SavedFilters';
 import { useCallback, useState, useEffect, useRef } from 'react';
 import { useAuth } from '../../context/AuthContext';
 import { employeeService } from '../../services/employeeService';
-import { FiPlus, FiCheck, FiX, FiClock, FiFilter, FiSend, FiCheckCircle, FiXCircle, FiSearch, FiChevronDown, FiChevronUp, FiDownload, FiFileText, FiEye, FiAlertCircle } from 'react-icons/fi';
+import { toast } from '../../utils/toast';
+import { FiPlus, FiCheck, FiX, FiClock, FiFilter, FiSend, FiCheckCircle, FiXCircle, FiSearch, FiChevronDown, FiChevronUp, FiDownload, FiFileText, FiEye, FiAlertCircle, FiTrash2, FiArchive } from 'react-icons/fi';
 import Modal from '../../components/common/Modal';
 import TaskDrawer from '../../components/common/TaskDrawer';
 import BulkActionBar from '../../components/common/BulkActionBar';
@@ -88,11 +89,16 @@ const Tasks = () => {
         params.view = 'my-tasks';
       } else if (viewMode === 'pending-approvals') {
         params.approvalStatus = 'pending';
+      } else if (viewMode === 'archived') {
+        params.archived = 'true';
+      } else if (viewMode === 'deleted') {
+        params.includeDeleted = 'true';
       }
 
       const response = await employeeService.getTasks(params);
       if (response.data.success) {
-        setTasks(response.data.data);
+        const list = response.data.data || [];
+        setTasks(viewMode === 'deleted' ? list.filter((t) => t.isDeleted) : list);
       } else {
         setLoadError(response.data?.message || 'Unable to load tasks right now.');
       }
@@ -133,9 +139,9 @@ const Tasks = () => {
     try {
       await employeeService.updateTask(taskId, { status: newStatus });
       fetchTasks();
-      alert(`Task marked as ${newStatus}!`);
+      toast.success(`Task marked as ${newStatus}!`);
     } catch (error) {
-      alert(error.response?.data?.message || 'Error updating task');
+      toast.error(error.response?.data?.message || 'Error updating task');
     }
   };
 
@@ -143,9 +149,9 @@ const Tasks = () => {
     try {
       await employeeService.submitTask(taskId);
       fetchTasks();
-      alert('Task submitted for approval successfully!');
+      toast.success('Task submitted for approval!');
     } catch (error) {
-      alert(error.response?.data?.message || 'Error submitting task');
+      toast.error(error.response?.data?.message || 'Error submitting task');
     }
   };
 
@@ -153,16 +159,16 @@ const Tasks = () => {
     try {
       await employeeService.approveTask(taskId);
       fetchTasks();
-      alert('Task approved successfully!');
+      toast.success('Task approved successfully!');
     } catch (error) {
-      alert(error.response?.data?.message || 'Error approving task');
+      toast.error(error.response?.data?.message || 'Error approving task');
     }
   };
 
   const handleReject = async () => {
     if (!selectedTask) return;
     if (!rejectionReason.trim()) {
-      alert('Please provide a rejection reason');
+      toast.warning('Please provide a rejection reason');
       return;
     }
     try {
@@ -171,15 +177,46 @@ const Tasks = () => {
       setSelectedTask(null);
       setRejectionReason('');
       fetchTasks();
-      alert('Task rejected successfully!');
+      toast.success('Task rejected.');
     } catch (error) {
-      alert(error.response?.data?.message || 'Error rejecting task');
+      toast.error(error.response?.data?.message || 'Error rejecting task');
     }
   };
 
   const openRejectModal = (task) => {
     setSelectedTask(task);
     setShowRejectModal(true);
+  };
+
+  const handleDeleteTask = async (task) => {
+    if (!window.confirm(`Delete task "${task.title}"? It will be moved to the recycle bin.`)) return;
+    try {
+      await employeeService.deleteTask(task._id);
+      toast.success(`Task "${task.title}" moved to recycle bin.`);
+      fetchTasks(false);
+    } catch (error) {
+      toast.error(error.response?.data?.message || 'Failed to delete task.');
+    }
+  };
+
+  const handleArchiveTask = async (task) => {
+    try {
+      await employeeService.archiveTask(task._id);
+      toast.success(`Task "${task.title}" archived.`);
+      fetchTasks(false);
+    } catch (error) {
+      toast.error(error.response?.data?.message || 'Failed to archive task.');
+    }
+  };
+
+  const handleRestoreTask = async (task) => {
+    try {
+      await employeeService.restoreTask(task._id);
+      toast.success(`Task "${task.title}" restored.`);
+      fetchTasks(false);
+    } catch (error) {
+      toast.error(error.response?.data?.message || 'Failed to restore task.');
+    }
   };
 
   const handleBulkTaskAction = async (action) => {
@@ -197,7 +234,7 @@ const Tasks = () => {
       setSelectedIds(failedIds);
       if (succeededIds.length > 0) fetchTasks(false);
       if (failedIds.length > 0) {
-        alert(firstErrorMessage || `Failed to update ${failedIds.length} task(s)`);
+        toast.error(firstErrorMessage || `Failed to update ${failedIds.length} task(s)`);
       }
     } finally {
       setBulkProcessing(false);
@@ -309,6 +346,18 @@ const Tasks = () => {
                 style={{ minWidth: '140px' }}
               >
                 Pending Approvals
+              </button>
+              <button
+                className={`btn ${viewMode === 'archived' ? 'btn-primary' : 'btn-secondary'}`}
+                onClick={() => setViewMode('archived')}
+              >
+                Archived
+              </button>
+              <button
+                className={`btn ${viewMode === 'deleted' ? 'btn-primary' : 'btn-secondary'}`}
+                onClick={() => setViewMode('deleted')}
+              >
+                Recycle Bin
               </button>
             </div>
           )}
@@ -979,6 +1028,33 @@ const Tasks = () => {
                             >
                               Edit
                             </button>
+                          )}
+
+                          {(task.isArchived || task.isDeleted) ? (
+                            <button
+                              className="btn btn-sm btn-success"
+                              onClick={() => handleRestoreTask(task)}
+                              title="Restore Task"
+                            >
+                              Restore
+                            </button>
+                          ) : (isAdmin || isSuperAdmin || String(task.createdBy?._id || task.createdBy) === String(user?._id)) && (
+                            <>
+                              <button
+                                className="btn btn-sm btn-secondary"
+                                onClick={() => handleArchiveTask(task)}
+                                title="Archive Task"
+                              >
+                                <FiArchive />
+                              </button>
+                              <button
+                                className="btn btn-sm btn-error"
+                                onClick={() => handleDeleteTask(task)}
+                                title="Delete Task"
+                              >
+                                <FiTrash2 />
+                              </button>
+                            </>
                           )}
 
                           {['approved_by_admin', 'approved_by_superadmin', 'in_progress', 'in-progress'].includes(task.status) && (
