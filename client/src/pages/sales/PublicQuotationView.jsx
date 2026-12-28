@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { useParams } from 'react-router-dom';
 import { FiCheckCircle, FiXCircle, FiEdit3, FiShield, FiCreditCard } from 'react-icons/fi';
 import { growthService } from '../../services/growthService';
+import { API_URL } from '../../services/api';
 import { formatCurrency } from '../../utils/format';
 import UpiPaymentQR from '../../components/common/UpiPaymentQR';
 import './PublicQuotationView.css';
@@ -42,6 +43,22 @@ const PublicQuotationView = () => {
   useEffect(() => {
     fetchQuotation();
   }, [fetchQuotation, token]);
+
+  useEffect(() => {
+    if (!token) return undefined;
+    const ping = () => {
+      if (document.visibilityState === 'hidden') return;
+      const url = `${API_URL}/public/quotations/${encodeURIComponent(token)}/engagement`;
+      fetch(url, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ seconds: 15 }),
+        keepalive: true,
+      }).catch(() => {});
+    };
+    const timer = setInterval(ping, 15000);
+    return () => clearInterval(timer);
+  }, [token]);
 
   const getPointerPos = (e) => {
     const canvas = canvasRef.current;

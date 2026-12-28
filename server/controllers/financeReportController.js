@@ -181,10 +181,10 @@ exports.getOutstandingReport = async (req, res) => {
     try {
         const invoiceScope = await applyTenantScope({}, req.user, 'default');
         const outstandingInvoices = await Invoice.find(withScope(invoiceScope, {
-            status: { $in: ['sent', 'pending', 'overdue'] },
+            status: { $in: ['sent', 'pending', 'partially-paid', 'overdue'] },
             balanceDue: { $gt: 0 }
         }))
-            .populate('client', 'companyName name email')
+            .populate('client', 'company name email')
             .populate('createdBy', 'name')
             .sort({ dueDate: 1 });
 

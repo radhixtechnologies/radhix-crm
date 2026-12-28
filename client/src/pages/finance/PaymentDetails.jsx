@@ -1,8 +1,8 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
-import axios from 'axios';
+import api from '../../services/api';
+import { toast } from '../../utils/toast';
 import '../../styles/finance/paymentDetails.css';
-import { API_URL } from '../../services/api';
 
 const PaymentDetails = () => {
     const { id } = useParams();
@@ -18,10 +18,7 @@ const PaymentDetails = () => {
 
     const fetchPaymentDetails = useCallback(async () => {
         try {
-            const token = localStorage.getItem('token');
-            const response = await axios.get(`${API_URL}/finance/payments/${id}`, {
-                headers: { Authorization: `Bearer ${token}` }
-            });
+            const response = await api.get(`/finance/payments/${id}`);
             const paymentData = response.data?.data || response.data?.payment || response.data;
             setPayment(paymentData);
             setRefundData({
@@ -56,20 +53,13 @@ const PaymentDetails = () => {
 
         setActionLoading(true);
         try {
-            const token = localStorage.getItem('token');
-            await axios.post(
-                `${API_URL}/finance/payments/${id}/refund`,
-                refundData,
-                {
-                    headers: { Authorization: `Bearer ${token}` }
-                }
-            );
-            alert('Payment refunded successfully!');
+            await api.post(`/finance/payments/${id}/refund`, refundData);
+            toast.success('Payment refunded successfully!');
             setShowRefundModal(false);
             fetchPaymentDetails();
         } catch (error) {
             console.error('Error refunding payment:', error);
-            alert('Failed to refund payment: ' + (error.response?.data?.message || error.message));
+            toast.error('Failed to refund payment: ' + (error.response?.data?.message || error.message));
         } finally {
             setActionLoading(false);
         }
@@ -82,15 +72,12 @@ const PaymentDetails = () => {
 
         setActionLoading(true);
         try {
-            const token = localStorage.getItem('token');
-            await axios.delete(`${API_URL}/finance/payments/${id}`, {
-                headers: { Authorization: `Bearer ${token}` }
-            });
-            alert('Payment deleted successfully!');
+            await api.delete(`/finance/payments/${id}`);
+            toast.success('Payment deleted successfully!');
             navigate('/finance/payments');
         } catch (error) {
             console.error('Error deleting payment:', error);
-            alert('Failed to delete payment: ' + (error.response?.data?.message || error.message));
+            toast.error('Failed to delete payment: ' + (error.response?.data?.message || error.message));
             setActionLoading(false);
         }
     };

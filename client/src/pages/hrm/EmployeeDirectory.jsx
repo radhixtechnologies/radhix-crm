@@ -1,4 +1,5 @@
 import { useState, useEffect, useCallback } from 'react';
+import { createPortal } from 'react-dom';
 import { useNavigate } from 'react-router-dom';
 import {
   FiSearch,
@@ -307,7 +308,7 @@ const EmployeeDirectory = () => {
       {/* Header Row */}
       <div className="employee-page-header">
         <div className="header-title-group">
-          <h1 className="page-title">Employee Directory</h1>
+          <h1 className="page-title">Employees</h1>
           <p className="page-subtitle">{pagination.total} {pagination.total === 1 ? 'employee' : 'employees'} found</p>
         </div>
         <div className="header-actions">
@@ -1123,11 +1124,11 @@ const EmployeeDirectory = () => {
 
       {/* Status Update Modal */}
       {
-        statusUpdateModal.show && (
-          <div className="modal-overlay" onClick={() => setStatusUpdateModal({ show: false, employee: null, newStatus: '' })} style={{ position: 'fixed', top: 0, left: 0, right: 0, bottom: 0, background: 'rgba(0,0,0,0.5)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 1000 }}>
-            <div className="modal-content" onClick={(e) => e.stopPropagation()} style={{ background: 'white', borderRadius: '12px', padding: '24px', maxWidth: '400px', width: '90%' }}>
-              <h3 style={{ marginBottom: '12px', color: 'var(--text-main)' }}>Update Employee Status</h3>
-              <p style={{ color: 'var(--text-muted)', marginBottom: '20px' }}>Are you sure you want to change {statusUpdateModal.employee?.user?.name}'s status to <strong style={{ color: 'var(--text-main)' }}>{getStatusLabel(statusUpdateModal.newStatus)}</strong>?</p>
+        statusUpdateModal.show && createPortal(
+          <div className="modal-overlay" onClick={() => setStatusUpdateModal({ show: false, employee: null, newStatus: '' })} style={{ position: 'fixed', inset: 0, background: 'rgba(15,23,42,0.6)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 99995, padding: '16px' }}>
+            <div className="modal-content" onClick={(e) => e.stopPropagation()} style={{ background: 'var(--surface, #ffffff)', color: 'var(--text-main, #0f172a)', border: '1px solid var(--border, #e2e8f0)', borderRadius: '12px', padding: '24px', maxWidth: '400px', width: '100%', boxShadow: '0 24px 64px rgba(15,23,42,0.28)' }}>
+              <h3 style={{ marginBottom: '12px', color: 'var(--text-main, #0f172a)' }}>Update Employee Status</h3>
+              <p style={{ color: 'var(--text-muted, #64748b)', marginBottom: '20px' }}>Are you sure you want to change {statusUpdateModal.employee?.user?.name}'s status to <strong style={{ color: 'var(--text-main, #0f172a)' }}>{getStatusLabel(statusUpdateModal.newStatus)}</strong>?</p>
               <div style={{ display: 'flex', gap: '12px', justifyContent: 'flex-end' }}>
                 <button
                   className="btn btn-secondary"
@@ -1143,7 +1144,8 @@ const EmployeeDirectory = () => {
                 </button>
               </div>
             </div>
-          </div>
+          </div>,
+          document.body
         )
       }
       <ResetUserPasswordModal

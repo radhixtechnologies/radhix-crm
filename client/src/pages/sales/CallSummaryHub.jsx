@@ -133,7 +133,7 @@ export default function CallSummaryHub() {
                     <div style={{ display: 'inline-flex', gap: 6 }}>
                       <span className="pro-badge slate">{r.channel}</span>
                       <button type="button" className="pro-btn pro-btn-ghost pro-btn-sm" onClick={() => copyText(r.body)}><FiCopy /></button>
-                      <button type="button" className="pro-btn pro-btn-ghost pro-btn-sm" style={{ color: '#dc2626' }} onClick={async () => { if (window.confirm(`Delete "${r.title}"?`)) { await api.delete(`/inbox-tools/canned-replies/${r._id}`); loadReplies(); } }}><FiTrash2 /></button>
+                      <button type="button" className="pro-btn pro-btn-ghost pro-btn-sm" style={{ color: '#dc2626' }} onClick={async () => { if (!window.confirm(`Delete "${r.title}"?`)) return; try { await api.delete(`/inbox-tools/canned-replies/${r._id}`); toast.success(`Deleted "${r.title}"`); loadReplies(); } catch (err) { toast.error(err?.response?.data?.message || 'Delete failed.'); } }}><FiTrash2 /></button>
                     </div>
                   </div>
                   <div style={{ fontSize: 12.5, opacity: 0.85 }}>{r.body}</div>

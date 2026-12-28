@@ -4,6 +4,7 @@ import { FiSearch } from 'react-icons/fi';
 import { salesService, normalizeSalesListResponse } from '../../services/salesService';
 import Loader from '../../components/common/Loader';
 import PipelineColumn from '../../components/Sales/PipelineColumn';
+import SalesWorkflowStepper from '../../components/Sales/SalesWorkflowStepper';
 import { triggerConfetti } from '../../utils/confetti';
 import '../../styles/sales/pipeline.css';
 
@@ -69,6 +70,7 @@ const SalesPipeline = () => {
 
   return (
     <div className="sales-pipeline-page fade-in">
+      <SalesWorkflowStepper active="pipeline" />
       <div className="page-header-compact">
         <div className="header-left">
           <div className="header-title-section">

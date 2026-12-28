@@ -42,17 +42,20 @@ const isPlanSuiteAllowed = (company, suiteId) => {
 
   const maxSuites = Number(plan?.maxSuites);
   const suiteLimit = Number.isFinite(maxSuites) && maxSuites > 0 ? maxSuites : 1;
-  const selectedSuites = Array.isArray(subscription?.allowedSuites)
-    ? [...new Set(subscription.allowedSuites.map((suite) => String(suite || '').toLowerCase().trim()).filter(Boolean))]
+  const hasExplicitList = Array.isArray(subscription?.allowedSuites);
+  const selectedSuites = hasExplicitList
+    ? [...new Set(subscription.allowedSuites.map((suite) => String(suite || '').toLowerCase().trim()).filter((s) => s && s !== 'general'))]
     : [];
 
   if (selectedSuites.includes('all')) {
     return suiteLimit >= 11 || String(company?.industry || '').toLowerCase().trim() === target;
   }
-  if (selectedSuites.length > suiteLimit) return false;
+  if (hasExplicitList) {
+    if (selectedSuites.length === 0 || selectedSuites.length > suiteLimit) return false;
+    return selectedSuites.includes(target);
+  }
 
-  return selectedSuites.includes(target) ||
-    (selectedSuites.length === 0 && String(company?.industry || '').toLowerCase().trim() === target);
+  return String(company?.industry || '').toLowerCase().trim() === target;
 };
 
 const DEFAULT_GRACE_DAYS = 3;

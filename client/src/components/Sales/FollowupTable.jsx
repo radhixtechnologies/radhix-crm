@@ -1,9 +1,11 @@
 import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { FiEdit, FiTrash2, FiCheck, FiPhone, FiClock, FiMessageSquare, FiExternalLink } from 'react-icons/fi';
+import { FiEdit, FiTrash2, FiCheck, FiPhone, FiClock, FiMessageSquare, FiExternalLink, FiArrowRight } from 'react-icons/fi';
 import { FaWhatsapp } from 'react-icons/fa';
 import dayjs from 'dayjs';
 import { salesService } from '../../services/salesService';
+import { formatTime12h } from '../../utils/format';
+import { toast } from '../../utils/toast';
 import ReminderBadge from './ReminderBadge';
 import EditFollowUpModal from './EditFollowUpModal';
 import CompleteFollowUpModal from './CompleteFollowUpModal';
@@ -28,7 +30,8 @@ const getDueLabel = (scheduledDate, scheduledTime, status) => {
   const todayStr = dayjs().format('YYYY-MM-DD');
   const tomorrowStr = dayjs().add(1, 'day').format('YYYY-MM-DD');
   const formatted = dayjs(scheduledDate).format('DD MMM YYYY');
-  const timePart = scheduledTime ? ` at ${scheduledTime}` : '';
+  const niceTime = formatTime12h(scheduledTime);
+  const timePart = niceTime ? ` at ${niceTime}` : '';
 
   if (status === 'completed') {
     return { text: 'Completed', tone: 'success', dateText: `${formatted}${timePart}` };
@@ -62,6 +65,25 @@ const FollowupTable = ({
   const [editModal, setEditModal] = useState({ open: false, followup: null });
   const [completeModal, setCompleteModal] = useState({ open: false, followup: null });
   const [waModal, setWaModal] = useState({ open: false, name: '', phone: '', leadId: '', date: '', time: '' });
+  const [snoozingId, setSnoozingId] = useState('');
+
+  const handleQuickTomorrow = async (followup) => {
+    setSnoozingId(followup._id);
+    try {
+      const tomorrow = dayjs().add(1, 'day').format('YYYY-MM-DD');
+      await salesService.updateFollowUp(followup._id, {
+        scheduledDate: tomorrow,
+        scheduledTime: followup.scheduledTime || '11:00',
+        status: 'pending',
+      });
+      toast.success(`Rescheduled to Tomorrow (${dayjs(tomorrow).format('DD MMM')}) at ${formatTime12h(followup.scheduledTime || '11:00')}`);
+      if (onRefresh) await onRefresh();
+    } catch (err) {
+      toast.error(err.response?.data?.message || 'Could not reschedule follow-up.');
+    } finally {
+      setSnoozingId('');
+    }
+  };
 
   const allVisibleSelected = followups.length > 0 && followups.every((f) => selectedFollowups.includes(f._id));
   const someVisibleSelected = followups.some((f) => selectedFollowups.includes(f._id)) && !allVisibleSelected;
@@ -172,7 +194,7 @@ const FollowupTable = ({
                     </td>
 
                     {/* Client / Lead */}
-                    <td style={{ minWidth: '210px' }}>
+                    <td style={{ minWidth: '170px' }}>
                       <div style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
                         <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
                           {entityUrl ? (
@@ -216,7 +238,7 @@ const FollowupTable = ({
                     </td>
 
                     {/* Title & Latest Remark */}
-                    <td style={{ minWidth: '250px', maxWidth: '340px' }}>
+                    <td style={{ minWidth: '190px', maxWidth: '260px' }}>
                       <div className="title-cell" style={{ display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap' }}>
                         <span>{followup.title}</span>
                         {followup.typeOfFollowUp && (
@@ -252,7 +274,7 @@ const FollowupTable = ({
                     </td>
 
                     {/* Handling Employee */}
-                    <td style={{ minWidth: '165px' }}>
+                    <td style={{ minWidth: '140px' }}>
                       <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
                         <span
                           style={{
@@ -281,7 +303,7 @@ const FollowupTable = ({
                     </td>
 
                     {/* Next Call Due */}
-                    <td style={{ minWidth: '155px' }}>
+                    <td style={{ minWidth: '130px' }}>
                       <div style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
                         <span style={{ display: 'inline-flex', alignItems: 'center', gap: '5px', fontWeight: 600, fontSize: '13px' }}>
                           <FiClock size={12} style={{ color: '#64748b' }} /> {dueInfo.dateText}
@@ -316,7 +338,7 @@ const FollowupTable = ({
                     </td>
 
                     {/* Actions */}
-                    <td className="actions">
+                    <td className="actions" style={{ whiteSpace: 'nowrap' }}>
                       <button
                         className="btn-icon"
                         onClick={() => setWaModal({
@@ -334,13 +356,34 @@ const FollowupTable = ({
                         <FaWhatsapp />
                       </button>
                       {['pending', 'overdue'].includes(followup.status) && (
+                        <>
+                          <button
+                            className="btn-icon"
+                            onClick={() => handleQuickTomorrow(followup)}
+                            disabled={snoozingId === followup._id}
+                            title="1-click reschedule to Tomorrow (11:00 AM)"
+                            style={{ color: '#4f46e5', fontSize: 11, fontWeight: 800, padding: '0 6px', width: 'auto' }}
+                          >
+                            {snoozingId === followup._id ? '...' : '+1d'}
+                          </button>
+                          <button
+                            className="btn-icon"
+                            onClick={() => setCompleteModal({ open: true, followup })}
+                            title="Complete & Log Client Remark / Next Call"
+                            style={{ color: '#059669' }}
+                          >
+                            <FiCheck />
+                          </button>
+                        </>
+                      )}
+                      {followup.type === 'lead' && entityUrl && (
                         <button
                           className="btn-icon"
-                          onClick={() => setCompleteModal({ open: true, followup })}
-                          title="Complete & Log Client Remark / Next Call"
-                          style={{ color: '#059669' }}
+                          onClick={() => navigate(entityUrl)}
+                          title="Open Lead to Convert to Deal / Pipeline"
+                          style={{ color: '#7c3aed' }}
                         >
-                          <FiCheck />
+                          <FiArrowRight />
                         </button>
                       )}
                       <button className="btn-icon" onClick={() => setEditModal({ open: true, followup })} title="Edit">

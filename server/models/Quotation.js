@@ -44,6 +44,21 @@ const quotationSchema = new mongoose.Schema({
   },
   convertedToInvoice: { type: mongoose.Schema.Types.ObjectId, ref: 'Invoice', default: null },
   convertedAt: Date,
+  version: { type: Number, default: 1 },
+  revisions: [
+    {
+      version: { type: Number, required: true },
+      savedAt: { type: Date, default: Date.now },
+      savedByName: { type: String, default: '' },
+      note: { type: String, default: '' },
+      grandTotal: { type: Number, default: 0 },
+      itemsCount: { type: Number, default: 0 },
+      snapshot: { type: Object, default: {} },
+    },
+  ],
+  viewCount: { type: Number, default: 0 },
+  totalViewSeconds: { type: Number, default: 0 },
+  lastViewedAt: { type: Date, default: null },
   createdBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User', default: null },
   isDeleted: { type: Boolean, default: false }
 }, { timestamps: true });

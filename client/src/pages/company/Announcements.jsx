@@ -9,6 +9,7 @@ import {
   FiSearch,
 } from 'react-icons/fi';
 import { announcementService } from '../../services/announcementService';
+import { toast } from '../../utils/toast';
 import { useAuth } from '../../context/AuthContext';
 import Modal from '../../components/common/Modal';
 import Loader from '../../components/common/Loader';
@@ -91,6 +92,7 @@ const Announcements = () => {
       }
     } catch (err) {
       console.error('Like toggle error:', err);
+      toast.error(err?.response?.data?.message || 'Failed to update reaction.');
     }
   };
 

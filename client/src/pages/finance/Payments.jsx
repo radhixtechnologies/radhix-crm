@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { useNavigate } from 'react-router-dom';
-import axios from 'axios';
+import api from '../../services/api';
+import { toast } from '../../utils/toast';
 import {
     FiPlus,
     FiSearch,
@@ -78,17 +79,13 @@ const Payments = () => {
             if (isInitial) setInitialLoading(true);
             else setLoading(true);
 
-            const token = localStorage.getItem('token');
             const params = {
                 page: pagination.page,
                 limit: pagination.limit,
                 ...activeFilters
             };
 
-            const response = await axios.get(`${API_URL}/finance/payments`, {
-                headers: { Authorization: `Bearer ${token}` },
-                params
-            });
+            const response = await api.get('/finance/payments', { params });
 
             if (response.data) {
                 const paymentData = response.data.data || (Array.isArray(response.data) ? response.data : []);
@@ -151,14 +148,12 @@ const Payments = () => {
     const handleDeletePayment = async (id) => {
         if (!window.confirm('Are you sure you want to delete this payment record?')) return;
         try {
-            const token = localStorage.getItem('token');
-            await axios.delete(`${API_URL}/finance/payments/${id}`, {
-                headers: { Authorization: `Bearer ${token}` },
-            });
+            await api.delete(`/finance/payments/${id}`);
             setSelectedIds(prev => prev.filter(item => item !== id));
+            toast.success('Payment record deleted.');
             fetchPayments(false);
         } catch (error) {
-            alert(error?.response?.data?.message || 'Failed to delete payment');
+            toast.error(error?.response?.data?.message || 'Failed to delete payment');
         }
     };
 
@@ -167,17 +162,14 @@ const Payments = () => {
         if (!window.confirm(`Are you sure you want to delete ${selectedIds.length} selected payment(s)?`)) return;
         try {
             setBulkProcessing(true);
-            const token = localStorage.getItem('token');
             const { succeededIds, failedIds, firstErrorMessage } = await runBulkSettled(
                 selectedIds,
-                (id) => axios.delete(`${API_URL}/finance/payments/${id}`, {
-                    headers: { Authorization: `Bearer ${token}` },
-                })
+                (id) => api.delete(`/finance/payments/${id}`)
             );
             setSelectedIds(failedIds);
             if (succeededIds.length > 0) fetchPayments(false);
             if (failedIds.length > 0) {
-                alert(firstErrorMessage || `Failed to delete ${failedIds.length} payment(s)`);
+                toast.error(firstErrorMessage || `Failed to delete ${failedIds.length} payment(s)`);
             }
         } finally {
             setBulkProcessing(false);

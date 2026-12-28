@@ -273,9 +273,9 @@ exports.exportWorkspaceData = async (req, res) => {
       Contact.find({ $or: tenantScope }).limit(5000).lean(),
       Client.find({ $or: tenantScope }).limit(5000).lean(),
       Deal.find({ $or: tenantScope }).limit(5000).lean(),
-      FollowUp.find({ $or: tenantScope }).limit(5000).lean(),
+      FollowUp.find({ $or: [{ company: company._id }, { createdBy: { $in: userIds } }] }).limit(5000).lean(),
       Quotation.find({ $or: tenantScope }).limit(5000).lean(),
-      Invoice.find({ $or: [{ tenantCompany: company._id }, { createdBy: { $in: userIds } }] }).limit(5000).lean(),
+      Invoice.find({ $or: [{ company: company._id }, { createdBy: { $in: userIds } }] }).limit(5000).lean(),
     ]);
 
     const exportBundle = {

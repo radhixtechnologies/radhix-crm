@@ -7,7 +7,7 @@ const { resolveSegment } = require('./segmentController');
 const {
     applyTenantScope,
     getTenantCompanyId,
-    resolveRoleSlug,
+    getRoleSlug,
     resolveOwnAssigneeIds,
 } = require('../utils/tenantHelper');
 
@@ -275,7 +275,7 @@ exports.updateCampaignStatus = async (req, res) => {
 // @access  Private (Admin only)
 exports.deleteCampaign = async (req, res) => {
     try {
-        const roleSlug = resolveRoleSlug(req.user);
+        const roleSlug = getRoleSlug(req.user);
         if (roleSlug !== 'admin' && roleSlug !== 'super_admin' && roleSlug !== 'marketing_manager') {
             return res.status(403).json({
                 success: false,

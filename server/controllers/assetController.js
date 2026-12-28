@@ -2,13 +2,14 @@ const Asset = require('../models/Asset');
 const Employee = require('../models/Employee');
 const logActivity = require('../utils/activityLogger');
 const { createNotification } = require('../utils/notificationHelper');
+const { applyTenantScope, getTenantCompanyId } = require('../utils/tenantHelper');
 
 // @desc    Get all assets
 // @route   GET /api/employees/assets
 // @access  Private
 exports.getAssets = async (req, res) => {
   try {
-    let query = {};
+    let query = await applyTenantScope({}, req.user, 'default');
 
     // Get role slug
     const roleSlug = typeof req.user.role === 'object' ? req.user.role?.slug : req.user.role;
@@ -24,7 +25,7 @@ exports.getAssets = async (req, res) => {
           message: 'Employee not found',
         });
       }
-      query.assignedTo = employee._id;
+      query = { ...query, assignedTo: employee._id };
     } else {
       // Admins can filter by status, type, employee
       if (req.query.status) query.currentStatus = req.query.status;
@@ -56,7 +57,8 @@ exports.getAssets = async (req, res) => {
 // @access  Private
 exports.getAsset = async (req, res) => {
   try {
-    const asset = await Asset.findById(req.params.id)
+    const assetScope = await applyTenantScope({ _id: req.params.id }, req.user, 'default');
+    const asset = await Asset.findOne(assetScope)
       .populate('assignedTo', 'employeeId user department designation')
       .populate('assignedTo.user', 'name email')
       .populate('createdBy', 'name email');
@@ -110,7 +112,9 @@ exports.createAsset = async (req, res) => {
       });
     }
 
+    const companyId = await getTenantCompanyId(req.user);
     const asset = await Asset.create({
+      company: companyId || null,
       assetId,
       name,
       type,
@@ -154,7 +158,7 @@ exports.createAsset = async (req, res) => {
 // @access  Private (Admin, Super Admin)
 exports.updateAsset = async (req, res) => {
   try {
-    const asset = await Asset.findById(req.params.id);
+    const asset = await Asset.findOne(await applyTenantScope({ _id: req.params.id }, req.user, 'default'));
 
     if (!asset) {
       return res.status(404).json({
@@ -213,7 +217,7 @@ exports.assignAsset = async (req, res) => {
       });
     }
 
-    const asset = await Asset.findById(req.params.id);
+    const asset = await Asset.findOne(await applyTenantScope({ _id: req.params.id }, req.user, 'default'));
     if (!asset) {
       return res.status(404).json({
         success: false,
@@ -235,7 +239,7 @@ exports.assignAsset = async (req, res) => {
       });
     }
 
-    const employee = await Employee.findById(employeeId);
+    const employee = await Employee.findOne(await applyTenantScope({ _id: employeeId }, req.user, 'employee'));
     if (!employee) {
       return res.status(404).json({
         success: false,
@@ -282,7 +286,7 @@ exports.assignAsset = async (req, res) => {
 // @access  Private (Admin, Super Admin)
 exports.returnAsset = async (req, res) => {
   try {
-    const asset = await Asset.findById(req.params.id);
+    const asset = await Asset.findOne(await applyTenantScope({ _id: req.params.id }, req.user, 'default'));
     if (!asset) {
       return res.status(404).json({
         success: false,
@@ -334,7 +338,7 @@ exports.addMaintenance = async (req, res) => {
       });
     }
 
-    const asset = await Asset.findById(req.params.id);
+    const asset = await Asset.findOne(await applyTenantScope({ _id: req.params.id }, req.user, 'default'));
     if (!asset) {
       return res.status(404).json({
         success: false,
@@ -388,7 +392,7 @@ exports.updateStatus = async (req, res) => {
       });
     }
 
-    const asset = await Asset.findById(req.params.id);
+    const asset = await Asset.findOne(await applyTenantScope({ _id: req.params.id }, req.user, 'default'));
     if (!asset) {
       return res.status(404).json({
         success: false,
@@ -435,7 +439,7 @@ exports.updateStatus = async (req, res) => {
 // @access  Private (Admin, Super Admin)
 exports.deleteAsset = async (req, res) => {
   try {
-    const asset = await Asset.findById(req.params.id);
+    const asset = await Asset.findOne(await applyTenantScope({ _id: req.params.id }, req.user, 'default'));
 
     if (!asset) {
       return res.status(404).json({

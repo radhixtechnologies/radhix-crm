@@ -2,6 +2,7 @@ import { useCallback, useState, useEffect, useRef } from 'react';
 import { FiBell, FiCheck, FiX, FiTrash2, FiVolume2, FiVolumeX } from 'react-icons/fi';
 import { useNavigate } from 'react-router-dom';
 import notificationService from '../../services/notificationService';
+import { toast } from '../../utils/toast';
 import './NotificationBell.css';
 
 const playSubtleChime = () => {
@@ -86,6 +87,7 @@ const NotificationBell = () => {
             fetchNotifications();
         } catch (error) {
             console.error('Error marking notification as read:', error);
+            toast.error('Failed to update notification.');
         }
     };
 
@@ -96,6 +98,7 @@ const NotificationBell = () => {
             fetchNotifications();
         } catch (error) {
             console.error('Error marking all as read:', error);
+            toast.error('Failed to mark all notifications as read.');
         } finally {
             setLoading(false);
         }
@@ -108,6 +111,7 @@ const NotificationBell = () => {
             fetchNotifications();
         } catch (error) {
             console.error('Error deleting notification:', error);
+            toast.error('Failed to delete notification.');
         }
     };
 

@@ -116,7 +116,7 @@ export default function RoasDashboardPage() {
                     <td><strong>{en.campaignName}</strong></td>
                     <td>{inr(en.spendAmount)}</td>
                     <td>{en.clicks || 0} / {en.impressions || 0}</td>
-                    <td><button type="button" className="pro-btn pro-btn-ghost pro-btn-sm" style={{ color: '#dc2626' }} onClick={async () => { if (window.confirm(`Delete "${en.campaignName}" spend?`)) { await api.delete(`/marketing/roas/${en._id}`); load(); } }}><FiTrash2 /></button></td>
+                    <td><button type="button" className="pro-btn pro-btn-ghost pro-btn-sm" style={{ color: '#dc2626' }} onClick={async () => { if (!window.confirm(`Delete "${en.campaignName}" spend?`)) return; try { await api.delete(`/marketing/roas/${en._id}`); toast.success('Entry deleted'); load(); } catch (err) { toast.error(err?.response?.data?.message || 'Delete failed.'); } }}><FiTrash2 /></button></td>
                   </tr>
                 ))}
               </tbody>

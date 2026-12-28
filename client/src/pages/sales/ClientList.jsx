@@ -4,6 +4,7 @@ import { FiPlus, FiUsers, FiCheckCircle, FiXCircle, FiTarget, FiAlertCircle } fr
 import { salesService, normalizeSalesListResponse } from '../../services/salesService';
 import ClientTable from '../../components/Sales/ClientTable';
 import SalesFilterBar from '../../components/Sales/SalesFilterBar';
+import SalesWorkflowStepper from '../../components/Sales/SalesWorkflowStepper';
 import Loader from '../../components/common/Loader';
 import Modal from '../../components/common/Modal';
 import { formatCurrency } from '../../utils/format';
@@ -192,6 +193,7 @@ const ClientList = () => {
 
   return (
     <div className="timesheets-list-page">
+      <SalesWorkflowStepper active="clients" />
       {/* Header Row */}
       <div className="timesheets-page-header">
         <div className="header-title-group">

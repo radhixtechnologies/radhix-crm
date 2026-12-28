@@ -1,6 +1,7 @@
 import { useCallback, useState, useEffect } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import { marketingService } from '../../services/marketingService';
+import { toast } from '../../utils/toast';
 import Loader from '../../components/common/Loader';
 import {
     FiArrowLeft,
@@ -71,6 +72,7 @@ const SegmentDetails = () => {
             await fetchSegmentData();
         } catch (error) {
             console.error('Error refreshing segment:', error);
+            toast.error(error?.response?.data?.message || 'Failed to refresh segment.');
         } finally {
             setRefreshing(false);
         }

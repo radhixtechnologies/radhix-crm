@@ -764,7 +764,7 @@ const ExitManagement = () => {
                                                 {request.settlement && (
                                                     <button
                                                         className="btn btn-sm btn-secondary"
-                                                        onClick={() => navigate(`/hrm/exit/${request._id}/settlement`)}
+                                                        onClick={() => navigate(`/hrm/exit/${request._id}`)}
                                                         title="View Settlement"
                                                     >
                                                         <FiDollarSign />

@@ -138,6 +138,7 @@ exports.seedDemoData = async (req, res) => {
         scheduledDate: new Date(Date.now() + 86400000),
         typeOfFollowUp: 'call',
         status: 'pending',
+        company: companyId || null,
         createdBy: req.user._id,
       },
     ]);

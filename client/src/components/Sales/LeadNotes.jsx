@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { FiMessageSquare, FiSend, FiUser, FiClock } from 'react-icons/fi';
 import { salesService } from '../../services/salesService';
+import { toast } from '../../utils/toast';
 import { formatDate } from '../../utils/format';
 
 const LeadNotes = ({ lead, onUpdate }) => {
@@ -19,6 +20,7 @@ const LeadNotes = ({ lead, onUpdate }) => {
             if (onUpdate) onUpdate();
         } catch (error) {
             console.error('Failed to add note:', error);
+            toast.error(error?.response?.data?.message || 'Failed to add note.');
         } finally {
             setSubmitting(false);
         }

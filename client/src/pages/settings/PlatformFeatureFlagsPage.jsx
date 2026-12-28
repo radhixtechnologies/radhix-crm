@@ -101,7 +101,7 @@ export default function PlatformFeatureFlagsPage() {
                         <td>
                           <div style={{ display: 'inline-flex', gap: 6 }}>
                             <button type="button" className="pro-btn pro-btn-ghost pro-btn-sm" onClick={() => toggleFlag(f)}>{f.enabledGlobally ? 'Disable' : 'Enable'}</button>
-                            <button type="button" className="pro-btn pro-btn-ghost pro-btn-sm" style={{ color: '#dc2626' }} onClick={async () => { if (window.confirm(`Delete flag "${f.key}"?`)) { await api.delete(`/platform-admin/flags/${f._id}`); load(); } }}><FiTrash2 /></button>
+                            <button type="button" className="pro-btn pro-btn-ghost pro-btn-sm" style={{ color: '#dc2626' }} onClick={async () => { if (!window.confirm(`Delete flag "${f.key}"?`)) return; try { await api.delete(`/platform-admin/flags/${f._id}`); toast.success(`Deleted "${f.key}"`); load(); } catch (err) { toast.error(err?.response?.data?.message || 'Delete failed.'); } }}><FiTrash2 /></button>
                           </div>
                         </td>
                       </tr>
@@ -140,8 +140,8 @@ export default function PlatformFeatureFlagsPage() {
                       <span style={{ fontSize: 11.5, opacity: 0.65 }}>Created {formatDate(b.createdAt)}</span>
                     </div>
                     <div style={{ display: 'inline-flex', gap: 6 }}>
-                      <button type="button" className="pro-btn pro-btn-ghost pro-btn-sm" onClick={async () => { await api.patch(`/platform-admin/broadcasts/${b._id}/toggle`); load(); }}>{b.isActive ? 'Pause' : 'Resume'}</button>
-                      <button type="button" className="pro-btn pro-btn-ghost pro-btn-sm" style={{ color: '#dc2626' }} onClick={async () => { if (window.confirm(`Delete "${b.title}"?`)) { await api.delete(`/platform-admin/broadcasts/${b._id}`); load(); } }}><FiTrash2 /></button>
+                      <button type="button" className="pro-btn pro-btn-ghost pro-btn-sm" onClick={async () => { try { await api.patch(`/platform-admin/broadcasts/${b._id}/toggle`); toast.success('Broadcast updated'); load(); } catch (err) { toast.error(err?.response?.data?.message || 'Update failed.'); } }}>{b.isActive ? 'Pause' : 'Resume'}</button>
+                      <button type="button" className="pro-btn pro-btn-ghost pro-btn-sm" style={{ color: '#dc2626' }} onClick={async () => { if (!window.confirm(`Delete "${b.title}"?`)) return; try { await api.delete(`/platform-admin/broadcasts/${b._id}`); toast.success(`Deleted "${b.title}"`); load(); } catch (err) { toast.error(err?.response?.data?.message || 'Delete failed.'); } }}><FiTrash2 /></button>
                     </div>
                   </div>
                 ))}

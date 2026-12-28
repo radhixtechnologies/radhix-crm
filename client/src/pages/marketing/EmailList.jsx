@@ -1,6 +1,7 @@
 import { useCallback, useState, useEffect, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { FiPlus, FiSearch, FiMail, FiClock, FiCheckCircle, FiXCircle, FiFilter, FiChevronUp, FiChevronDown, FiSend } from 'react-icons/fi';
+import { FiPlus, FiSearch, FiMail, FiClock, FiCheckCircle, FiXCircle, FiFilter, FiChevronUp, FiChevronDown, FiSend, FiLayout } from 'react-icons/fi';
+import EmailTemplatesModal from './EmailTemplatesModal';
 import { marketingService } from '../../services/marketingService';
 import Loader from '../../components/common/Loader';
 import { formatDate, formatNumber } from '../../utils/format';
@@ -14,6 +15,7 @@ const EmailList = () => {
     // Buffered Filter State
     const [filterInputs, setFilterInputs] = useState({ status: '', search: '' });
     const [showFilters, setShowFilters] = useState(false);
+    const [showTemplatesModal, setShowTemplatesModal] = useState(false);
     const filterRef = useRef(null);
     const buttonRef = useRef(null);
 
@@ -88,7 +90,16 @@ const EmailList = () => {
                     </div>
                 </div>
 
-                <div className="header-right">
+                <div className="header-right" style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+                    <button
+                        type="button"
+                        className="btn btn-secondary"
+                        onClick={() => setShowTemplatesModal(true)}
+                        style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}
+                    >
+                        <FiLayout size={15} />
+                        Block Templates
+                    </button>
                     <button
                         className="btn btn-primary-compact"
                         onClick={() => navigate('/marketing/emails/new')}
@@ -97,6 +108,7 @@ const EmailList = () => {
                         Create Email
                     </button>
                 </div>
+                <EmailTemplatesModal isOpen={showTemplatesModal} onClose={() => setShowTemplatesModal(false)} />
             </div>
 
             {/* Stats Cards */}

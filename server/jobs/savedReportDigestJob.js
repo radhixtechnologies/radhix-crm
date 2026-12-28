@@ -73,8 +73,8 @@ const runSavedReportDigestJob = async (now = new Date()) => {
         });
       }
       sent += 1;
-    } catch {
-      // Skip failing SMTP/report and continue remaining digests
+    } catch (err) {
+      console.error('[SavedReportDigest] Failed for report', report?._id, err.message);
     }
   }
   return { sent };

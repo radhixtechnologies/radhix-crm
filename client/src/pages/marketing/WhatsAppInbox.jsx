@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { Link, useSearchParams } from 'react-router-dom';
 import { FaWhatsapp, FaPaperPlane, FaSync, FaRobot } from 'react-icons/fa';
 import { FiSearch, FiExternalLink, FiCheck, FiMessageSquare, FiX } from 'react-icons/fi';
@@ -370,60 +371,69 @@ const WhatsAppInbox = () => {
         </div>
       </div>
 
-      {showSimModal && (
+      {showSimModal && createPortal(
         <div
           style={{
             position: 'fixed',
             inset: 0,
-            background: 'rgba(15, 23, 42, 0.5)',
+            background: 'rgba(15, 23, 42, 0.6)',
             display: 'flex',
             alignItems: 'center',
             justifyContent: 'center',
-            zIndex: 1050,
+            zIndex: 99995,
             padding: '16px',
           }}
           onClick={() => setShowSimModal(false)}
         >
           <div
-            style={{ background: '#ffffff', borderRadius: '14px', width: '100%', maxWidth: '460px', padding: '20px 24px' }}
+            style={{
+              background: 'var(--surface, #ffffff)',
+              color: 'var(--text-primary, #0f172a)',
+              border: '1px solid var(--border, #e2e8f0)',
+              borderRadius: '14px',
+              width: '100%',
+              maxWidth: '460px',
+              padding: '20px 24px',
+              boxShadow: '0 24px 64px rgba(15, 23, 42, 0.3)',
+            }}
             onClick={(e) => e.stopPropagation()}
           >
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '12px' }}>
-              <h3 style={{ margin: 0, fontSize: '16px' }}>Simulate Inbound WhatsApp Reply</h3>
-              <button type="button" onClick={() => setShowSimModal(false)} style={{ background: 'none', border: 'none', cursor: 'pointer' }}>
+              <h3 style={{ margin: 0, fontSize: '16px', color: 'var(--text-primary, #0f172a)' }}>Simulate Inbound WhatsApp Reply</h3>
+              <button type="button" onClick={() => setShowSimModal(false)} style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--text-secondary, #64748b)' }}>
                 <FiX />
               </button>
             </div>
             <form onSubmit={handleSimulateReply} style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
               <div>
-                <label style={{ fontSize: '12px', fontWeight: 600 }}>Client Phone Number *</label>
+                <label style={{ fontSize: '12px', fontWeight: 600, color: 'var(--text-secondary, #475569)' }}>Client Phone Number *</label>
                 <input
                   type="text"
                   required
                   value={simForm.phone}
                   onChange={(e) => setSimForm((f) => ({ ...f, phone: e.target.value }))}
                   placeholder="+91 9876543210"
-                  style={{ width: '100%', padding: '8px 10px', borderRadius: '8px', border: '1px solid #cbd5e1', marginTop: '4px' }}
+                  style={{ width: '100%', padding: '8px 10px', borderRadius: '8px', border: '1px solid var(--border, #cbd5e1)', background: 'var(--bg-input, var(--surface, #fff))', color: 'var(--text-primary, #0f172a)', marginTop: '4px' }}
                 />
               </div>
               <div>
-                <label style={{ fontSize: '12px', fontWeight: 600 }}>Client Name (Optional)</label>
+                <label style={{ fontSize: '12px', fontWeight: 600, color: 'var(--text-secondary, #475569)' }}>Client Name (Optional)</label>
                 <input
                   type="text"
                   value={simForm.contactName}
                   onChange={(e) => setSimForm((f) => ({ ...f, contactName: e.target.value }))}
                   placeholder="Matches CRM Lead automatically by phone"
-                  style={{ width: '100%', padding: '8px 10px', borderRadius: '8px', border: '1px solid #cbd5e1', marginTop: '4px' }}
+                  style={{ width: '100%', padding: '8px 10px', borderRadius: '8px', border: '1px solid var(--border, #cbd5e1)', background: 'var(--bg-input, var(--surface, #fff))', color: 'var(--text-primary, #0f172a)', marginTop: '4px' }}
                 />
               </div>
               <div>
-                <label style={{ fontSize: '12px', fontWeight: 600 }}>Incoming Client Message *</label>
+                <label style={{ fontSize: '12px', fontWeight: 600, color: 'var(--text-secondary, #475569)' }}>Incoming Client Message *</label>
                 <textarea
                   rows={3}
                   required
                   value={simForm.message}
                   onChange={(e) => setSimForm((f) => ({ ...f, message: e.target.value }))}
-                  style={{ width: '100%', padding: '8px 10px', borderRadius: '8px', border: '1px solid #cbd5e1', marginTop: '4px', fontFamily: 'inherit' }}
+                  style={{ width: '100%', padding: '8px 10px', borderRadius: '8px', border: '1px solid var(--border, #cbd5e1)', background: 'var(--bg-input, var(--surface, #fff))', color: 'var(--text-primary, #0f172a)', marginTop: '4px', fontFamily: 'inherit' }}
                 />
               </div>
               <button type="submit" className="btn btn-primary" disabled={simulating} style={{ background: '#16a34a', border: 'none' }}>
@@ -431,7 +441,8 @@ const WhatsAppInbox = () => {
               </button>
             </form>
           </div>
-        </div>
+        </div>,
+        document.body
       )}
     </div>
   );

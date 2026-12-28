@@ -17,7 +17,7 @@ exports.createNotification = async (userId, type, title, message, link = null) =
             type,
             title,
             message,
-            link,
+            actionUrl: link || null,
             isRead: false,
             createdAt: Date.now()
         });

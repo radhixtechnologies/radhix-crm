@@ -3,6 +3,7 @@ import { useNavigate } from 'react-router-dom';
 import { FiPlus, FiSearch, FiFilter, FiChevronDown, FiChevronUp, FiUsers, FiTarget, FiPhone, FiXCircle, FiCheckCircle, FiUser, FiClock } from 'react-icons/fi';
 import { salesService } from '../../services/salesService';
 import { useAuth } from '../../context/AuthContext';
+import SalesWorkflowStepper from '../../components/Sales/SalesWorkflowStepper';
 import '../../styles/employee/timesheets.css';
 
 const LeadTracking = () => {
@@ -163,6 +164,7 @@ const LeadTracking = () => {
 
     return (
         <div className="timesheets-list-page">
+            <SalesWorkflowStepper active="tracking" />
             {/* Header */}
             <div className="timesheets-page-header">
                 <div className="header-title-group">

@@ -1,4 +1,5 @@
 import { useState, useEffect, useCallback, useMemo } from 'react';
+import { createPortal } from 'react-dom';
 import {
   FiCheck,
   FiZap,
@@ -441,7 +442,8 @@ const MySubscription = () => {
         const d = res.data.data;
         setTenantDetails(d);
         const rawInd = String(d.company?.industry || 'general').toLowerCase().trim();
-        const storedSuites = Array.isArray(d.company?.subscription?.allowedSuites)
+        const hasExplicitSuites = Array.isArray(d.company?.subscription?.allowedSuites);
+        const storedSuites = hasExplicitSuites
           ? d.company.subscription.allowedSuites.filter((s) => s && s !== 'general')
           : [];
         setEditSubForm({
@@ -449,7 +451,9 @@ const MySubscription = () => {
           status: d.company?.subscription?.status || 'active',
           extendDays: '',
           expiryDate: d.company?.subscription?.currentPeriodEnd ? new Date(d.company.subscription.currentPeriodEnd).toISOString().slice(0, 10) : '',
-          allowedSuites: storedSuites.length > 0 ? storedSuites : (rawInd && rawInd !== 'general' && rawInd !== 'all' ? [rawInd] : []),
+          allowedSuites: hasExplicitSuites
+            ? storedSuites
+            : (rawInd && rawInd !== 'general' && rawInd !== 'all' ? [rawInd] : []),
         });
         setEditProfileForm({
           name: d.company?.name || '',
@@ -2088,7 +2092,7 @@ const MySubscription = () => {
         </div>
       )}
       {/* 360° BUSINESS PROFILE & OVERVIEW DRAWER */}
-      {selectedTenantId && (
+      {selectedTenantId && createPortal(
         <div className="drawer-backdrop" onClick={() => setSelectedTenantId(null)}>
           <div className="drawer-panel" onClick={(e) => e.stopPropagation()}>
             {/* Drawer Header */}
@@ -2110,7 +2114,15 @@ const MySubscription = () => {
                     <span className="badge-plan">
                       {tenantDetails?.company?.subscription?.planSlug?.toUpperCase() || 'PRO'}
                     </span>
-                    <span className="badge-status-active">
+                    <span
+                      className={
+                        tenantDetails?.company?.subscription?.status === 'active'
+                          ? 'badge-status-active'
+                          : tenantDetails?.company?.subscription?.status === 'trial'
+                            ? 'badge-plan'
+                            : 'badge-status-expired'
+                      }
+                    >
                       {tenantDetails?.company?.subscription?.status?.toUpperCase() || 'ACTIVE'}
                     </span>
                   </div>
@@ -2419,7 +2431,7 @@ const MySubscription = () => {
                             {Array.isArray(managePlans) && managePlans.length > 0 ? (
                               managePlans.map((p) => (
                                 <option key={p._id || p.slug} value={p.slug}>
-                                  {p.name} (₹{Number(p.price?.monthly ?? p.monthlyPrice ?? 0).toLocaleString('en-IN')}/mo)
+                                  {p.name} (₹{Number(p.priceMonthly ?? p.price?.monthly ?? p.monthlyPrice ?? 0).toLocaleString('en-IN')}/mo)
                                 </option>
                               ))
                             ) : (
@@ -2471,6 +2483,68 @@ const MySubscription = () => {
                             onChange={(e) => setEditSubForm({ ...editSubForm, expiryDate: e.target.value })}
                           />
                         </div>
+                      </div>
+
+                      <div className="form-group" style={{ marginTop: 14 }}>
+                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10, flexWrap: 'wrap', marginBottom: 8 }}>
+                          <label style={{ margin: 0 }}>
+                            Allowed Industry Suites (Visible to Employees)
+                          </label>
+                          <button
+                            type="button"
+                            className="btn-secondary"
+                            style={{ padding: '4px 10px', fontSize: 12 }}
+                            onClick={() => setEditSubForm((prev) => ({ ...prev, allowedSuites: [] }))}
+                          >
+                            Clear All (General CRM Only)
+                          </button>
+                        </div>
+                        <div
+                          style={{
+                            display: 'grid',
+                            gridTemplateColumns: 'repeat(auto-fit, minmax(210px, 1fr))',
+                            gap: 8,
+                            padding: 12,
+                            borderRadius: 10,
+                            border: '1px solid var(--border, #e2e8f0)',
+                            background: 'var(--bg-subtle, #f8fafc)',
+                          }}
+                        >
+                          {INDUSTRY_OPTIONS.filter(({ id }) => !['it-agency', 'general'].includes(id)).map((suite) => {
+                            const selectedList = Array.isArray(editSubForm.allowedSuites)
+                              ? editSubForm.allowedSuites.filter((s) => s && s !== 'all')
+                              : [];
+                            const checked = selectedList.includes(suite.id);
+                            return (
+                              <label
+                                key={suite.id}
+                                style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 13, cursor: 'pointer' }}
+                              >
+                                <input
+                                  type="checkbox"
+                                  checked={checked}
+                                  onChange={(event) => {
+                                    setEditSubForm((prev) => {
+                                      const current = Array.isArray(prev.allowedSuites)
+                                        ? prev.allowedSuites.filter((s) => s && s !== 'all')
+                                        : [];
+                                      const next = event.target.checked
+                                        ? [...new Set([...current, suite.id])]
+                                        : current.filter((item) => item !== suite.id);
+                                      return { ...prev, allowedSuites: next };
+                                    });
+                                  }}
+                                />
+                                <span>{suite.label}</span>
+                              </label>
+                            );
+                          })}
+                        </div>
+                        <small style={{ color: '#64748b', display: 'block', marginTop: 6 }}>
+                          {Array.isArray(editSubForm.allowedSuites) && editSubForm.allowedSuites.filter((s) => s && s !== 'all').length === 0
+                            ? 'No industry vertical enabled — employees will only see Core Sales CRM / HRM / Finance / Operations.'
+                            : `Enabled: ${editSubForm.allowedSuites.filter((s) => s && s !== 'all').join(', ')}`}
+                        </small>
                       </div>
 
                       <div className="modal-actions-bar">
@@ -2640,7 +2714,8 @@ const MySubscription = () => {
               )}
             </div>
           </div>
-        </div>
+        </div>,
+        document.body
       )}
 
       {/* RESET PASSWORD MODAL */}

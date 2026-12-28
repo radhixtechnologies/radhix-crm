@@ -330,7 +330,7 @@
 .pro-modal-backdrop {
   position: fixed;
   inset: 0;
-  z-index: 2100;
+  z-index: 99995;
   background: rgba(15, 23, 42, 0.56);
   backdrop-filter: blur(4px);
   display: flex;
@@ -477,6 +477,22 @@
 [data-theme='dark'] .pro-card,
 .dark .pro-card,
 [data-theme='dark'] .pro-kpi,
+[data-theme='dark'] .pro-hero,
+.dark .pro-hero {
+  background: linear-gradient(135deg, #0f172a 0%, #1e1b4b 100%);
+  border-color: #334155;
+}
+
+[data-theme='dark'] .pro-hero-sub,
+.dark .pro-hero-sub,
+[data-theme='dark'] .pro-kpi-label,
+.dark .pro-kpi-label,
+[data-theme='dark'] .pro-kpi-sub,
+.dark .pro-kpi-sub {
+  color: #cbd5e1;
+}
+
+[data-theme='dark'] .pro-kpi,
 .dark .pro-kpi,
 [data-theme='dark'] .pro-kpi-card,
 .dark .pro-kpi-card,
@@ -579,7 +595,8 @@
 /* Ensure overlay modals & drawers always render above sidebar rail & floating pills */
 .bh-modal-overlay,
 .wf-modal-backdrop,
-.modal-overlay {
+.modal-overlay,
+.pro-modal-backdrop {
   z-index: 99999 !important;
 }
 

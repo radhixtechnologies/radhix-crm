@@ -98,6 +98,7 @@ const {
   createQuotation,
   updateQuotation,
   sendQuotation,
+  createQuotationRevision,
   deleteQuotation,
   generatePDF,
 } = require('../controllers/sales/quotationController');
@@ -333,6 +334,7 @@ router.post('/quotations/:id/send', checkModuleAccess('sales'), sendQuotation);
 router.post('/quotations/:id/generate-pdf', checkModuleAccess('sales'), generatePDF);
 const { shareQuotationLink, convertQuotationToInvoice } = require('../controllers/sales/quotationController');
 router.post('/quotations/:id/share-link', checkModuleAccess('sales'), shareQuotationLink);
+router.post('/quotations/:id/revision', checkModuleAccess('sales'), createQuotationRevision);
 router.post('/quotations/:id/convert-to-invoice', checkModuleAccess('sales'), convertQuotationToInvoice);
 
 // Follow-up routes

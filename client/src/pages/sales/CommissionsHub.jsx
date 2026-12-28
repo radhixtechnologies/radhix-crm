@@ -97,7 +97,7 @@ export default function CommissionsHub() {
               <div key={r._id} className="pro-kpi" style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
                   <strong>{r.name}</strong>
-                  <button type="button" className="pro-btn pro-btn-ghost pro-btn-sm" style={{ color: '#dc2626' }} onClick={async () => { if (window.confirm(`Delete "${r.name}"?`)) { await api.delete(`/commissions/rules/${r._id}`); load(); } }}><FiTrash2 /></button>
+                  <button type="button" className="pro-btn pro-btn-ghost pro-btn-sm" style={{ color: '#dc2626' }} onClick={async () => { if (!window.confirm(`Delete "${r.name}"?`)) return; try { await api.delete(`/commissions/rules/${r._id}`); toast.success(`Deleted "${r.name}"`); load(); } catch (err) { toast.error(err?.response?.data?.message || 'Delete failed.'); } }}><FiTrash2 /></button>
                 </div>
                 <div style={{ fontSize: 20, fontWeight: 800, color: '#4f46e5' }}>{r.ratePercent}% {r.flatBonus ? `+ ${inr(r.flatBonus)}` : ''}</div>
                 <div style={{ fontSize: 12, opacity: 0.72 }}>{r.appliesTo} · on {r.triggerOn.replace('_', ' ')} · min {inr(r.minAmount)}</div>

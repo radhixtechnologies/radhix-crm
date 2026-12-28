@@ -35,9 +35,10 @@ exports.getQuotaOverview = async (req, res) => {
       WorkflowRule.countDocuments({ isActive: true, ...(companyId ? { company: companyId } : {}) }).catch(() => 0),
     ]);
 
+    const planLimits = plan.limits || {};
     const limits = {
-      users: Number(plan.maxUsers) || 25,
-      leads: Number(plan.maxLeads) || 10000,
+      users: Number(planLimits.maxEmployees ?? plan.maxUsers) || 25,
+      leads: Number(planLimits.maxLeads ?? plan.maxLeads) || 10000,
       invoices: Number(plan.maxInvoices) || 5000,
       campaigns: Number(plan.maxCampaigns) || 50,
       automations: Number(plan.maxAutomations) || 25,
@@ -114,7 +115,11 @@ exports.getBillingInvoices = async (req, res) => {
 
     const invoices = [];
     if (company?.subscription) {
-      const planPrice = Number(company.subscription.plan?.price?.monthly ?? 0);
+      const planPrice = Number(
+        company.subscription.billingCycle === 'yearly'
+          ? company.subscription.plan?.priceYearly ?? company.subscription.plan?.priceMonthly ?? 0
+          : company.subscription.plan?.priceMonthly ?? company.subscription.plan?.price?.monthly ?? 0
+      );
       const gst = Math.round(planPrice * 0.18 * 100) / 100;
       invoices.push({
         invoiceNumber: `RDX-SAAS-${new Date(company.subscription.currentPeriodStart || Date.now()).getFullYear()}-${String(company._id).slice(-5).toUpperCase()}`,

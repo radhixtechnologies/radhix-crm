@@ -25,6 +25,7 @@ const rfqRequestSchema = new mongoose.Schema(
     awardedQuoteId: { type: mongoose.Schema.Types.ObjectId, default: null },
     awardedVendorName: { type: String, default: '' },
     convertedPurchaseOrder: { type: mongoose.Schema.Types.ObjectId, ref: 'PurchaseOrder', default: null },
+    publicToken: { type: String, unique: true, sparse: true },
     createdBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User', default: null },
   },
   { timestamps: true }

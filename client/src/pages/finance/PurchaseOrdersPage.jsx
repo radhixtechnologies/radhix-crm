@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { FiPlus, FiRefreshCw, FiTrash2, FiArrowRightCircle, FiSearch } from 'react-icons/fi';
+import { FiPlus, FiRefreshCw, FiTrash2, FiArrowRightCircle, FiSearch, FiShare2 } from 'react-icons/fi';
 import api from '../../services/api';
 import { toast } from '../../utils/toast';
 import { formatDate } from '../../utils/format';
@@ -88,6 +88,22 @@ export default function PurchaseOrdersPage() {
     }
   };
 
+  const handleShareVendorLink = async (po) => {
+    try {
+      const res = await api.post(`/vendor-portal/po/${po._id}/share-link`);
+      const fullUrl = `${window.location.origin}${res.data?.sharePath}`;
+      try {
+        await navigator.clipboard.writeText(fullUrl);
+        toast.success(`Vendor Portal link copied: ${fullUrl}`);
+      } catch {
+        toast.success(`Vendor Portal link ready: ${fullUrl}`);
+      }
+      load();
+    } catch (err) {
+      toast.error(err?.response?.data?.message || 'Failed to generate vendor link.');
+    }
+  };
+
   const updateItem = (idx, key, val) => {
     setForm((p) => ({
       ...p,
@@ -161,6 +177,9 @@ export default function PurchaseOrdersPage() {
                     <td style={{ textAlign: 'right', fontWeight: 700 }}>{inr(po.total)}</td>
                     <td style={{ textAlign: 'right' }}>
                       <div style={{ display: 'inline-flex', gap: 6, flexWrap: 'wrap', justifyContent: 'flex-end' }}>
+                        <button type="button" className="pro-btn pro-btn-ghost" onClick={() => handleShareVendorLink(po)}>
+                          <FiShare2 /> Vendor Link
+                        </button>
                         {!po.convertedExpenseId && (
                           <button type="button" className="pro-btn pro-btn-primary" onClick={() => handleConvert(po)}>
                             <FiArrowRightCircle /> Convert to Bill

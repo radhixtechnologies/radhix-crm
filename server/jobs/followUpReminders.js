@@ -43,14 +43,9 @@ const notifyAssignee = async (followUp, title, message) => {
 
 const notifySalesManagersOverdue = async (followUp, assigneeName, daysLate) => {
   try {
-    const managerRoles = await Role.find({
-      slug: { $in: ['super_admin', 'admin', 'sales_manager'] },
-    }).select('_id').lean();
-    if (managerRoles.length === 0) return;
-
     const userFilter = {
-      role: { $in: managerRoles.map((r) => r._id) },
-      status: { $ne: 'inactive' },
+      role: { $in: ['super_admin', 'admin', 'sales_manager'] },
+      isActive: true,
     };
     if (followUp.company) {
       userFilter.company = followUp.company;

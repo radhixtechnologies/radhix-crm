@@ -193,6 +193,43 @@ const SalesDashboard = () => {
           </div>
         </nav>
 
+        {/* Easy Start Quick Dock */}
+        <div
+          style={{
+            display: 'grid',
+            gridTemplateColumns: 'repeat(auto-fit, minmax(175px, 1fr))',
+            gap: 10,
+            marginBottom: 18,
+          }}
+        >
+          {[
+            { label: '+ Add New Lead', sub: 'Step 1 · Capture', path: '/sales/leads/new', bg: '#eef2ff', color: '#3730a3' },
+            { label: 'Today Follow-ups', sub: 'Step 2 · Call Queue', path: '/sales/followups', bg: '#fffbeb', color: '#92400e' },
+            { label: 'Start Power Dialer', sub: '1-by-1 Fast Calling', path: '/sales/power-dialer', bg: '#ecfdf5', color: '#065f46' },
+            { label: 'Pipeline Board', sub: 'Step 3 · Move Deals', path: '/sales/pipeline', bg: '#f5f3ff', color: '#5b21b6' },
+            { label: 'Sales Flow Guide', sub: 'Full Easy Roadmap', path: '/sales/workflow', bg: '#f0f9ff', color: '#075985' },
+          ].map((tile) => (
+            <button
+              key={tile.label}
+              type="button"
+              onClick={() => navigate(tile.path)}
+              style={{
+                textAlign: 'left',
+                padding: '12px 14px',
+                borderRadius: 12,
+                border: '1px solid #e2e8f0',
+                background: tile.bg,
+                color: tile.color,
+                cursor: 'pointer',
+                transition: 'transform 0.15s ease',
+              }}
+            >
+              <div style={{ fontSize: 13.5, fontWeight: 800 }}>{tile.label}</div>
+              <div style={{ fontSize: 11.5, opacity: 0.85, marginTop: 2 }}>{tile.sub}</div>
+            </button>
+          ))}
+        </div>
+
         {/* Dynamic KPI Cards based on Tab */}
         <div style={{
           display: 'grid',

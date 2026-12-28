@@ -118,7 +118,7 @@ exports.importStatement = async (req, res) => {
     const companyId = await getTenantCompanyId(req.user);
     const scope = await applyTenantScope({}, req.user, 'default');
     const [invoices, expenses] = await Promise.all([
-      Invoice.find({ ...scope, status: { $in: ['pending', 'partial', 'overdue', 'unpaid', 'sent'] } }).select('invoiceNumber total balanceDue').lean(),
+      Invoice.find({ ...scope, status: { $in: ['pending', 'partially-paid', 'overdue', 'sent'] } }).select('invoiceNumber total balanceDue').lean(),
       Expense.find(scope).select('title total').lean(),
     ]);
 
@@ -207,6 +207,8 @@ exports.updateMatch = async (req, res) => {
       tx.matchedExpense = null;
     } else if (invoiceId) {
       if (!mongoose.isValidObjectId(invoiceId)) return res.status(400).json({ success: false, message: 'Invalid invoice id.' });
+      const invExists = await Invoice.exists(await applyTenantScope({ _id: invoiceId }, req.user, 'default'));
+      if (!invExists) return res.status(404).json({ success: false, message: 'Invoice not found in this workspace.' });
       tx.status = 'matched';
       tx.matchedEntityType = 'invoice';
       tx.matchedInvoice = invoiceId;
@@ -214,6 +216,8 @@ exports.updateMatch = async (req, res) => {
       tx.matchNote = matchNote || 'Manually matched to invoice';
     } else if (expenseId) {
       if (!mongoose.isValidObjectId(expenseId)) return res.status(400).json({ success: false, message: 'Invalid expense id.' });
+      const expExists = await Expense.exists(await applyTenantScope({ _id: expenseId }, req.user, 'default'));
+      if (!expExists) return res.status(404).json({ success: false, message: 'Expense not found in this workspace.' });
       tx.status = 'matched';
       tx.matchedEntityType = 'expense';
       tx.matchedExpense = expenseId;

@@ -122,7 +122,7 @@ export default function VendorPayablesPage() {
                       <td>
                         <div style={{ display: 'inline-flex', gap: 6 }}>
                           {b.status !== 'paid' && <button type="button" className="pro-btn pro-btn-emerald pro-btn-sm" onClick={() => payBill(b)}><FiCheck /> Pay</button>}
-                          <button type="button" className="pro-btn pro-btn-ghost pro-btn-sm" style={{ color: '#dc2626' }} onClick={async () => { if (window.confirm(`Delete bill ${b.billNumber}?`)) { await api.delete(`/finance/vendor-payables/bills/${b._id}`); load(); } }}><FiTrash2 /></button>
+                          <button type="button" className="pro-btn pro-btn-ghost pro-btn-sm" style={{ color: '#dc2626' }} onClick={async () => { if (!window.confirm(`Delete bill ${b.billNumber}?`)) return; try { await api.delete(`/finance/vendor-payables/bills/${b._id}`); toast.success(`Deleted ${b.billNumber}`); load(); } catch (err) { toast.error(err?.response?.data?.message || 'Delete failed.'); } }}><FiTrash2 /></button>
                         </div>
                       </td>
                     </tr>
@@ -146,7 +146,7 @@ export default function VendorPayablesPage() {
                       <td>{v.category}</td>
                       <td>{v.defaultTdsSection} ({v.defaultTdsRate}%)</td>
                       <td>{v.phone || v.email || '—'}</td>
-                      <td><button type="button" className="pro-btn pro-btn-ghost pro-btn-sm" style={{ color: '#dc2626' }} onClick={async () => { if (window.confirm(`Delete vendor "${v.name}"?`)) { await api.delete(`/finance/vendor-payables/vendors/${v._id}`); load(); } }}><FiTrash2 /></button></td>
+                      <td><button type="button" className="pro-btn pro-btn-ghost pro-btn-sm" style={{ color: '#dc2626' }} onClick={async () => { if (!window.confirm(`Delete vendor "${v.name}"?`)) return; try { await api.delete(`/finance/vendor-payables/vendors/${v._id}`); toast.success(`Deleted "${v.name}"`); load(); } catch (err) { toast.error(err?.response?.data?.message || 'Delete failed.'); } }}><FiTrash2 /></button></td>
                     </tr>
                   ))}
                 </tbody>

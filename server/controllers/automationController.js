@@ -5,14 +5,14 @@ const {
     applyTenantScope,
     getTenantCompanyId,
     isTeamManagerOrAdmin,
-    resolveRoleSlug,
+    getRoleSlug,
     resolveOwnAssigneeIds,
 } = require('../utils/tenantHelper');
 
 const escapeRegex = (val) => String(val || '').replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 const canManageAutomations = (user) => {
     if (isTeamManagerOrAdmin(user)) return true;
-    const slug = resolveRoleSlug(user);
+    const slug = getRoleSlug(user);
     return slug === 'marketing_manager';
 };
 
@@ -266,7 +266,7 @@ exports.updateAutomation = async (req, res) => {
 // @access  Private (Super Admin only)
 exports.deleteAutomation = async (req, res) => {
     try {
-        const slug = resolveRoleSlug(req.user);
+        const slug = getRoleSlug(req.user);
         if (slug !== 'super_admin' && slug !== 'admin') {
             return res.status(403).json({
                 success: false,

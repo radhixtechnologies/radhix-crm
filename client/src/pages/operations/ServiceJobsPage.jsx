@@ -98,7 +98,7 @@ export default function ServiceJobsPage() {
                   <div style={{ fontSize: 12, opacity: 0.72 }}>{job.serviceType} · Tech: {job.technicianName || 'Unassigned'} · {formatDate(job.scheduledDate)}</div>
                   {job.address && <div style={{ fontSize: 12, opacity: 0.7 }}>{job.address}</div>}
                 </div>
-                <button type="button" className="pro-btn pro-btn-ghost pro-btn-sm" style={{ color: '#dc2626' }} onClick={async () => { if (window.confirm(`Delete job ${job.jobNumber}?`)) { await api.delete(`/operations/service-jobs/${job._id}`); load(); } }}><FiTrash2 /></button>
+                <button type="button" className="pro-btn pro-btn-ghost pro-btn-sm" style={{ color: '#dc2626' }} onClick={async () => { if (!window.confirm(`Delete job ${job.jobNumber}?`)) return; try { await api.delete(`/operations/service-jobs/${job._id}`); toast.success(`Deleted ${job.jobNumber}`); load(); } catch (err) { toast.error(err?.response?.data?.message || 'Delete failed.'); } }}><FiTrash2 /></button>
               </div>
 
               {(job.checklist || []).length > 0 && (

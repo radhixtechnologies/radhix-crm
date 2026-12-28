@@ -5,11 +5,13 @@ const { applyTenantScope, getTenantCompanyId } = require('../../utils/tenantHelp
 exports.getPartners = async (req, res) => {
   try {
     const { search = '', status = '' } = req.query;
-    const query = await applyTenantScope({ isDeleted: { $ne: true } }, req.user, 'partner');
-    if (status) query.status = status;
+    const baseQuery = await applyTenantScope({ isDeleted: { $ne: true } }, req.user, 'partner');
+    if (status) baseQuery.status = status;
+    let query = baseQuery;
     if (search) {
       const rx = new RegExp(String(search).replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'i');
-      query.$or = [{ name: rx }, { company: rx }, { email: rx }, { phone: rx }, { code: rx }];
+      const searchClause = { $or: [{ name: rx }, { company: rx }, { email: rx }, { phone: rx }, { code: rx }] };
+      query = { $and: [baseQuery, searchClause] };
     }
 
     const partners = await Partner.find(query).sort({ createdAt: -1 }).lean();

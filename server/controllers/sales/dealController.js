@@ -6,10 +6,7 @@ const { applyTenantScope, getTenantCompanyId } = require('../../utils/tenantHelp
 
 const sendError = (res, error) => res.status(error.statusCode || 500).json({ success: false, message: error.message });
 const roleSlug = (user) => typeof user?.role === 'object' ? user.role?.slug : user?.role;
-const canManageSalesTeam = (user) => {
-  const role = roleSlug(user) || '';
-  return role === 'super_admin' || role === 'admin' || role.endsWith('_admin') || role.endsWith('_manager');
-};
+const canManageSalesTeam = (user) => roleSlug(user) === 'super_admin';
 
 const dealAccessQuery = async (req, id) => {
   const query = { _id: id, isDeleted: { $ne: true } };
@@ -236,6 +233,22 @@ exports.changeStage = async (req, res) => {
     let promotedClient = null;
     if (stage === 'closed-won') {
       promotedClient = await ensureClientForWonDeal(data, req.user);
+      const { dispatchOutboundEvent } = require('../../utils/outboundDispatcher');
+      if (data.tenantCompany) {
+        dispatchOutboundEvent(data.tenantCompany, 'deal.won', {
+          dealId: data._id,
+          title: data.title,
+          value: Number(data.value || 0),
+        }).catch(() => {});
+      }
+      const { dispatchConversionEvent } = require('../../utils/conversionApi');
+      dispatchConversionEvent({
+        eventName: 'Purchase',
+        eventId: `deal_${data._id}`,
+        email: promotedClient?.email || '',
+        phone: promotedClient?.phone || '',
+        value: Number(data.value || 0),
+      }).catch(() => {});
     }
 
     const hydrated = await Deal.findById(data._id)

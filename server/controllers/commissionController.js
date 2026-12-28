@@ -86,7 +86,7 @@ exports.runCalculation = async (req, res) => {
     const dealScope = await applyTenantScope({ isDeleted: { $ne: true }, stage: { $in: ['closed-won', 'won', 'Closed Won'] } }, req.user, 'deal');
     const invScope = await applyTenantScope({ status: 'paid' }, req.user, 'default');
     const [wonDeals, paidInvoices] = await Promise.all([
-      Deal.find(dealScope).populate('createdBy', 'name').select('title name value createdBy').limit(200).lean(),
+      Deal.find(dealScope).populate('assignedTo', 'name').populate('createdBy', 'name').select('title name value assignedTo createdBy').limit(200).lean(),
       Invoice.find(invScope).populate('createdBy', 'name').select('invoiceNumber total createdBy').limit(200).lean(),
     ]);
 
@@ -99,15 +99,16 @@ exports.runCalculation = async (req, res) => {
         if (comm <= 0) continue;
         const referenceKey = `${rule._id}:${rule.triggerOn}:${rec._id}`;
         const label = rule.triggerOn === 'invoice_paid' ? `Invoice ${rec.invoiceNumber || rec._id}` : `Deal ${rec.title || rec.name || rec._id}`;
+        const ownerUser = rule.triggerOn === 'invoice_paid' ? rec.createdBy : (rec.assignedTo || rec.createdBy);
         const result = await CommissionEntry.updateOne(
           { company: companyId || null, referenceKey },
           {
             $setOnInsert: {
               company: companyId || null,
               rule: rule._id,
-              earnerName: rec.createdBy?.name || 'Sales Owner',
+              earnerName: ownerUser?.name || 'Sales Owner',
               earnerType: rule.appliesTo === 'freelancer' ? 'freelancer' : 'sales',
-              userRef: rec.createdBy?._id || null,
+              userRef: ownerUser?._id || null,
               referenceKey,
               referenceLabel: label,
               baseAmount: base,

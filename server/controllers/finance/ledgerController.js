@@ -13,7 +13,7 @@ exports.getLedger = async (req, res) => {
 
     const [invScope, payScope, expScope] = await Promise.all([
       applyTenantScope({ status: { $ne: 'cancelled' }, ...(hasDate ? { issueDate: dateCond } : {}) }, req.user, 'default'),
-      applyTenantScope({ ...(hasDate ? { createdAt: dateCond } : {}) }, req.user, 'default'),
+      applyTenantScope({ ...(hasDate ? { paidAt: dateCond } : {}) }, req.user, 'default'),
       applyTenantScope({ ...(hasDate ? { date: dateCond } : {}) }, req.user, 'default'),
     ]);
 
@@ -22,7 +22,7 @@ exports.getLedger = async (req, res) => {
         ? Invoice.find(invScope).populate('client', 'name company').select('invoiceNumber issueDate total status client billedTo').limit(300).lean()
         : [],
       type === 'all' || type === 'payment'
-        ? Payment.find(payScope).select('amount status method reference createdAt paymentDate notes').limit(300).lean()
+        ? Payment.find(payScope).select('amount status method reference createdAt paidAt notes').limit(300).lean()
         : [],
       type === 'all' || type === 'expense'
         ? Expense.find(expScope).select('title vendor category amount total date status').limit(300).lean()
@@ -45,7 +45,7 @@ exports.getLedger = async (req, res) => {
     for (const pay of payments) {
       entries.push({
         id: `pay-${pay._id}`,
-        date: pay.paymentDate || pay.createdAt || new Date(),
+        date: pay.paidAt || pay.createdAt || new Date(),
         type: 'payment',
         reference: pay.reference || 'PAY',
         party: pay.method ? String(pay.method).toUpperCase() : 'Payment',

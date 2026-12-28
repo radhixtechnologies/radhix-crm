@@ -81,7 +81,7 @@ export default function DocumentVaultPage() {
                     <td>
                       <div style={{ display: 'inline-flex', gap: 6 }}>
                         {doc.fileUrl && <a href={doc.fileUrl} target="_blank" rel="noreferrer" className="pro-btn pro-btn-ghost pro-btn-sm"><FiExternalLink /></a>}
-                        <button type="button" className="pro-btn pro-btn-ghost pro-btn-sm" style={{ color: '#dc2626' }} onClick={async () => { if (window.confirm(`Remove "${doc.title}"?`)) { await api.delete(`/document-vault/${doc._id}`); load(); } }}><FiTrash2 /></button>
+                        <button type="button" className="pro-btn pro-btn-ghost pro-btn-sm" style={{ color: '#dc2626' }} onClick={async () => { if (!window.confirm(`Remove "${doc.title}"?`)) return; try { await api.delete(`/document-vault/${doc._id}`); toast.success(`Removed "${doc.title}"`); load(); } catch (err) { toast.error(err?.response?.data?.message || 'Remove failed.'); } }}><FiTrash2 /></button>
                       </div>
                     </td>
                   </tr>

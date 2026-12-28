@@ -68,8 +68,12 @@ exports.generateNow = async (req, res) => {
     const rec = await RecurringInvoice.findOne(scoped);
     if (!rec) return res.status(404).json({ success: false, message: 'Recurring profile not found' });
 
-    const count = await Invoice.countDocuments(rec.company ? { company: rec.company } : {});
-    const invoiceNumber = `REC-${new Date().getFullYear()}-${String(count + 1).padStart(5, '0')}`;
+    if (!rec.client) {
+      return res.status(400).json({ success: false, message: 'Link a client to this recurring profile before generating an invoice.' });
+    }
+    const crypto = require('crypto');
+    const uniqueSuffix = `${String(Date.now()).slice(-4)}${crypto.randomBytes(2).toString('hex').toUpperCase()}`;
+    const invoiceNumber = `REC-${new Date().getFullYear()}-${uniqueSuffix}`;
     const subtotal = Number(rec.amount) || 0;
     const tax = Math.round(((subtotal * (Number(rec.taxRate) || 0)) / 100) * 100) / 100;
     const total = Math.round((subtotal + tax) * 100) / 100;
@@ -78,8 +82,8 @@ exports.generateNow = async (req, res) => {
     const invoice = await Invoice.create({
       company: rec.company || null,
       invoiceNumber,
-      client: rec.client || undefined,
-      billedTo: { name: rec.clientName, email: rec.clientEmail || '' },
+      client: rec.client,
+      billedTo: { name: rec.clientName },
       issueDate: new Date(),
       dueDate,
       status: 'pending',

@@ -113,7 +113,7 @@ export default function RfqComparisonPage() {
                     {rfq.status === 'open' && (
                       <button type="button" className="pro-btn pro-btn-primary pro-btn-sm" onClick={() => setQuoteTarget(rfq)}><FiPlus /> Add Vendor Quote</button>
                     )}
-                    <button type="button" className="pro-btn pro-btn-ghost pro-btn-sm" style={{ color: '#dc2626' }} onClick={async () => { if (window.confirm(`Delete ${rfq.rfqNumber}?`)) { await api.delete(`/finance/rfq/${rfq._id}`); load(); } }}><FiTrash2 /></button>
+                    <button type="button" className="pro-btn pro-btn-ghost pro-btn-sm" style={{ color: '#dc2626' }} onClick={async () => { if (!window.confirm(`Delete ${rfq.rfqNumber}?`)) return; try { await api.delete(`/finance/rfq/${rfq._id}`); toast.success(`Deleted ${rfq.rfqNumber}`); load(); } catch (err) { toast.error(err?.response?.data?.message || 'Delete failed.'); } }}><FiTrash2 /></button>
                   </div>
                 </div>
                 {(rfq.quotes || []).length === 0 ? (

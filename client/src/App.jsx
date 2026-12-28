@@ -272,6 +272,20 @@ const RfqComparisonPage = lazy(() => import('./pages/finance/RfqComparisonPage')
 const DocumentVaultPage = lazy(() => import('./pages/settings/DocumentVaultPage'));
 const ServiceJobsPage = lazy(() => import('./pages/operations/ServiceJobsPage'));
 const LmsHubPage = lazy(() => import('./pages/hrm/LmsHubPage'));
+const DeliveryChallansPage = lazy(() => import('./pages/operations/DeliveryChallansPage'));
+const BillableBillingPage = lazy(() => import('./pages/finance/BillableBillingPage'));
+const GstItcAndEInvoicePage = lazy(() => import('./pages/finance/GstItcAndEInvoicePage'));
+const SalesPlaybooksHub = lazy(() => import('./pages/sales/SalesPlaybooksHub'));
+const GrnAndVisitorsPage = lazy(() => import('./pages/operations/GrnAndVisitorsPage'));
+const StatutoryAndLoansPage = lazy(() => import('./pages/hrm/StatutoryAndLoansPage'));
+const EcosystemHubPage = lazy(() => import('./pages/settings/EcosystemHubPage'));
+const ResellerPortalPage = lazy(() => import('./pages/settings/ResellerPortalPage'));
+const PowerDialerPage = lazy(() => import('./pages/sales/PowerDialerPage'));
+const SalesWorkflowHub = lazy(() => import('./pages/sales/SalesWorkflowHub'));
+const VendorPortalPage = lazy(() => import('./pages/public/VendorPortalPage'));
+const ExportInvoicesPage = lazy(() => import('./pages/finance/ExportInvoicesPage'));
+const SocialCalendarPage = lazy(() => import('./pages/marketing/SocialCalendarPage'));
+const GeoFenceAndAssetQrPage = lazy(() => import('./pages/hrm/GeoFenceAndAssetQrPage'));
 const JobList = lazy(() => import('./pages/hrm/Recruitment/JobList'));
 const AddJob = lazy(() => import('./pages/hrm/Recruitment/AddJob'));
 const JobDetails = lazy(() => import('./pages/hrm/Recruitment/JobDetails'));
@@ -428,6 +442,10 @@ const AppRoutes = () => {
       <Route
         path="/portal/:token"
         element={<PublicClientPortal />}
+      />
+      <Route
+        path="/vendor-portal/:kind/:token"
+        element={<VendorPortalPage />}
       />
       <Route
         path="/contract/:token"
@@ -1686,6 +1704,136 @@ const AppRoutes = () => {
           <ProtectedRoute>
             <Layout>
               <LmsHubPage />
+            </Layout>
+          </ProtectedRoute>
+        }
+      />
+      <Route
+        path="/operations/delivery-challans"
+        element={
+          <ProtectedRoute allowedRoles={['super_admin', 'admin', 'operations_manager', 'finance_manager', 'sales_manager']}>
+            <Layout>
+              <DeliveryChallansPage />
+            </Layout>
+          </ProtectedRoute>
+        }
+      />
+      <Route
+        path="/finance/billable-billing"
+        element={
+          <ProtectedRoute requiredModule="finance">
+            <Layout>
+              <BillableBillingPage />
+            </Layout>
+          </ProtectedRoute>
+        }
+      />
+      <Route
+        path="/finance/gst-itc"
+        element={
+          <ProtectedRoute requiredModule="finance">
+            <Layout>
+              <GstItcAndEInvoicePage />
+            </Layout>
+          </ProtectedRoute>
+        }
+      />
+      <Route
+        path="/sales/playbooks"
+        element={
+          <ProtectedRoute requiredModule="sales">
+            <Layout>
+              <SalesPlaybooksHub />
+            </Layout>
+          </ProtectedRoute>
+        }
+      />
+      <Route
+        path="/operations/grn-visitors"
+        element={
+          <ProtectedRoute allowedRoles={['super_admin', 'admin', 'operations_manager', 'hrm_admin', 'finance_manager']}>
+            <Layout>
+              <GrnAndVisitorsPage />
+            </Layout>
+          </ProtectedRoute>
+        }
+      />
+      <Route
+        path="/hrm/statutory-loans"
+        element={
+          <ProtectedRoute allowedRoles={['super_admin', 'admin', 'hrm_admin', 'accountant', 'finance_manager']}>
+            <Layout>
+              <StatutoryAndLoansPage />
+            </Layout>
+          </ProtectedRoute>
+        }
+      />
+      <Route
+        path="/settings/outbound-webhooks"
+        element={
+          <ProtectedRoute allowedRoles={['super_admin', 'admin', 'sales_manager']}>
+            <Layout>
+              <EcosystemHubPage />
+            </Layout>
+          </ProtectedRoute>
+        }
+      />
+      <Route
+        path="/settings/reseller"
+        element={
+          <ProtectedRoute allowedRoles={['super_admin', 'admin']}>
+            <Layout>
+              <ResellerPortalPage />
+            </Layout>
+          </ProtectedRoute>
+        }
+      />
+      <Route
+        path="/sales/power-dialer"
+        element={
+          <ProtectedRoute>
+            <Layout>
+              <PowerDialerPage />
+            </Layout>
+          </ProtectedRoute>
+        }
+      />
+      <Route
+        path="/sales/workflow"
+        element={
+          <ProtectedRoute>
+            <Layout>
+              <SalesWorkflowHub />
+            </Layout>
+          </ProtectedRoute>
+        }
+      />
+      <Route
+        path="/finance/export-invoices"
+        element={
+          <ProtectedRoute requiredModule="finance">
+            <Layout>
+              <ExportInvoicesPage />
+            </Layout>
+          </ProtectedRoute>
+        }
+      />
+      <Route
+        path="/marketing/social-calendar"
+        element={
+          <ProtectedRoute requiredModule="marketing">
+            <Layout>
+              <SocialCalendarPage />
+            </Layout>
+          </ProtectedRoute>
+        }
+      />
+      <Route
+        path="/hrm/geofence-assets"
+        element={
+          <ProtectedRoute allowedRoles={['super_admin', 'admin', 'hrm_admin', 'operations_manager']}>
+            <Layout>
+              <GeoFenceAndAssetQrPage />
             </Layout>
           </ProtectedRoute>
         }

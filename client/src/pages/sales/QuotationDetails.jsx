@@ -4,7 +4,7 @@ import { FiEdit, FiX, FiCalendar, FiDollarSign, FiFileText, FiUser, FiMail, FiPh
 import { salesService } from '../../services/salesService';
 import { growthService } from '../../services/growthService';
 import { formatCurrency, formatDate } from '../../utils/format';
-import { SERVER_ORIGIN } from '../../services/api';
+import api, { SERVER_ORIGIN } from '../../services/api';
 import { toast } from '../../utils/toast';
 import Loader from '../../components/common/Loader';
 import '../../styles/sales/quotation-view.css';
@@ -17,7 +17,26 @@ const QuotationDetails = () => {
     const [sharingLink, setSharingLink] = useState(false);
     const [shareFeedback, setShareFeedback] = useState('');
     const [convertingInvoice, setConvertingInvoice] = useState(false);
+    const [savingRevision, setSavingRevision] = useState(false);
     const API_URL = SERVER_ORIGIN;
+
+    const handleSaveRevision = async () => {
+        if (!quotation) return;
+        const note = window.prompt(`Revision note for v${quotation.version || 1} (optional):`, `Saved before editing v${(quotation.version || 1) + 1}`);
+        if (note === null) return;
+        setSavingRevision(true);
+        try {
+            const res = await api.post(`/sales/quotations/${id}/revision`, { note });
+            if (res.data?.success) {
+                setQuotation(res.data.data);
+                toast.success(res.data.message || 'Revision saved!');
+            }
+        } catch (err) {
+            toast.error(err?.response?.data?.message || 'Failed to save revision');
+        } finally {
+            setSavingRevision(false);
+        }
+    };
 
     const fetchQuotation = useCallback(async () => {
         try {
@@ -200,10 +219,28 @@ const QuotationDetails = () => {
                                     border: `1px solid ${getStatusColor(quotation.status)}40`
                                 }}
                             >
-                                {quotation.status?.toUpperCase() || 'DRAFT'}
+                                {quotation.status?.toUpperCase() || 'DRAFT'} · v{quotation.version || 1}
                             </span>
+                            {(quotation.viewCount > 0 || quotation.totalViewSeconds > 0) && (
+                                <span
+                                    style={{
+                                        fontSize: 12,
+                                        fontWeight: 700,
+                                        padding: '4px 10px',
+                                        borderRadius: 999,
+                                        background: '#eef2ff',
+                                        color: '#4338ca',
+                                        border: '1px solid #c7d2fe',
+                                    }}
+                                >
+                                    Viewed {quotation.viewCount || 0}× · {Math.floor((quotation.totalViewSeconds || 0) / 60)}m {(quotation.totalViewSeconds || 0) % 60}s
+                                </span>
+                            )}
                         </div>
                         <div className="quotation-view-header-actions no-print">
+                            <button className="btn btn-secondary" onClick={handleSaveRevision} disabled={savingRevision}>
+                                <FiCopy /> {savingRevision ? 'Saving...' : `Save as v${(quotation.version || 1) + 1}`}
+                            </button>
                             <button className="btn btn-secondary" onClick={handlePrint}>
                                 <FiPrinter /> Print
                             </button>
@@ -257,6 +294,40 @@ const QuotationDetails = () => {
 
                 {/* Main Content */}
                 <div className="quotation-view-content">
+                    {Array.isArray(quotation.revisions) && quotation.revisions.length > 0 && (
+                        <div
+                            className="no-print"
+                            style={{
+                                background: 'var(--surface, #f8fafc)',
+                                border: '1px solid var(--border, #e2e8f0)',
+                                borderRadius: 10,
+                                padding: '10px 14px',
+                                marginBottom: 14,
+                                fontSize: 12.5,
+                                display: 'flex',
+                                alignItems: 'center',
+                                gap: 10,
+                                flexWrap: 'wrap',
+                            }}
+                        >
+                            <strong>Revisions:</strong>
+                            {quotation.revisions.map((rev, i) => (
+                                <span
+                                    key={`${rev.version}-${i}`}
+                                    title={rev.note || ''}
+                                    style={{
+                                        padding: '3px 9px',
+                                        borderRadius: 999,
+                                        background: '#eef2ff',
+                                        color: '#3730a3',
+                                        fontWeight: 600,
+                                    }}
+                                >
+                                    v{rev.version} · {formatCurrency(rev.grandTotal || 0)}
+                                </span>
+                            ))}
+                        </div>
+                    )}
                     {(shareFeedback || quotation.publicToken) && (
                         <div
                             className="no-print"

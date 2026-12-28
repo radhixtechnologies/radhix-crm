@@ -1,4 +1,5 @@
 import React, { useCallback, useState, useEffect } from 'react';
+import { createPortal } from 'react-dom';
 import { useParams, useNavigate } from 'react-router-dom';
 import { hrmService } from '../../../services/hrmService';
 import { useAuth } from '../../../context/AuthContext';
@@ -682,28 +683,28 @@ const ExitRequestDetails = () => {
             </div>
 
             {/* Task Creation Modal */}
-            {showTaskModal && (
+            {showTaskModal && createPortal(
                 <div className="modal-overlay" onClick={() => setShowTaskModal(false)} style={{
                     position: 'fixed',
-                    top: 0,
-                    left: 0,
-                    right: 0,
-                    bottom: 0,
-                    background: 'rgba(0,0,0,0.5)',
+                    inset: 0,
+                    background: 'rgba(15,23,42,0.6)',
                     display: 'flex',
                     alignItems: 'center',
                     justifyContent: 'center',
-                    zIndex: 1000
+                    zIndex: 99995,
+                    padding: '16px'
                 }}>
                     <div className="modal-content" onClick={(e) => e.stopPropagation()} style={{
-                        background: 'white',
+                        background: 'var(--surface, #ffffff)',
+                        color: 'var(--text-main, #0f172a)',
+                        border: '1px solid var(--border, #e2e8f0)',
                         borderRadius: '12px',
                         padding: '24px',
                         maxWidth: '600px',
-                        width: '90%',
+                        width: '100%',
                         maxHeight: '90vh',
                         overflow: 'auto',
-                        boxShadow: '0 20px 60px rgba(0,0,0,0.3)'
+                        boxShadow: '0 24px 64px rgba(15,23,42,0.3)'
                     }}>
                         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '20px' }}>
                             <h2 style={{ margin: 0, fontSize: '20px' }}>Create Exit Task</h2>
@@ -898,7 +899,8 @@ const ExitRequestDetails = () => {
                             </div>
                         </form>
                     </div>
-                </div>
+                </div>,
+                document.body
             )}
         </div>
     );

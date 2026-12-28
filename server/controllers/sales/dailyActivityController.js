@@ -4,7 +4,7 @@ const FollowUp = require('../../models/FollowUp');
 const Employee = require('../../models/Employee');
 const Client = require('../../models/Client');
 const Deal = require('../../models/Deal');
-const { applyTenantScope, isTeamManagerOrAdmin, resolveOwnAssigneeIds } = require('../../utils/tenantHelper');
+const { applyTenantScope, isSuperAdminUser, resolveOwnAssigneeIds } = require('../../utils/tenantHelper');
 const { getIstDayRange, getIstTimestampRange } = require('../../utils/followUpSync');
 
 const sendError = (res, error) => res.status(error.statusCode || 500).json({
@@ -43,7 +43,7 @@ const escapeCsvCell = (val) => {
 };
 
 const resolveEmployeeTargetScope = async (req, requestedEmployeeId) => {
-  const isManager = isTeamManagerOrAdmin(req.user);
+  const isManager = isSuperAdminUser(req.user);
   const empFilter = await applyTenantScope(
     { status: 'active', deletedAt: null },
     req.user,

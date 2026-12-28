@@ -43,13 +43,12 @@ const documentExpiryJob = cron.schedule('0 9 * * *', async () => {
             (new Date(expiringDocs[0].expiryDate) - today) / (1000 * 60 * 60 * 24)
           );
 
-          await createNotification({
+          await Notification.create({
             user: employee.user._id,
             title: 'Document Expiry Alert',
             message: `${docNames} ${expiringDocs.length > 1 ? 'are' : 'is'} expiring in ${daysUntilExpiry} day(s)`,
             type: 'warning',
-            module: 'employee',
-            link: `/employees/${employee._id}`,
+            actionUrl: `/employees/${employee._id}`,
           });
 
           notificationsSent++;

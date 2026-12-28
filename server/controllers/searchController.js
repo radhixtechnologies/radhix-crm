@@ -9,7 +9,7 @@ const Task = require('../models/Task');
 const { hasModulePermission } = require('../middlewares/auth');
 const {
   applyTenantScope,
-  isTeamManagerOrAdmin,
+  isSuperAdminUser,
   intersectQuery,
   resolveOwnAssigneeIds,
 } = require('../utils/tenantHelper');
@@ -24,7 +24,7 @@ exports.globalSearch = async (req, res) => {
     }
 
     const user = req.user;
-    const isManagerOrAdmin = isTeamManagerOrAdmin(user);
+    const isManagerOrAdmin = isSuperAdminUser(user);
 
     const [canSearchSales, canSearchHrm, canSearchFinance, identity] = await Promise.all([
       hasModulePermission(user, 'sales'),

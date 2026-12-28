@@ -98,10 +98,10 @@ export default function SavedViewsPage() {
                   </div>
                   <div style={{ display: 'inline-flex', gap: 6 }}>
                     <Link className="pro-btn pro-btn-primary pro-btn-sm" to={buildUrl(v)}><FiExternalLink /> Open</Link>
-                    <button type="button" className="pro-btn pro-btn-ghost pro-btn-sm" onClick={async () => { await api.patch(`/saved-views/${v._id}/pin`); load(); }}>
+                    <button type="button" className="pro-btn pro-btn-ghost pro-btn-sm" onClick={async () => { try { await api.patch(`/saved-views/${v._id}/pin`); toast.success('Updated pin'); load(); } catch (err) { toast.error(err?.response?.data?.message || 'Update failed.'); } }}>
                       <FiStar />
                     </button>
-                    <button type="button" className="pro-btn pro-btn-ghost pro-btn-sm" style={{ color: '#dc2626' }} onClick={async () => { if (window.confirm(`Delete view "${v.name}"?`)) { await api.delete(`/saved-views/${v._id}`); load(); } }}>
+                    <button type="button" className="pro-btn pro-btn-ghost pro-btn-sm" style={{ color: '#dc2626' }} onClick={async () => { if (!window.confirm(`Delete view "${v.name}"?`)) return; try { await api.delete(`/saved-views/${v._id}`); toast.success(`Deleted "${v.name}"`); load(); } catch (err) { toast.error(err?.response?.data?.message || 'Delete failed.'); } }}>
                       <FiTrash2 />
                     </button>
                   </div>

@@ -6,14 +6,14 @@ const Notification = require('../../models/Notification');
 const {
   applyTenantScope,
   getTenantCompanyId,
-  isTeamManagerOrAdmin,
+  isSuperAdminUser,
   intersectQuery,
   resolveOwnAssigneeIds,
 } = require('../../utils/tenantHelper');
 
 const buildQuotationAccessQuery = async (baseQuery, user) => {
   let query = { ...(baseQuery || {}) };
-  if (!isTeamManagerOrAdmin(user)) {
+  if (!isSuperAdminUser(user)) {
     const { ownUserId, assigneeIds } = await resolveOwnAssigneeIds(user);
     const dealOwnerCond = ownUserId
       ? { $or: [{ assignedTo: { $in: assigneeIds } }, { createdBy: ownUserId }] }
@@ -235,6 +235,11 @@ exports.getPublicQuotation = async (req, res) => {
       return res.status(404).json({ success: false, message: 'Quotation link is invalid or expired' });
     }
 
+    Quotation.updateOne(
+      { _id: quotation._id },
+      { $inc: { viewCount: 1 }, $set: { lastViewedAt: new Date() } }
+    ).catch(() => {});
+
     const company = quotation.tenantCompany
       ? await Company.findById(quotation.tenantCompany)
           .select('name logo upiId upiName address gstin bankDetails branding')
@@ -245,6 +250,75 @@ exports.getPublicQuotation = async (req, res) => {
       success: true,
       data: { quotation, company },
     });
+  } catch (e) {
+    sendError(res, e);
+  }
+};
+
+exports.createQuotationRevision = async (req, res) => {
+  try {
+    if (!mongoose.isValidObjectId(req.params.id)) {
+      return res.status(400).json({ success: false, message: 'Invalid quotation id' });
+    }
+    const quotation = await Quotation.findOne(
+      await buildQuotationAccessQuery({ _id: req.params.id, isDeleted: { $ne: true } }, req.user)
+    );
+    if (!quotation) {
+      return res.status(404).json({ success: false, message: 'Quotation not found' });
+    }
+
+    const currentVersion = Number(quotation.version || 1);
+    const snapshot = {
+      quotationName: quotation.quotationName,
+      items: quotation.items || [],
+      discountType: quotation.discountType,
+      discountValue: quotation.discountValue,
+      taxRate: quotation.taxRate,
+      taxInclusive: quotation.taxInclusive,
+      subtotal: quotation.subtotal,
+      totalDiscount: quotation.totalDiscount,
+      taxAmount: quotation.taxAmount,
+      grandTotal: quotation.grandTotal || quotation.total || 0,
+      paymentTerms: quotation.paymentTerms,
+      deliveryTimeline: quotation.deliveryTimeline,
+      notes: quotation.notes,
+    };
+
+    if (!Array.isArray(quotation.revisions)) quotation.revisions = [];
+    quotation.revisions.push({
+      version: currentVersion,
+      savedAt: new Date(),
+      savedByName: req.user?.name || req.user?.email || 'Team',
+      note: String(req.body?.note || `Snapshot of v${currentVersion}`).trim().slice(0, 240),
+      grandTotal: snapshot.grandTotal,
+      itemsCount: snapshot.items.length,
+      snapshot,
+    });
+    quotation.version = currentVersion + 1;
+    await quotation.save();
+
+    res.json({
+      success: true,
+      data: quotation,
+      message: `Saved revision v${currentVersion} and bumped quote to v${quotation.version}.`,
+    });
+  } catch (e) {
+    sendError(res, e);
+  }
+};
+
+exports.trackPublicQuotationEngagement = async (req, res) => {
+  try {
+    const rawSec = Number(req.body?.seconds || 0);
+    const safeSec = Math.min(300, Math.max(1, Math.round(rawSec)));
+    const result = await Quotation.updateOne(
+      { publicToken: req.params.token, isDeleted: { $ne: true } },
+      { $inc: { totalViewSeconds: safeSec }, $set: { lastViewedAt: new Date() } }
+    );
+    if (!result.matchedCount) {
+      return res.status(404).json({ success: false, message: 'Quotation link not found' });
+    }
+    res.json({ success: true });
   } catch (e) {
     sendError(res, e);
   }

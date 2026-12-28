@@ -48,14 +48,19 @@ exports.computeNpsSummary = computeNpsSummary;
 exports.getOverview = async (req, res) => {
   try {
     const surveyScope = await applyTenantScope({}, req.user, 'default');
-    const clientScope = await applyTenantScope({}, req.user, 'client');
+    const { getTenantCompanyId } = require('../utils/tenantHelper');
+    const { getRoleSlug } = require('../middlewares/auth');
+    const companyId = await getTenantCompanyId(req.user);
+    const clientScope = getRoleSlug(req.user) === 'accountant' && companyId
+      ? { tenantCompany: companyId }
+      : await applyTenantScope({}, req.user, 'client');
     const invoiceScope = await applyTenantScope({}, req.user, 'default');
     const ticketScope = await applyTenantScope({}, req.user, 'default');
 
     const [surveys, clients, invoices, tickets] = await Promise.all([
       Survey.find(surveyScope).populate('client', 'name email').sort({ createdAt: -1 }).limit(200).lean(),
       Client.find(clientScope).select('name email company status totalRevenue').sort({ updatedAt: -1 }).limit(100).lean(),
-      Invoice.find({ ...invoiceScope, status: { $in: ['pending', 'overdue', 'partial', 'unpaid'] } })
+      Invoice.find({ ...invoiceScope, status: { $in: ['sent', 'pending', 'partially-paid', 'overdue'] } })
         .select('client status dueDate total balanceDue')
         .lean(),
       Ticket.find({ ...ticketScope, status: { $nin: ['resolved', 'closed'] } })

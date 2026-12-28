@@ -104,7 +104,7 @@ export default function LmsHubPage() {
                   </div>
                   <div style={{ display: 'inline-flex', gap: 6 }}>
                     <button type="button" className="pro-btn pro-btn-primary pro-btn-sm" onClick={() => { setAnswers({}); setActiveCourse(c); }}>Start &amp; Take Quiz</button>
-                    <button type="button" className="pro-btn pro-btn-ghost pro-btn-sm" style={{ color: '#dc2626' }} onClick={async () => { if (window.confirm(`Delete "${c.title}"?`)) { await api.delete(`/hrm/lms/${c._id}`); load(); } }}><FiTrash2 /></button>
+                    <button type="button" className="pro-btn pro-btn-ghost pro-btn-sm" style={{ color: '#dc2626' }} onClick={async () => { if (!window.confirm(`Delete "${c.title}"?`)) return; try { await api.delete(`/hrm/lms/${c._id}`); toast.success(`Deleted "${c.title}"`); load(); } catch (err) { toast.error(err?.response?.data?.message || 'Delete failed.'); } }}><FiTrash2 /></button>
                   </div>
                 </div>
               ))}

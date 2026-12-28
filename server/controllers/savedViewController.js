@@ -4,8 +4,9 @@ const { applyTenantScope, getTenantCompanyId } = require('../utils/tenantHelper'
 
 exports.listViews = async (req, res) => {
   try {
-    const scope = await applyTenantScope({}, req.user, 'default');
-    scope.$or = [{ owner: req.user._id }, { isShared: true }];
+    const baseScope = await applyTenantScope({}, req.user, 'default');
+    const visibilityClause = { $or: [{ owner: req.user._id }, { isShared: true }] };
+    const scope = Object.keys(baseScope).length ? { $and: [baseScope, visibilityClause] } : visibilityClause;
     if (req.query.module && ['leads', 'deals', 'clients', 'invoices', 'tickets'].includes(req.query.module)) {
       scope.module = req.query.module;
     }

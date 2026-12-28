@@ -230,6 +230,44 @@ const SuperAdminDashboard = () => {
           </div>
         </header>
 
+        {/* Super Admin 1-Click Command Dock */}
+        <div
+          style={{
+            display: 'grid',
+            gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))',
+            gap: '10px',
+            marginBottom: '16px',
+          }}
+        >
+          {[
+            { title: 'Employees', sub: 'Add, edit & manage staff', path: '/hrm/directory', bg: '#eff6ff', color: '#1d4ed8' },
+            { title: 'Plans & Industry Suites', sub: 'Tenants, expiry & access', path: '/subscription', bg: '#eef2ff', color: '#3730a3' },
+            { title: 'Roles & Permissions', sub: 'Module & export controls', path: '/settings/role-permissions', bg: '#f0f9ff', color: '#075985' },
+            { title: 'Branches', sub: 'Multi-branch setup', path: '/branches', bg: '#ecfdf5', color: '#065f46' },
+            { title: 'Sales Control Map', sub: 'Full flow & lead routing', path: '/sales/workflow?tab=admin', bg: '#f5f3ff', color: '#5b21b6' },
+            { title: 'Automations & Rules', sub: 'Workflows & approvals', path: '/automation/workflows', bg: '#fffbeb', color: '#92400e' },
+            { title: 'Ops Health & Audit', sub: 'DB, crons & audit trail', path: '/super-admin/ops-health', bg: '#fef2f2', color: '#991b1b' },
+          ].map((tile) => (
+            <button
+              key={tile.path}
+              type="button"
+              onClick={() => navigate(tile.path)}
+              style={{
+                textAlign: 'left',
+                padding: '12px 14px',
+                borderRadius: '12px',
+                border: '1px solid #e2e8f0',
+                background: tile.bg,
+                color: tile.color,
+                cursor: 'pointer',
+              }}
+            >
+              <div style={{ fontSize: '13.5px', fontWeight: 800 }}>{tile.title}</div>
+              <div style={{ fontSize: '11.5px', opacity: 0.85, marginTop: '2px' }}>{tile.sub}</div>
+            </button>
+          ))}
+        </div>
+
         {/* Executive Pulse & Operations Digest */}
         <ExecutivePulse />
 

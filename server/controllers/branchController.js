@@ -1,3 +1,4 @@
+const mongoose = require('mongoose');
 const Branch = require('../models/Branch');
 const Company = require('../models/Company');
 const SubscriptionPlan = require('../models/SubscriptionPlan');
@@ -15,6 +16,10 @@ const getCompanyBranchQuota = async (companyId, isSuperAdmin = false) => {
   const company = await Company.findById(companyId).populate('subscription.plan');
   if (!company) return 1;
 
+  const plan = company.subscription?.plan;
+  if (plan?.limits?.maxBranches != null && Number(plan.limits.maxBranches) > 0) {
+    return Number(plan.limits.maxBranches);
+  }
   const planSlug = company.subscription?.planSlug || 'starter';
   if (planSlug === 'enterprise') return 100; // Unlimited
   if (planSlug === 'pro') return 3;
@@ -25,12 +30,10 @@ const getCompanyBranchQuota = async (companyId, isSuperAdmin = false) => {
 exports.getBranches = async (req, res) => {
   try {
     const isSuperAdmin = isSuperAdminUser(req.user);
-    let companyId = req.query.companyId;
+    let companyId = isSuperAdmin ? req.query.companyId : null;
 
-    if (!isSuperAdmin || !companyId) {
-      if (!companyId) {
-        companyId = await getTenantCompanyId(req.user);
-      }
+    if (!companyId) {
+      companyId = await getTenantCompanyId(req.user);
     }
 
     let query = {};

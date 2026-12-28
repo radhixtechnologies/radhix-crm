@@ -1,6 +1,7 @@
 const mongoose = require('mongoose');
 
 const assetSchema = new mongoose.Schema({
+  company: { type: mongoose.Schema.Types.ObjectId, ref: 'Company', default: null, index: true },
   assetId: { type: String, required: true, unique: true, trim: true },
   name: { type: String, required: true, trim: true },
   type: { type: String, required: true, trim: true },

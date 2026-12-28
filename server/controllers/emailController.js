@@ -89,7 +89,11 @@ exports.deleteEmail = async (req, res) => {
 exports.scheduleEmail = async (req, res) => {
   try {
     const scoped = await applyTenantScope({ _id: req.params.id }, req.user, 'default');
-    const data = await Email.findOneAndUpdate(scoped, { ...req.body, status: 'scheduled' }, { new: true });
+    const allowed = {};
+    for (const key of ['subject', 'body', 'htmlContent', 'plainTextContent', 'scheduledAt', 'customEmails', 'contacts', 'leads']) {
+      if (req.body?.[key] !== undefined) allowed[key] = req.body[key];
+    }
+    const data = await Email.findOneAndUpdate(scoped, { $set: { ...allowed, status: 'scheduled' } }, { new: true });
     if (!data) return res.status(404).json({ success: false, message: 'Email not found' });
     res.json({ success: true, data });
   } catch (e) {
@@ -105,11 +109,13 @@ exports.sendEmail = async (req, res) => {
 
     const recipientSet = new Set((emailDoc.customEmails || []).map((x) => String(x || '').trim().toLowerCase()).filter(Boolean));
     if (Array.isArray(emailDoc.contacts) && emailDoc.contacts.length) {
-      const contacts = await Contact.find({ _id: { $in: emailDoc.contacts } }).select('email').lean();
+      const contactScope = await applyTenantScope({ _id: { $in: emailDoc.contacts } }, req.user, 'contact');
+      const contacts = await Contact.find(contactScope).select('email').lean();
       contacts.forEach((c) => { if (c.email) recipientSet.add(String(c.email).trim().toLowerCase()); });
     }
     if (Array.isArray(emailDoc.leads) && emailDoc.leads.length) {
-      const leads = await Lead.find({ _id: { $in: emailDoc.leads } }).select('email').lean();
+      const leadScope = await applyTenantScope({ _id: { $in: emailDoc.leads } }, req.user, 'lead');
+      const leads = await Lead.find(leadScope).select('email').lean();
       leads.forEach((l) => { if (l.email) recipientSet.add(String(l.email).trim().toLowerCase()); });
     }
 

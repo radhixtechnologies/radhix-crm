@@ -38,11 +38,12 @@ exports.getOverview = async (req, res) => {
     const totalWon = Object.values(dealMap).reduce((sum, d) => sum + d.count, 0);
     const totalRevenue = Object.values(dealMap).reduce((sum, d) => sum + d.revenue, 0);
 
-    const bySource = ['meta', 'website', 'referral', 'campaign', 'social-media', 'indiamart', 'justdial', 'other'].map((src) => {
+    const bySource = ['meta', 'ads', 'website', 'referral', 'campaign', 'social-media', 'indiamart', 'justdial', 'other'].map((src) => {
       const spend = entries.filter((e) => (e.sourceKey || e.platform) === src).reduce((s, e) => s + Number(e.spendAmount || 0), 0);
       const leads = leadMap[src] || 0;
-      const d = dealMap[src] || { count: 0, revenue: 0 };
-      return { source: src, spend, leads, wonCount: d.count, revenue: d.revenue, ...computeRoasMetrics({ spend, leads, wonCount: d.count, revenue: d.revenue }) };
+      const directDeal = dealMap[src] || { count: 0, revenue: 0 };
+      const mappedDeal = src === 'meta' && !directDeal.count ? (dealMap.ads || { count: 0, revenue: 0 }) : directDeal;
+      return { source: src, spend, leads, wonCount: mappedDeal.count, revenue: mappedDeal.revenue, ...computeRoasMetrics({ spend, leads, wonCount: mappedDeal.count, revenue: mappedDeal.revenue }) };
     });
 
     res.json({

@@ -16,10 +16,7 @@ const { applyTenantScope, getTenantCompanyId } = require('../../utils/tenantHelp
 
 const sendError = (res, error) => res.status(error.statusCode || 500).json({ success: false, message: error.message });
 const getRoleSlug = (user) => (typeof user?.role === 'object' ? user.role?.slug : user?.role);
-const canManageSalesTeam = (user) => {
-  const role = getRoleSlug(user) || '';
-  return role === 'super_admin' || role === 'admin' || role.endsWith('_admin') || role.endsWith('_manager');
-};
+const canManageSalesTeam = (user) => getRoleSlug(user) === 'super_admin';
 
 const getOwnEmployeeScope = async (user) => {
   const emp = await Employee.findOne({ user: user._id, deletedAt: null }).select('_id');

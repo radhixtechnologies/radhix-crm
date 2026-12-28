@@ -84,10 +84,10 @@ export default function CustomFieldsPage() {
                     <td><span className={`pro-badge ${f.isActive ? 'green' : 'slate'}`}>{f.isActive ? 'active' : 'off'}</span></td>
                     <td>
                       <div style={{ display: 'inline-flex', gap: 6 }}>
-                        <button type="button" className="pro-btn pro-btn-ghost pro-btn-sm" onClick={async () => { await api.patch(`/custom-fields/${f._id}/toggle`); load(); }}>
+                        <button type="button" className="pro-btn pro-btn-ghost pro-btn-sm" onClick={async () => { try { await api.patch(`/custom-fields/${f._id}/toggle`); toast.success('Field status updated'); load(); } catch (err) { toast.error(err?.response?.data?.message || 'Update failed.'); } }}>
                           {f.isActive ? 'Disable' : 'Enable'}
                         </button>
-                        <button type="button" className="pro-btn pro-btn-ghost pro-btn-sm" style={{ color: '#dc2626' }} onClick={async () => { if (window.confirm(`Delete field "${f.label}"?`)) { await api.delete(`/custom-fields/${f._id}`); load(); } }}>
+                        <button type="button" className="pro-btn pro-btn-ghost pro-btn-sm" style={{ color: '#dc2626' }} onClick={async () => { if (!window.confirm(`Delete field "${f.label}"?`)) return; try { await api.delete(`/custom-fields/${f._id}`); toast.success(`Deleted "${f.label}"`); load(); } catch (err) { toast.error(err?.response?.data?.message || 'Delete failed.'); } }}>
                           <FiTrash2 />
                         </button>
                       </div>

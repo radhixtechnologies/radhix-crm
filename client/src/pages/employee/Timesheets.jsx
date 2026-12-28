@@ -260,12 +260,6 @@ const Timesheets = ({ hrmMode = false }) => {
           <p className="page-subtitle">{pageInfo.description}</p>
         </div>
         <div className="header-actions">
-          {(isAdmin || isSuperAdmin) && (
-            <button className="btn btn-outline" onClick={() => { }}>
-              <FiDownload /> Import
-            </button>
-          )}
-
           {(isEmployee || isAdmin || isSuperAdmin) && (
             <button
               className="btn btn-primary"

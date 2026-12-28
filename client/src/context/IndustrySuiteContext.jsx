@@ -44,26 +44,28 @@ export const IndustrySuiteProvider = ({ children }) => {
 
     const company = user.company;
     const companyIndustry = company?.industry?.toLowerCase()?.trim() || '';
-    const rawAllowedSuites = Array.isArray(company?.subscription?.allowedSuites)
+    const hasExplicitAllowedList = Array.isArray(company?.subscription?.allowedSuites);
+    const rawAllowedSuites = hasExplicitAllowedList
       ? company.subscription.allowedSuites.map((s) => String(s || '').toLowerCase().trim()).filter(Boolean)
       : [];
     const maxSuites = Number(company?.subscription?.plan?.maxSuites) || 1;
     const allowsAllSuites = rawAllowedSuites.includes('all') && maxSuites >= INDUSTRY_SUITES.length;
-    const allowedSuitesList = rawAllowedSuites.filter((s) => s !== 'all');
+    const allowedSuitesList = rawAllowedSuites.filter((s) => s !== 'all' && s !== 'general');
 
     let suites = [];
     if (allowsAllSuites) {
       suites = INDUSTRY_SUITES;
-    } else {
-      const allowedIds = new Set([
-        ...(allowedSuitesList.length
-          ? allowedSuitesList
-          : (companyIndustry && companyIndustry !== 'general' && companyIndustry !== 'all' ? [companyIndustry] : [])),
-      ]);
-      const selectedIds = [...allowedIds];
-      suites = selectedIds.length > maxSuites
+    } else if (hasExplicitAllowedList) {
+      // Respect Super Admin's explicit assignment (including empty [] = NO vertical suite allowed)
+      const allowedIds = new Set(allowedSuitesList);
+      suites = allowedIds.size === 0 || allowedIds.size > maxSuites
         ? []
         : INDUSTRY_SUITES.filter((s) => allowedIds.has(s.id));
+    } else {
+      const allowedIds = new Set(
+        companyIndustry && companyIndustry !== 'general' && companyIndustry !== 'all' ? [companyIndustry] : []
+      );
+      suites = INDUSTRY_SUITES.filter((s) => allowedIds.has(s.id));
     }
 
     const primaryId =
@@ -77,7 +79,7 @@ export const IndustrySuiteProvider = ({ children }) => {
     return {
       availableSuites: suites,
       defaultSuiteId: primaryId,
-      isSingleSuiteTenant: suites.length <= 1,
+      isSingleSuiteTenant: suites.length === 1,
     };
   }, [user, isSuperAdmin, canAccessIndustrySuites]);
 
@@ -108,7 +110,11 @@ export const IndustrySuiteProvider = ({ children }) => {
       if (!isCurrentValid && activeSuiteId !== defaultSuiteId) {
         setActiveSuiteId(defaultSuiteId);
         try {
-          localStorage.setItem(STORAGE_KEY, defaultSuiteId);
+          if (defaultSuiteId === 'all') {
+            localStorage.removeItem(STORAGE_KEY);
+          } else {
+            localStorage.setItem(STORAGE_KEY, defaultSuiteId);
+          }
         } catch (err) {
           console.error(err);
         }
@@ -167,7 +173,9 @@ export const IndustrySuiteProvider = ({ children }) => {
   );
 
   const currentSuite = canAccessIndustrySuites
-    ? getIndustrySuiteById(activeSuiteId) || availableSuites[0] || null
+    ? isSuperAdmin
+      ? getIndustrySuiteById(activeSuiteId) || null
+      : availableSuites.find((s) => s.id === activeSuiteId) || availableSuites[0] || null
     : null;
 
   const value = {

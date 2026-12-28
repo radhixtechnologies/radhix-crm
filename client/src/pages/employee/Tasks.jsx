@@ -362,13 +362,6 @@ const Tasks = () => {
             </div>
           )}
 
-          {/* Import Button - Only for Admin/Super Admin */}
-          {(isAdmin || isSuperAdmin) && (
-            <button className="btn btn-outline" onClick={() => { }}>
-              <FiDownload /> Import
-            </button>
-          )}
-
           <button className="btn btn-primary" onClick={() => setShowModal(true)}>
             <FiPlus /> Create Task
           </button>

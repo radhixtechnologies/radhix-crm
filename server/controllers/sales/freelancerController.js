@@ -70,12 +70,14 @@ exports.getFreelancers = async (req, res) => {
   if (!assertAdminManager(req, res)) return;
   try {
     const { search = '', status = '', kycStatus = '' } = req.query;
-    const query = await applyTenantScope({ isDeleted: { $ne: true } }, req.user, 'freelancer');
-    if (status) query.status = status;
-    if (kycStatus) query.kycStatus = kycStatus;
+    const baseQuery = await applyTenantScope({ isDeleted: { $ne: true } }, req.user, 'freelancer');
+    if (status) baseQuery.status = status;
+    if (kycStatus) baseQuery.kycStatus = kycStatus;
+    let query = baseQuery;
     if (search) {
       const rx = new RegExp(String(search).replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'i');
-      query.$or = [{ name: rx }, { email: rx }, { phone: rx }, { city: rx }, { referralCode: rx }];
+      const searchClause = { $or: [{ name: rx }, { email: rx }, { phone: rx }, { city: rx }, { referralCode: rx }] };
+      query = { $and: [baseQuery, searchClause] };
     }
 
     const freelancers = await Freelancer.find(query)

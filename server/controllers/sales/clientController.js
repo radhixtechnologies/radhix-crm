@@ -11,7 +11,7 @@ const FollowUp = require('../../models/FollowUp');
 const {
   applyTenantScope,
   getTenantCompanyId,
-  isTeamManagerOrAdmin,
+  isSuperAdminUser,
   intersectQuery,
   resolveOwnAssigneeIds,
 } = require('../../utils/tenantHelper');
@@ -21,7 +21,7 @@ const { sanitizeCustomFields } = require('../../utils/customFieldSanitizer');
 
 const buildClientAccessQuery = async (baseQuery, user) => {
   let query = { ...(baseQuery || {}) };
-  if (!isTeamManagerOrAdmin(user)) {
+  if (!isSuperAdminUser(user)) {
     const { ownUserId, assigneeIds } = await resolveOwnAssigneeIds(user);
     const ownershipFilter = ownUserId
       ? { $or: [{ assignedTo: { $in: assigneeIds } }, { createdBy: ownUserId }] }
@@ -101,7 +101,7 @@ const buildQuery = async (req) => {
   }
   if (status) query.status = status;
   const ownerFilter = assignedTo || owner;
-  if (isTeamManagerOrAdmin(req.user) && ownerFilter && ownerFilter !== 'all') {
+  if (isSuperAdminUser(req.user) && ownerFilter && ownerFilter !== 'all') {
     if (ownerFilter === 'unassigned') {
       query.assignedTo = null;
     } else if (mongoose.isValidObjectId(ownerFilter)) {
@@ -251,7 +251,7 @@ exports.createClient = async (req, res) => {
     if (body.customFields !== undefined) {
       body.customFields = sanitizeCustomFields(body.customFields);
     }
-    const isManager = isTeamManagerOrAdmin(req.user);
+    const isManager = isSuperAdminUser(req.user);
     const { ownEmpId } = await resolveOwnAssigneeIds(req.user);
     if (!isManager) {
       body.assignedTo = ownEmpId || undefined;
@@ -276,7 +276,7 @@ exports.updateClient = async (req, res) => {
     if (!mongoose.isValidObjectId(req.params.id)) {
       return res.status(400).json({ success: false, message: 'Invalid client ID' });
     }
-    const isManager = isTeamManagerOrAdmin(req.user);
+    const isManager = isSuperAdminUser(req.user);
     const updates = { updatedAt: new Date() };
     for (const field of ALLOWED_UPDATE_FIELDS) {
       if (field === 'assignedTo' && !isManager) continue;

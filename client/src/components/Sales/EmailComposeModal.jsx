@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { FiMail, FiX, FiPaperclip, FiSend } from 'react-icons/fi';
+import { FiMail, FiX, FiSend } from 'react-icons/fi';
 import { useNavigate } from 'react-router-dom';
 import { salesService } from '../../services/salesService';
 import '../../styles/sales/email-compose-modal.css';
@@ -155,12 +155,43 @@ const EmailComposeModal = ({ isOpen, onClose, lead, onEmailQueued }) => {
                             />
                         </div>
 
-                        <div className="email-actions-bar">
-                            <button className="btn-icon-text" disabled>
-                                <FiPaperclip size={16} />
-                                Attach File
-                            </button>
-                            <span className="text-muted">Templates coming soon</span>
+                        <div className="email-actions-bar" style={{ display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap' }}>
+                            <select
+                                className="form-input"
+                                style={{ width: 'auto', minWidth: 190, padding: '6px 10px', fontSize: 12.5 }}
+                                defaultValue=""
+                                onChange={(e) => {
+                                    const key = e.target.value;
+                                    const name = lead?.name || 'there';
+                                    const templates = {
+                                        follow_up: {
+                                            subject: `Quick follow-up — ${name}`,
+                                            body: `Hi ${name},\n\nFollowing up on our recent conversation. Would love to share a quick demo or answer any questions you have.\n\nBest regards,`,
+                                        },
+                                        quote: {
+                                            subject: `Proposal & Pricing Details — ${name}`,
+                                            body: `Hi ${name},\n\nAs discussed, we have prepared your tailored pricing & scope details. Please let us know if you would like to walk through it on a quick call.\n\nBest regards,`,
+                                        },
+                                        meeting: {
+                                            subject: `Let's schedule a quick 15-min call`,
+                                            body: `Hi ${name},\n\nWould tomorrow at 11:00 AM or 4:00 PM work for a brief 15-minute call?\n\nBest regards,`,
+                                        },
+                                        payment: {
+                                            subject: `Gentle reminder regarding pending invoice`,
+                                            body: `Hi ${name},\n\nThis is a friendly reminder regarding the pending payment. Kindly share confirmation once processed.\n\nThank you!`,
+                                        },
+                                    };
+                                    if (templates[key]) setEmailData((prev) => ({ ...prev, ...templates[key] }));
+                                    e.target.value = '';
+                                }}
+                            >
+                                <option value="">Insert Quick Template...</option>
+                                <option value="follow_up">Follow-up Check-in</option>
+                                <option value="quote">Proposal / Pricing Cover</option>
+                                <option value="meeting">Meeting Invite</option>
+                                <option value="payment">Payment Reminder</option>
+                            </select>
+                            <span className="text-muted" style={{ fontSize: 12 }}>Share hosted document links inside message</span>
                         </div>
                     </div>
                 </div>

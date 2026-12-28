@@ -17,6 +17,7 @@ import {
   FiX,
 } from 'react-icons/fi';
 import { workflowService } from '../../services/workflowService';
+import { toast } from '../../utils/toast';
 import Loader from '../../components/common/Loader';
 import './WorkflowAutomation.css';
 
@@ -80,6 +81,7 @@ const WorkflowAutomation = () => {
       }
     } catch (err) {
       console.error('Toggle failed:', err);
+      toast.error(err?.response?.data?.message || 'Failed to toggle workflow status.');
     }
   };
 
@@ -89,9 +91,11 @@ const WorkflowAutomation = () => {
       await workflowService.deleteWorkflow(id);
       setWorkflows(prev => prev.filter(w => w._id !== id));
       setAlertMsg('Workflow rule deleted successfully');
+      toast.success(`Deleted "${name}".`);
       setTimeout(() => setAlertMsg(null), 3000);
     } catch (err) {
       console.error('Delete failed:', err);
+      toast.error(err?.response?.data?.message || 'Failed to delete workflow rule.');
     }
   };
 

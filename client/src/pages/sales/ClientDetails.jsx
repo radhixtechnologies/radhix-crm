@@ -125,6 +125,7 @@ function ClientProfile({ id }) {
       if (res.data?.success) setClient(res.data.data);
     } catch (error) {
       console.error('Error fetching client:', error);
+      toast.error(error?.response?.data?.message || 'Failed to load client details.');
     } finally {
       setLoading(false);
     }

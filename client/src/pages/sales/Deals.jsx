@@ -5,6 +5,7 @@ import { FiPlus, FiTarget, FiCheckCircle, FiXCircle, FiTrendingUp } from 'react-
 import { salesService, normalizeSalesListResponse } from '../../services/salesService';
 import DealTable from '../../components/Sales/DealTable';
 import SalesFilterBar from '../../components/Sales/SalesFilterBar';
+import SalesWorkflowStepper from '../../components/Sales/SalesWorkflowStepper';
 import Loader from '../../components/common/Loader';
 import { toast } from '../../utils/toast';
 import { formatCurrency } from '../../utils/format';
@@ -159,6 +160,7 @@ const Deals = () => {
 
     return (
         <div className="timesheets-list-page">
+            <SalesWorkflowStepper active="deals" />
             {/* Header Row */}
             <div className="timesheets-page-header">
                 <div className="header-title-group">

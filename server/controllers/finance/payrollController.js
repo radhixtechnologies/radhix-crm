@@ -91,9 +91,15 @@ exports.generatePayroll = async (req, res) => {
       const allowances = useSubmittedValues
         ? sumComponent(req.body.allowances)
         : sumComponent(structure?.allowances !== undefined ? structure.allowances : employee.salaryStructure?.hra);
-      const deductions = useSubmittedValues
+      const baseDeductions = useSubmittedValues
         ? sumComponent(req.body.deductions)
         : sumComponent(structure?.deductions !== undefined ? structure.deductions : (employee.salaryStructure?.pf || 0) + (employee.salaryStructure?.esi || 0) + (employee.salaryStructure?.tds || 0));
+      const { applyActiveLoanEmi } = require('../../utils/ecosystemHooks');
+      const maxEmiRoom = Math.max(0, basicSalary + allowances - baseDeductions);
+      const loanEmi = maxEmiRoom > 0
+        ? await applyActiveLoanEmi({ companyId: employee.company, employeeId: employee._id }).catch(() => 0)
+        : 0;
+      const deductions = Math.min(basicSalary + allowances, baseDeductions + loanEmi);
       if (![basicSalary, allowances, deductions].every(n => Number.isFinite(n) && n >= 0) || deductions > basicSalary + allowances) {
         return res.status(400).json({ success: false, message: 'Check payroll amounts for ' + employee.employeeId });
       }

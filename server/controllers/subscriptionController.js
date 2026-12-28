@@ -331,6 +331,11 @@ exports.updateCompanySettings = async (req, res) => {
         });
       }
       company.subscription.allowedSuites = selectedSuites;
+      if (selectedSuites.length === 0 && INDUSTRY_SUITE_IDS.includes(String(company.industry || '').toLowerCase().trim())) {
+        company.industry = 'general';
+      } else if (selectedSuites.length > 0 && !selectedSuites.includes(String(company.industry || '').toLowerCase().trim())) {
+        company.industry = selectedSuites[0];
+      }
     }
 
     await company.save();
@@ -786,6 +791,11 @@ exports.updateTenantSubscription = async (req, res) => {
         });
       }
       company.subscription.allowedSuites = selectedSuites;
+      if (selectedSuites.length === 0 && INDUSTRY_SUITE_IDS.includes(String(company.industry || '').toLowerCase().trim())) {
+        company.industry = 'general';
+      } else if (selectedSuites.length > 0 && !selectedSuites.includes(String(company.industry || '').toLowerCase().trim())) {
+        company.industry = selectedSuites[0];
+      }
     }
 
     if (extendDays !== undefined && extendDays !== '') {
@@ -799,7 +809,10 @@ exports.updateTenantSubscription = async (req, res) => {
       const baseMs = Math.max(Date.now(), Number.isFinite(existingEndMs) ? existingEndMs : 0);
       company.subscription.currentPeriodEnd = new Date(baseMs + days * 24 * 60 * 60 * 1000);
     } else if (expiryDate) {
-      const parsedExpiry = new Date(expiryDate);
+      const normalizedRaw = /^\d{4}-\d{2}-\d{2}$/.test(String(expiryDate).trim())
+        ? `${String(expiryDate).trim()}T23:59:59.999Z`
+        : expiryDate;
+      const parsedExpiry = new Date(normalizedRaw);
       if (Number.isNaN(parsedExpiry.getTime())) {
         return res.status(400).json({ success: false, message: 'Expiry date is invalid' });
       }
@@ -1240,7 +1253,13 @@ exports.updateTenantCompanyProfile = async (req, res) => {
     }
 
     if (expiryDate) {
-      company.subscription.currentPeriodEnd = new Date(expiryDate);
+      const normalizedRaw = /^\d{4}-\d{2}-\d{2}$/.test(String(expiryDate).trim())
+        ? `${String(expiryDate).trim()}T23:59:59.999Z`
+        : expiryDate;
+      const parsedExpiry = new Date(normalizedRaw);
+      if (!Number.isNaN(parsedExpiry.getTime())) {
+        company.subscription.currentPeriodEnd = parsedExpiry;
+      }
     }
 
     await company.save();

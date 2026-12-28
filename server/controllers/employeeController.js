@@ -101,10 +101,18 @@ exports.uploadAvatar = asyncHandler(async (req, res) => {
     return res.status(400).json({ success: false, message: 'Avatar file is required' });
   }
 
-  const previousEmployee = await Employee.findById(req.params.id).select('avatar');
+  const { applyTenantScope } = require('../utils/tenantHelper');
+  const scoped = await applyTenantScope({ _id: req.params.id }, req.user, 'employee');
+  const previousEmployee = await Employee.findOne(scoped).select('avatar user');
   const avatar = req.file.publicUrl;
-  const employee = await Employee.findByIdAndUpdate(
-    req.params.id,
+  const roleSlug = typeof req.user.role === 'object' ? req.user.role?.slug : req.user.role;
+  const isPrivileged = ['super_admin', 'admin', 'hrm_admin'].includes(roleSlug) || /_admin$/.test(roleSlug || '');
+  if (!previousEmployee || (!isPrivileged && String(previousEmployee.user) !== String(req.user._id))) {
+    await removeTenantUploadByUrl(avatar, req.user.company?._id || req.user.company);
+    return res.status(previousEmployee ? 403 : 404).json({ success: false, message: previousEmployee ? 'Access denied' : 'Employee not found' });
+  }
+  const employee = await Employee.findOneAndUpdate(
+    scoped,
     { avatar },
     { new: true }
   ).populate('user', 'name email avatar role');

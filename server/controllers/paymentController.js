@@ -2,6 +2,7 @@ const mongoose = require('mongoose');
 const Payment = require('../models/Payment');
 const Invoice = require('../models/Invoice');
 const Deal = require('../models/Deal');
+const Client = require('../models/Client');
 const { applyTenantScope, getTenantCompanyId } = require('../utils/tenantHelper');
 const { syncClientRevenue } = require('../utils/clientFinancials');
 
@@ -63,7 +64,7 @@ exports.getAllPayments = async (req, res) => {
 							$sum: { $cond: [{ $eq: ['$status', 'completed'] }, '$amount', 0] },
 						},
 						completed: { $sum: { $cond: [{ $eq: ['$status', 'completed'] }, 1, 0] } },
-						pending: { $sum: { $cond: [{ $eq: ['$status', 'pending'] }, 1, 0] } },
+						refunded: { $sum: { $cond: [{ $eq: ['$status', 'refunded'] }, 1, 0] } },
 						refundedAmount: { $sum: { $ifNull: ['$refundedAmount', 0] } },
 					},
 				},
@@ -141,6 +142,30 @@ exports.createPayment = async (req, res) => {
 			invoice.paymentDate = payment.paidAt;
 			await invoice.save();
 			if (payment.client) await syncClientRevenue(payment.client);
+			const { dispatchOutboundEvent } = require('../utils/outboundDispatcher');
+			const { awardLoyaltyPoints } = require('../utils/ecosystemHooks');
+			if (payment.company) {
+				dispatchOutboundEvent(payment.company, 'invoice.paid', {
+					paymentId: payment._id,
+					invoiceNumber: invoice.invoiceNumber,
+					amount: paymentAmount,
+					status: invoice.status,
+				}).catch(() => {});
+				if (payment.client) {
+					Client.findById(payment.client).select('name phone').lean().then((cli) => {
+						if (cli) {
+							return awardLoyaltyPoints({
+								companyId: payment.company,
+								customerName: cli.name,
+								phone: cli.phone,
+								amount: paymentAmount,
+								note: `Payment for ${invoice.invoiceNumber}`,
+							});
+						}
+						return null;
+					}).catch(() => {});
+				}
+			}
 			return res.status(201).json({ success: true, payment, data: payment });
 		}
 
@@ -162,6 +187,30 @@ exports.createPayment = async (req, res) => {
 				createdBy: req.user._id,
 			});
 			if (payment.client) await syncClientRevenue(payment.client);
+			const { dispatchOutboundEvent } = require('../utils/outboundDispatcher');
+			const { awardLoyaltyPoints } = require('../utils/ecosystemHooks');
+			if (payment.company) {
+				dispatchOutboundEvent(payment.company, 'invoice.paid', {
+					paymentId: payment._id,
+					title: deal.title,
+					amount: paymentAmount,
+					status: 'completed',
+				}).catch(() => {});
+				if (payment.client) {
+					Client.findById(payment.client).select('name phone').lean().then((cli) => {
+						if (cli) {
+							return awardLoyaltyPoints({
+								companyId: payment.company,
+								customerName: cli.name,
+								phone: cli.phone,
+								amount: paymentAmount,
+								note: `Payment for deal ${deal.title}`,
+							});
+						}
+						return null;
+					}).catch(() => {});
+				}
+			}
 			return res.status(201).json({ success: true, payment, data: payment });
 		}
 

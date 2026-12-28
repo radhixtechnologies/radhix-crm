@@ -244,7 +244,7 @@ exports.sendBroadcast = async (req, res) => {
     const validContactIds = Array.isArray(contactIds) ? contactIds.filter((id) => mongoose.isValidObjectId(id)) : [];
     if (validContactIds.length > 0) {
       const contacts = await Contact.find(
-        await applyTenantScope({ _id: { $in: validContactIds } }, req.user, 'default')
+        await applyTenantScope({ _id: { $in: validContactIds } }, req.user, 'contact')
       ).select('firstName lastName phone company');
       contacts.forEach(c => {
         if (c.phone) {
@@ -272,10 +272,20 @@ exports.sendBroadcast = async (req, res) => {
       });
     }
 
-    if (recipientsToProcess.length === 0) {
+    const { filterOutDndRecipients } = require('../utils/ecosystemHooks');
+    const dndResult = await filterOutDndRecipients({
+      companyId,
+      recipients: recipientsToProcess,
+      channel: 'whatsapp',
+    }).catch(() => ({ allowed: recipientsToProcess, blockedCount: 0 }));
+    const activeRecipients = dndResult.allowed;
+
+    if (activeRecipients.length === 0) {
       return res.status(400).json({
         success: false,
-        message: 'No recipients with valid phone numbers were found'
+        message: dndResult.blockedCount > 0
+          ? `All ${dndResult.blockedCount} selected recipient(s) are on the DND opt-out registry.`
+          : 'No recipients with valid phone numbers were found'
       });
     }
 
@@ -286,7 +296,7 @@ exports.sendBroadcast = async (req, res) => {
       category,
       targetType,
       status: 'sending',
-      totalRecipients: recipientsToProcess.length,
+      totalRecipients: activeRecipients.length,
       tenantCompany: companyId || null,
       createdBy: req.user?._id
     });
@@ -296,7 +306,7 @@ exports.sendBroadcast = async (req, res) => {
     const finalRecipients = [];
 
     // Dispatch messages sequentially or in parallel batches
-    for (const item of recipientsToProcess) {
+    for (const item of activeRecipients) {
       const personalizedMessage = fillTemplate(messageBody, {
         name: item.name,
         phone: item.phone,

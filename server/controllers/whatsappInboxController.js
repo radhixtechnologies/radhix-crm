@@ -7,11 +7,11 @@ const Lead = require('../models/Lead');
 const { sendMetaCloudMessage } = require('../services/whatsappService');
 const { normalizePhoneDigits10, findExistingDuplicateLead } = require('../utils/leadIntake');
 const { recordLeadRemarkAndFollowUp } = require('../utils/followUpSync');
+const { tryAutoReplyFromKb } = require('../utils/kbBot');
 const {
   applyTenantScope,
   getTenantCompanyId,
   isSuperAdminUser,
-  isTeamManagerOrAdmin,
   intersectQuery,
   resolveOwnAssigneeIds,
 } = require('../utils/tenantHelper');
@@ -173,7 +173,7 @@ exports.receiveWhatsAppWebhook = async (req, res) => {
           const prof = profiles.find((p) => p.wa_id === fromPhone);
           const contactName = prof?.profile?.name || '';
 
-          await persistAndSyncWhatsAppMessage({
+          const saved = await persistAndSyncWhatsAppMessage({
             tenantCompany: mongoose.isValidObjectId(configuredTenantId) ? configuredTenantId : null,
             phone: fromPhone,
             contactName,
@@ -182,6 +182,14 @@ exports.receiveWhatsAppWebhook = async (req, res) => {
             waMessageId: m.id || '',
             status: 'received',
           });
+          if (saved?.lead?.tenantCompany || mongoose.isValidObjectId(configuredTenantId)) {
+            tryAutoReplyFromKb({
+              tenantCompany: saved?.lead?.tenantCompany || configuredTenantId,
+              phone: fromPhone,
+              textBody,
+              persistFn: persistAndSyncWhatsAppMessage,
+            }).catch(() => {});
+          }
           processed += 1;
         }
       }
@@ -197,7 +205,7 @@ exports.receiveWhatsAppWebhook = async (req, res) => {
 exports.getInboxThreads = async (req, res) => {
   try {
     const { search = '' } = req.query;
-    const isManager = isTeamManagerOrAdmin(req.user);
+    const isManager = isSuperAdminUser(req.user);
     const tenantCompany = await getTenantCompanyId(req.user);
     if (!isSuperAdminUser(req.user) && !tenantCompany) {
       return res.json({ success: true, data: [], totalUnread: 0, quickLeads: [] });
@@ -311,7 +319,7 @@ exports.getThreadMessages = async (req, res) => {
       return res.status(400).json({ success: false, message: 'Invalid phone number' });
     }
 
-    const isManager = isTeamManagerOrAdmin(req.user);
+    const isManager = isSuperAdminUser(req.user);
     const tenantCompany = await getTenantCompanyId(req.user);
     let baseMsgQuery = { phoneDigits: digits10 };
     if (!isManager) {
@@ -375,7 +383,7 @@ exports.sendInboxReply = async (req, res) => {
       return res.status(400).json({ success: false, message: 'Invalid lead ID' });
     }
 
-    const isManager = isTeamManagerOrAdmin(req.user);
+    const isManager = isSuperAdminUser(req.user);
     const tenantCompany = await getTenantCompanyId(req.user);
     let leadDoc = null;
     if (leadId) {
@@ -425,7 +433,7 @@ exports.simulateInboundClientReply = async (req, res) => {
     }
 
     const tenantCompany = await getTenantCompanyId(req.user);
-    if (!isTeamManagerOrAdmin(req.user)) {
+    if (!isSuperAdminUser(req.user)) {
       const digits10 = normalizePhoneDigits10(phone);
       if (digits10) {
         const existingLead = await findExistingDuplicateLead({ tenantCompany, phone: digits10 });

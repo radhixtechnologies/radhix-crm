@@ -6,7 +6,7 @@ const Employee = require('../models/Employee');
 const {
     applyTenantScope,
     getTenantCompanyId,
-    isTeamManagerOrAdmin,
+    isSuperAdminUser,
     intersectQuery,
     resolveOwnAssigneeIds,
 } = require('../utils/tenantHelper');
@@ -15,7 +15,7 @@ const escapeRegex = (val) => String(val || '').replace(/[.*+?^${}()|[\]\\]/g, '\
 
 const buildContactAccessQuery = async (baseQuery, user) => {
     let query = { ...(baseQuery || {}) };
-    if (!isTeamManagerOrAdmin(user)) {
+    if (!isSuperAdminUser(user)) {
         const { ownUserId, assigneeIds } = await resolveOwnAssigneeIds(user);
         const ownerCond = ownUserId
             ? { $or: [{ assignedTo: { $in: assigneeIds } }, { createdBy: ownUserId }] }
@@ -26,7 +26,7 @@ const buildContactAccessQuery = async (baseQuery, user) => {
 };
 
 const canAccessContactOrLead = async (doc, user) => {
-    if (isTeamManagerOrAdmin(user)) return true;
+    if (isSuperAdminUser(user)) return true;
     const { ownUserId, assigneeIds } = await resolveOwnAssigneeIds(user);
     const assignedId = String(doc?.assignedTo?._id || doc?.assignedTo || '');
     const creatorId = String(doc?.createdBy?._id || doc?.createdBy || '');
@@ -88,7 +88,7 @@ exports.getAllContacts = async (req, res) => {
             query = intersectQuery(query, meCond);
         } else if (ownerParam === 'unassigned') {
             query.assignedTo = null;
-        } else if (ownerParam && mongoose.isValidObjectId(ownerParam) && isTeamManagerOrAdmin(req.user)) {
+        } else if (ownerParam && mongoose.isValidObjectId(ownerParam) && isSuperAdminUser(req.user)) {
             query.assignedTo = ownerParam;
         }
 
@@ -221,7 +221,7 @@ exports.createContact = async (req, res) => {
         const payload = { ...(req.body || {}) };
         delete payload._id;
         delete payload.tenantCompany;
-        const isManager = isTeamManagerOrAdmin(req.user);
+        const isManager = isSuperAdminUser(req.user);
         const { ownEmpId } = await resolveOwnAssigneeIds(req.user);
         if (!isManager) {
             if (ownEmpId) payload.assignedTo = ownEmpId;
@@ -303,7 +303,7 @@ exports.updateContact = async (req, res) => {
         delete updates._id;
         delete updates.tenantCompany;
         delete updates.createdBy;
-        if (!isTeamManagerOrAdmin(req.user)) {
+        if (!isSuperAdminUser(req.user)) {
             delete updates.assignedTo;
         }
         Object.assign(contact, updates);
@@ -422,7 +422,7 @@ exports.convertLeadToContact = async (req, res) => {
         const lastName = nameParts.slice(1).join(' ') || firstName;
         const tenantCompanyId = lead.tenantCompany || (await getTenantCompanyId(req.user)) || null;
 
-        const isManager = isTeamManagerOrAdmin(req.user);
+        const isManager = isSuperAdminUser(req.user);
         const { ownEmpId } = await resolveOwnAssigneeIds(req.user);
         const contactAssignedTo = isManager
             ? (req.body?.assignedTo || lead.assignedTo || ownEmpId)

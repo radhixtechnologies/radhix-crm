@@ -11,7 +11,7 @@ const {
     applyTenantScope,
     getTenantCompanyId,
     resolveCreatorCompanyId,
-    isTeamManagerOrAdmin,
+    isSuperAdminUser,
     intersectQuery,
     resolveOwnAssigneeIds,
 } = require('../../utils/tenantHelper');
@@ -959,7 +959,7 @@ exports.exportLeads = asyncHandler(async (req, res) => {
     const { assertCsvExportAllowed } = require('../../utils/privacyMask');
     await assertCsvExportAllowed(req.user);
     let baseFilter = { isDeleted: { $ne: true } };
-    if (!isTeamManagerOrAdmin(req.user)) {
+    if (!isSuperAdminUser(req.user)) {
         const { ownUserId, assigneeIds } = await resolveOwnAssigneeIds(req.user);
         const ownerCond = ownUserId
             ? { $or: [{ assignedTo: { $in: assigneeIds } }, { createdBy: ownUserId }] }

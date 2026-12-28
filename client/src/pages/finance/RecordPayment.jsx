@@ -1,11 +1,11 @@
 import React, { useState, useEffect } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { FiArrowLeft } from 'react-icons/fi';
-import axios from 'axios';
+import api from '../../services/api';
+import { toast } from '../../utils/toast';
 import Loader from '../../components/common/Loader';
 import '../../styles/finance/invoice-form-modern.css';
 import '../../styles/finance/record-payment-modern.css';
-import { API_URL } from '../../services/api';
 
 const RecordPayment = () => {
     const navigate = useNavigate();
@@ -45,10 +45,7 @@ const RecordPayment = () => {
 
     const fetchUnpaidInvoices = async () => {
         try {
-            const token = localStorage.getItem('token');
-            const response = await axios.get(`${API_URL}/finance/invoices`, {
-                headers: { Authorization: `Bearer ${token}` }
-            });
+            const response = await api.get('/finance/invoices');
 
             // Handle different response structures
             let invoicesData = [];
@@ -124,23 +121,17 @@ const RecordPayment = () => {
         setSubmitting(true);
 
         try {
-            const token = localStorage.getItem('token');
-            const response = await axios.post(
-                `${API_URL}/finance/payments`,
-                {
-                    ...formData,
-                    amount: parseFloat(formData.amount)
-                },
-                {
-                    headers: { Authorization: `Bearer ${token}` }
-                }
-            );
+            const response = await api.post('/finance/payments', {
+                ...formData,
+                amount: parseFloat(formData.amount)
+            });
 
-            alert('Payment recorded successfully!');
-            navigate(`/finance/payments/${response.data.payment._id}`);
+            toast.success('Payment recorded successfully!');
+            const createdId = response.data?.payment?._id || response.data?.data?._id;
+            navigate(createdId ? `/finance/payments/${createdId}` : '/finance/payments');
         } catch (error) {
             console.error('Error recording payment:', error);
-            alert('Failed to record payment: ' + (error.response?.data?.message || error.message));
+            toast.error('Failed to record payment: ' + (error.response?.data?.message || error.message));
             setSubmitting(false);
         }
     };
