@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { createPortal } from 'react-dom';
 import { FiX, FiFilter, FiChevronDown, FiChevronUp } from 'react-icons/fi';
 import DepartmentFilter from './DepartmentFilter';
 import DateRangeFilter from './DateRangeFilter';
@@ -61,7 +62,7 @@ const FilterDrawer = ({
 
   if (!isOpen) return null;
 
-  return (
+  return createPortal(
     <>
       {/* Overlay */}
       <div
@@ -73,7 +74,7 @@ const FilterDrawer = ({
           right: 0,
           bottom: 0,
           background: 'rgba(0, 0, 0, 0.5)',
-          zIndex: 999,
+          zIndex: 99990,
         }}
       />
 
@@ -88,7 +89,7 @@ const FilterDrawer = ({
           maxWidth: '90vw',
           background: 'var(--background, #fff)',
           boxShadow: '-4px 0 12px rgba(0,0,0,0.15)',
-          zIndex: 1000,
+          zIndex: 99991,
           display: 'flex',
           flexDirection: 'column',
           overflow: 'hidden',
@@ -266,7 +267,7 @@ const FilterDrawer = ({
                         handleFilterUpdate('salaryMin', min);
                         handleFilterUpdate('salaryMax', max);
                       }}
-                      formatValue={(val) => `$${val.toLocaleString()}`}
+                      formatValue={(val) => `₹${Number(val || 0).toLocaleString('en-IN')}`}
                       step={1000}
                     />
                   )}
@@ -362,7 +363,8 @@ const FilterDrawer = ({
           </button>
         </div>
       </div>
-    </>
+    </>,
+    document.body
   );
 };
 

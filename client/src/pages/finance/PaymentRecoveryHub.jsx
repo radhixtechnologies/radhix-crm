@@ -179,6 +179,45 @@ export default function PaymentRecoveryHub() {
         </div>
       </div>
 
+      {/* Receivables Ageing Summary */}
+      {(() => {
+        const buckets = items.reduce(
+          (acc, inv) => {
+            const offset = Number(inv.daysOffset ?? 0);
+            const bal = Number(inv.balance ?? 0);
+            if (offset >= 0) { acc.current.amount += bal; acc.current.count += 1; }
+            else if (Math.abs(offset) <= 30) { acc.d30.amount += bal; acc.d30.count += 1; }
+            else if (Math.abs(offset) <= 60) { acc.d60.amount += bal; acc.d60.count += 1; }
+            else if (Math.abs(offset) <= 90) { acc.d90.amount += bal; acc.d90.count += 1; }
+            else { acc.d90p.amount += bal; acc.d90p.count += 1; }
+            return acc;
+          },
+          {
+            current: { label: 'Not Due', amount: 0, count: 0, color: '#059669' },
+            d30: { label: '1–30 Days', amount: 0, count: 0, color: '#d97706' },
+            d60: { label: '31–60 Days', amount: 0, count: 0, color: '#ea580c' },
+            d90: { label: '61–90 Days', amount: 0, count: 0, color: '#dc2626' },
+            d90p: { label: '90+ Days', amount: 0, count: 0, color: '#991b1b' },
+          }
+        );
+        return (
+          <div className="pro-card" style={{ marginBottom: 18, padding: '14px 18px' }}>
+            <div style={{ fontSize: 12.5, fontWeight: 700, color: '#475569', marginBottom: 10 }}>
+              Receivables Ageing Breakdown
+            </div>
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(135px, 1fr))', gap: 10 }}>
+              {Object.values(buckets).map((b) => (
+                <div key={b.label} style={{ padding: '10px 12px', borderRadius: 10, border: '1px solid var(--border, #e2e8f0)', background: 'var(--surface, #f8fafc)' }}>
+                  <div style={{ fontSize: 11, fontWeight: 700, color: b.color }}>{b.label}</div>
+                  <div style={{ fontSize: 16, fontWeight: 800, marginTop: 2 }}>₹{Math.round(b.amount).toLocaleString('en-IN')}</div>
+                  <div style={{ fontSize: 11, color: '#64748b' }}>{b.count} {b.count === 1 ? 'invoice' : 'invoices'}</div>
+                </div>
+              ))}
+            </div>
+          </div>
+        );
+      })()}
+
       <div className="pro-tabs">
         {[
           { id: 'all', label: `All (${items.length})` },

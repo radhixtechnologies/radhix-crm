@@ -3,6 +3,8 @@ import { useNavigate, useParams } from 'react-router-dom';
 import { FiArrowLeft } from 'react-icons/fi';
 import { marketingService } from '../../services/marketingService';
 import { employeeService } from '../../services/employeeService';
+import { toast } from '../../utils/toast';
+import useUnsavedChanges from '../../hooks/useUnsavedChanges';
 import Loader from '../../components/common/Loader';
 import '../../styles/marketing/campaigns.css';
 import '../../styles/forms.css';
@@ -15,6 +17,40 @@ const AddCampaign = () => {
     const [fetching, setFetching] = useState(!!id);
     const [employees, setEmployees] = useState([]);
     const [segments, setSegments] = useState([]);
+    const [showQuickSegment, setShowQuickSegment] = useState(false);
+    const [quickSegmentName, setQuickSegmentName] = useState('');
+    const [creatingSegment, setCreatingSegment] = useState(false);
+
+    const handleQuickCreateSegment = async () => {
+        const trimmed = quickSegmentName.trim();
+        if (!trimmed) {
+            toast.warning('Enter a segment name first.');
+            return;
+        }
+        setCreatingSegment(true);
+        try {
+            const res = await marketingService.createSegment({
+                name: trimmed,
+                description: 'Created inline from campaign builder',
+                type: 'dynamic',
+                rules: [],
+            });
+            const created = res.data?.data;
+            if (created?._id) {
+                setSegments((prev) => [created, ...prev]);
+                setFormData((prev) => ({ ...prev, segment: created._id }));
+                setQuickSegmentName('');
+                setShowQuickSegment(false);
+                toast.success(`Segment "${created.name}" created and selected!`);
+            } else {
+                toast.error(res.data?.message || 'Could not create segment.');
+            }
+        } catch (error) {
+            toast.error(error?.response?.data?.message || 'Failed to create segment.');
+        } finally {
+            setCreatingSegment(false);
+        }
+    };
 
     const [formData, setFormData] = useState({
         name: '',
@@ -38,6 +74,7 @@ const AddCampaign = () => {
             customCriteria: ''
         }
     });
+    useUnsavedChanges(!loading && Boolean(formData.name || formData.description));
 
     const fetchEmployees = async () => {
         try {
@@ -58,6 +95,7 @@ const AddCampaign = () => {
             }
         } catch (error) {
             console.error('Error fetching campaign segments:', error);
+            toast.error(error?.response?.data?.message || 'Failed to load target segments.');
         }
     };
 
@@ -289,7 +327,17 @@ const AddCampaign = () => {
                         </div>
 
                         <div className="form-group">
-                            <label>Target Segment *</label>
+                            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px', marginBottom: '6px' }}>
+                                <label style={{ margin: 0 }}>Target Segment *</label>
+                                <button
+                                    type="button"
+                                    className="btn btn-link"
+                                    style={{ padding: 0, fontSize: '12px', fontWeight: 600 }}
+                                    onClick={() => setShowQuickSegment((prev) => !prev)}
+                                >
+                                    {showQuickSegment ? 'Cancel' : '+ Create Segment'}
+                                </button>
+                            </div>
                             <select
                                 className="form-select"
                                 value={formData.segment}
@@ -301,9 +349,29 @@ const AddCampaign = () => {
                                     <option key={segment._id} value={segment._id}>{segment.name}</option>
                                 ))}
                             </select>
-                            {segments.length === 0 && (
+                            {showQuickSegment && (
+                                <div style={{ display: 'flex', gap: '8px', marginTop: '8px' }}>
+                                    <input
+                                        type="text"
+                                        className="form-input"
+                                        placeholder="New segment name (e.g., Hot Leads)"
+                                        value={quickSegmentName}
+                                        onChange={(e) => setQuickSegmentName(e.target.value)}
+                                    />
+                                    <button
+                                        type="button"
+                                        className="btn btn-primary"
+                                        disabled={creatingSegment}
+                                        onClick={handleQuickCreateSegment}
+                                        style={{ whiteSpace: 'nowrap' }}
+                                    >
+                                        {creatingSegment ? 'Adding...' : 'Add'}
+                                    </button>
+                                </div>
+                            )}
+                            {segments.length === 0 && !showQuickSegment && (
                                 <small className="text-muted">
-                                    No segments available. Create a segment before creating a campaign.
+                                    No segments yet. Click <strong>+ Create Segment</strong> above to add one inline.
                                 </small>
                             )}
                         </div>

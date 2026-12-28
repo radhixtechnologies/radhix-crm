@@ -63,8 +63,21 @@ export const AuthProvider = ({ children }) => {
           const response = await authService.getMe();
 
           if (response.success && token === localStorage.getItem('token')) {
-            setUser(response.data);
-            localStorage.setItem('user', JSON.stringify(response.data));
+            let previousUser = null;
+            try {
+              previousUser = JSON.parse(localStorage.getItem('user') || 'null');
+            } catch {
+              previousUser = null;
+            }
+            const nextUser = previousUser?.isImpersonated
+              ? {
+                ...response.data,
+                isImpersonated: true,
+                impersonatedBy: previousUser.impersonatedBy || 'Super Admin',
+              }
+              : response.data;
+            setUser(nextUser);
+            localStorage.setItem('user', JSON.stringify(nextUser));
           }
         } catch (error) {
           if (error.response?.status === 401 && (!localStorage.getItem('token') || token === localStorage.getItem('token'))) {

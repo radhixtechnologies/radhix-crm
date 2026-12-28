@@ -11,6 +11,7 @@ import FollowupTable from '../../components/Sales/FollowupTable';
 import ScheduleFollowUpModal from '../../components/Sales/ScheduleFollowUpModal';
 import CallingQueueModal from '../../components/Sales/CallingQueueModal';
 import SalesFilterBar from '../../components/Sales/SalesFilterBar';
+import SalesWorkflowStepper from '../../components/Sales/SalesWorkflowStepper';
 import Loader from '../../components/common/Loader';
 import '../../styles/sales/followups.css';
 
@@ -223,6 +224,7 @@ const FollowupList = () => {
 
   return (
     <div className="followup-list-page fade-in">
+      <SalesWorkflowStepper active="followups" />
       <div className="page-header" style={{ flexWrap: 'wrap', gap: '12px' }}>
         <div>
           <h1 className="page-title">Follow-ups &amp; Reminders</h1>
@@ -524,7 +526,7 @@ const FollowupList = () => {
           applyFilterPatch({ status: '', type: '', search: '', bucket: '', assignedTo: '', dateFrom: '', dateTo: '', dateMode: 'scheduled' })
         }
         totalCount={pagination.total || followups.length}
-        resultLabel="follow-ups"
+        resultLabel={(pagination.total || followups.length) === 1 ? 'follow-up' : 'follow-ups'}
       />
 
       {errorMessage && <div className="alert alert-error" role="alert">{errorMessage}</div>}

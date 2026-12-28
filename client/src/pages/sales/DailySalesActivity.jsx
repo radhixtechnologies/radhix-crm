@@ -21,6 +21,7 @@ import dayjs from 'dayjs';
 import { salesService } from '../../services/salesService';
 import { useAuth } from '../../context/AuthContext';
 import Loader from '../../components/common/Loader';
+import SalesWorkflowStepper from '../../components/Sales/SalesWorkflowStepper';
 import './DailySalesActivity.css';
 
 const getTodayIstYmd = () => {
@@ -190,6 +191,7 @@ const DailySalesActivity = () => {
 
   return (
     <div className="daily-sales-page fade-in">
+      <SalesWorkflowStepper active="activity" />
       {/* Header */}
       <div className="daily-sales-header">
         <div className="daily-sales-title-wrap">

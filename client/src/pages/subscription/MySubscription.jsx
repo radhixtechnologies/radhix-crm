@@ -1,4 +1,5 @@
 import { useState, useEffect, useCallback, useMemo } from 'react';
+import { createPortal } from 'react-dom';
 import {
   FiCheck,
   FiZap,
@@ -182,7 +183,7 @@ const MySubscription = () => {
     ownerEmail: '',
     ownerPhone: '',
     password: 'Welcome@2026',
-    industry: 'real-estate',
+    industry: 'general',
     planSlug: 'pro',
     durationMonths: '12',
   });
@@ -388,6 +389,16 @@ const MySubscription = () => {
         triggerConfetti();
         setNewTenantCreds(res.data.data?.credentials);
         setNotice('Business account and admin login successfully created!');
+        setOnboardForm({
+          companyName: '',
+          ownerName: '',
+          ownerEmail: '',
+          ownerPhone: '',
+          password: 'Welcome@2026',
+          industry: 'general',
+          planSlug: 'pro',
+          durationMonths: '12',
+        });
         // Refresh tenants list
         const refreshed = await subscriptionService.getAllTenants();
         if (refreshed.data?.data) {
@@ -430,12 +441,19 @@ const MySubscription = () => {
       if (res.data?.data) {
         const d = res.data.data;
         setTenantDetails(d);
+        const rawInd = String(d.company?.industry || 'general').toLowerCase().trim();
+        const hasExplicitSuites = Array.isArray(d.company?.subscription?.allowedSuites);
+        const storedSuites = hasExplicitSuites
+          ? d.company.subscription.allowedSuites.filter((s) => s && s !== 'general')
+          : [];
         setEditSubForm({
           planSlug: d.company?.subscription?.planSlug || 'starter',
           status: d.company?.subscription?.status || 'active',
           extendDays: '',
           expiryDate: d.company?.subscription?.currentPeriodEnd ? new Date(d.company.subscription.currentPeriodEnd).toISOString().slice(0, 10) : '',
-          allowedSuites: d.company?.subscription?.allowedSuites || [d.company?.industry || 'real-estate'],
+          allowedSuites: hasExplicitSuites
+            ? storedSuites
+            : (rawInd && rawInd !== 'general' && rawInd !== 'all' ? [rawInd] : []),
         });
         setEditProfileForm({
           name: d.company?.name || '',
@@ -454,8 +472,13 @@ const MySubscription = () => {
     }
   };
 
-  // Impersonate Tenant
-  const handleImpersonate = async (tenantId) => {
+  // Impersonate Tenant (Super Admin only, explicit confirmation + audit-logged on server)
+  const handleImpersonate = async (tenantId, tenantName = '') => {
+    const label = tenantName || tenants.find((t) => t._id === tenantId)?.name || 'this tenant workspace';
+    const confirmed = window.confirm(
+      `Login As "${label}"?\n\nYou will temporarily enter this tenant's workspace as its Owner/Admin. This action is recorded in the Audit Log.`
+    );
+    if (!confirmed) return;
     try {
       setSaving(true);
       const res = await subscriptionService.impersonateTenant(tenantId);
@@ -473,9 +496,13 @@ const MySubscription = () => {
         localStorage.setItem('sessionId', res.data.sessionId);
         localStorage.setItem('user', JSON.stringify(res.data.data));
 
-        // Lock suite to tenant's industry
-        const ind = res.data.data?.company?.industry || 'real-estate';
-        localStorage.setItem('radhix_active_industry_suite', ind);
+        // Lock suite to tenant's industry (never force Real Estate for General businesses)
+        const ind = String(res.data.data?.company?.industry || 'general').toLowerCase().trim();
+        if (ind && ind !== 'general') {
+          localStorage.setItem('radhix_active_industry_suite', ind);
+        } else {
+          localStorage.removeItem('radhix_active_industry_suite');
+        }
 
         triggerConfetti();
         setNotice(`Logging in as ${res.data.data?.company?.name || 'Tenant'}...`);
@@ -502,8 +529,11 @@ const MySubscription = () => {
         status: editSubForm.status,
         allowedSuites: editSubForm.allowedSuites,
       };
-      if (editSubForm.extendDays) payload.extendDays = editSubForm.extendDays;
-      if (editSubForm.expiryDate) payload.expiryDate = editSubForm.expiryDate;
+      if (editSubForm.extendDays) {
+        payload.extendDays = editSubForm.extendDays;
+      } else if (editSubForm.expiryDate) {
+        payload.expiryDate = editSubForm.expiryDate;
+      }
 
       await subscriptionService.updateTenantSubscription(selectedTenantId, payload);
       setNotice('Subscription details updated successfully!');
@@ -558,18 +588,21 @@ const MySubscription = () => {
 
   const handleToggleTenantStatus = async (tenant) => {
     const currentStatus = String(tenant?.subscription?.status || 'trial').toLowerCase();
-    const nextStatus = ['canceled', 'expired', 'past_due'].includes(currentStatus) ? 'active' : 'canceled';
+    const nextStatus = ['canceled', 'cancelled', 'expired', 'past_due'].includes(currentStatus) ? 'active' : 'canceled';
     const label = nextStatus === 'active' ? 'Activate' : 'Suspend';
-    if (!window.confirm(`${label} workspace "${tenant.name}"?`)) return;
+    if (!window.confirm(`${label} workspace "${tenant.name}"? This action is logged in the audit trail.`)) return;
     setSaving(true);
     setError('');
     try {
       const res = await subscriptionService.updateTenantStatus(tenant._id, nextStatus);
-      setNotice(res.data?.message || `Workspace ${label.toLowerCase()}d.`);
+      setNotice(res.data?.message || `Workspace "${tenant.name}" ${label.toLowerCase()}d.`);
+      toast?.success?.(res.data?.message || `Workspace "${tenant.name}" ${label.toLowerCase()}d.`);
       await fetchData();
       setTimeout(() => setNotice(''), 3500);
     } catch (err) {
-      setError(err.response?.data?.message || 'Failed to update workspace status');
+      const msg = err.response?.data?.message || 'Failed to update workspace status';
+      setError(msg);
+      toast?.error?.(msg);
     } finally {
       setSaving(false);
     }
@@ -1022,7 +1055,7 @@ const MySubscription = () => {
                               type="button"
                               className="btn-action-impersonate"
                               title="Login as this tenant to verify & manage their account"
-                              onClick={() => handleImpersonate(t._id)}
+                              onClick={() => handleImpersonate(t._id, t.name)}
                             >
                               <FiLogIn /> Login As
                             </button>
@@ -2059,7 +2092,7 @@ const MySubscription = () => {
         </div>
       )}
       {/* 360° BUSINESS PROFILE & OVERVIEW DRAWER */}
-      {selectedTenantId && (
+      {selectedTenantId && createPortal(
         <div className="drawer-backdrop" onClick={() => setSelectedTenantId(null)}>
           <div className="drawer-panel" onClick={(e) => e.stopPropagation()}>
             {/* Drawer Header */}
@@ -2081,7 +2114,15 @@ const MySubscription = () => {
                     <span className="badge-plan">
                       {tenantDetails?.company?.subscription?.planSlug?.toUpperCase() || 'PRO'}
                     </span>
-                    <span className="badge-status-active">
+                    <span
+                      className={
+                        tenantDetails?.company?.subscription?.status === 'active'
+                          ? 'badge-status-active'
+                          : tenantDetails?.company?.subscription?.status === 'trial'
+                            ? 'badge-plan'
+                            : 'badge-status-expired'
+                      }
+                    >
                       {tenantDetails?.company?.subscription?.status?.toUpperCase() || 'ACTIVE'}
                     </span>
                   </div>
@@ -2092,7 +2133,7 @@ const MySubscription = () => {
                   type="button"
                   className="btn-drawer-impersonate"
                   title="Switch session and login as this business owner"
-                  onClick={() => handleImpersonate(selectedTenantId)}
+                  onClick={() => handleImpersonate(selectedTenantId, tenantDetails?.company?.name)}
                 >
                   <FiLogIn /> Login As Tenant
                 </button>
@@ -2162,7 +2203,7 @@ const MySubscription = () => {
                             Renews / Expires on:{' '}
                             <strong>
                               {tenantDetails?.company?.subscription?.currentPeriodEnd
-                                ? new Date(tenantDetails.company.subscription.currentPeriodEnd).toLocaleDateString('en-US', {
+                                ? new Date(tenantDetails.company.subscription.currentPeriodEnd).toLocaleDateString('en-IN', {
                                     day: 'numeric',
                                     month: 'short',
                                     year: 'numeric',
@@ -2387,9 +2428,19 @@ const MySubscription = () => {
                             value={editSubForm.planSlug}
                             onChange={(e) => setEditSubForm({ ...editSubForm, planSlug: e.target.value })}
                           >
-                            <option value="starter">Starter Plan (₹999/mo)</option>
-                            <option value="pro">Professional Suite (₹2,999/mo)</option>
-                            <option value="enterprise">Enterprise Cloud (₹7,999/mo)</option>
+                            {Array.isArray(managePlans) && managePlans.length > 0 ? (
+                              managePlans.map((p) => (
+                                <option key={p._id || p.slug} value={p.slug}>
+                                  {p.name} (₹{Number(p.priceMonthly ?? p.price?.monthly ?? p.monthlyPrice ?? 0).toLocaleString('en-IN')}/mo)
+                                </option>
+                              ))
+                            ) : (
+                              <>
+                                <option value="starter">Starter Plan (₹999/mo)</option>
+                                <option value="pro">Professional Suite (₹2,999/mo)</option>
+                                <option value="enterprise">Enterprise Cloud (₹7,999/mo)</option>
+                              </>
+                            )}
                           </select>
                         </div>
 
@@ -2401,8 +2452,9 @@ const MySubscription = () => {
                           >
                             <option value="active">Active (Full Access)</option>
                             <option value="trial">Free Trial (14 Days)</option>
-                            <option value="canceled">Canceled (Access Paused)</option>
-                            <option value="cancelled">Cancelled</option>
+                            <option value="past_due">Past Due</option>
+                            <option value="expired">Expired</option>
+                            <option value="canceled">Canceled (Suspended)</option>
                           </select>
                         </div>
                       </div>
@@ -2412,7 +2464,7 @@ const MySubscription = () => {
                           <label>Extend Subscription Validity</label>
                           <select
                             value={editSubForm.extendDays}
-                            onChange={(e) => setEditSubForm({ ...editSubForm, extendDays: e.target.value })}
+                            onChange={(e) => setEditSubForm({ ...editSubForm, extendDays: e.target.value, ...(e.target.value ? { expiryDate: '' } : {}) })}
                           >
                             <option value="">-- Quick Extend Days --</option>
                             <option value="30">+30 Days (1 Month)</option>
@@ -2431,6 +2483,68 @@ const MySubscription = () => {
                             onChange={(e) => setEditSubForm({ ...editSubForm, expiryDate: e.target.value })}
                           />
                         </div>
+                      </div>
+
+                      <div className="form-group" style={{ marginTop: 14 }}>
+                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10, flexWrap: 'wrap', marginBottom: 8 }}>
+                          <label style={{ margin: 0 }}>
+                            Allowed Industry Suites (Visible to Employees)
+                          </label>
+                          <button
+                            type="button"
+                            className="btn-secondary"
+                            style={{ padding: '4px 10px', fontSize: 12 }}
+                            onClick={() => setEditSubForm((prev) => ({ ...prev, allowedSuites: [] }))}
+                          >
+                            Clear All (General CRM Only)
+                          </button>
+                        </div>
+                        <div
+                          style={{
+                            display: 'grid',
+                            gridTemplateColumns: 'repeat(auto-fit, minmax(210px, 1fr))',
+                            gap: 8,
+                            padding: 12,
+                            borderRadius: 10,
+                            border: '1px solid var(--border, #e2e8f0)',
+                            background: 'var(--bg-subtle, #f8fafc)',
+                          }}
+                        >
+                          {INDUSTRY_OPTIONS.filter(({ id }) => !['it-agency', 'general'].includes(id)).map((suite) => {
+                            const selectedList = Array.isArray(editSubForm.allowedSuites)
+                              ? editSubForm.allowedSuites.filter((s) => s && s !== 'all')
+                              : [];
+                            const checked = selectedList.includes(suite.id);
+                            return (
+                              <label
+                                key={suite.id}
+                                style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 13, cursor: 'pointer' }}
+                              >
+                                <input
+                                  type="checkbox"
+                                  checked={checked}
+                                  onChange={(event) => {
+                                    setEditSubForm((prev) => {
+                                      const current = Array.isArray(prev.allowedSuites)
+                                        ? prev.allowedSuites.filter((s) => s && s !== 'all')
+                                        : [];
+                                      const next = event.target.checked
+                                        ? [...new Set([...current, suite.id])]
+                                        : current.filter((item) => item !== suite.id);
+                                      return { ...prev, allowedSuites: next };
+                                    });
+                                  }}
+                                />
+                                <span>{suite.label}</span>
+                              </label>
+                            );
+                          })}
+                        </div>
+                        <small style={{ color: '#64748b', display: 'block', marginTop: 6 }}>
+                          {Array.isArray(editSubForm.allowedSuites) && editSubForm.allowedSuites.filter((s) => s && s !== 'all').length === 0
+                            ? 'No industry vertical enabled — employees will only see Core Sales CRM / HRM / Finance / Operations.'
+                            : `Enabled: ${editSubForm.allowedSuites.filter((s) => s && s !== 'all').join(', ')}`}
+                        </small>
                       </div>
 
                       <div className="modal-actions-bar">
@@ -2600,7 +2714,8 @@ const MySubscription = () => {
               )}
             </div>
           </div>
-        </div>
+        </div>,
+        document.body
       )}
 
       {/* RESET PASSWORD MODAL */}

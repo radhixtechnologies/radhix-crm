@@ -38,6 +38,16 @@ const timesheetSchema = new mongoose.Schema({
     type: Boolean,
     default: true,
   },
+  isBilled: {
+    type: Boolean,
+    default: false,
+    index: true,
+  },
+  billedInvoice: {
+    type: mongoose.Schema.Types.ObjectId,
+    ref: 'Invoice',
+    default: null,
+  },
   createdAt: {
     type: Date,
     default: Date.now,

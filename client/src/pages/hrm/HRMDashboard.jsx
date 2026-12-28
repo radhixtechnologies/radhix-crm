@@ -216,7 +216,7 @@ const HRMDashboard = () => {
   const hiringTrendData = applications.slice(0, 12).reverse().map((app) => {
     const date = new Date(app.createdAt);
     return {
-      month: date.toLocaleDateString('en-US', { month: 'short' }),
+      month: date.toLocaleDateString('en-IN', { month: 'short' }),
       applicants: 1,
       interviews: app.status === 'interview' ? 1 : 0,
       hired: app.status === 'hired' ? 1 : 0,
@@ -244,7 +244,7 @@ const HRMDashboard = () => {
 
   // Attendance Trend (Area Chart)
   const attendanceTrendData = attendanceData?.attendanceTrend?.slice(-12).map(item => ({
-    month: new Date(item.date).toLocaleDateString('en-US', { month: 'short' }),
+    month: new Date(item.date).toLocaleDateString('en-IN', { month: 'short' }),
     lastMonth: item.present || 0,
     thisMonth: item.present || 0,
   })) || [];

@@ -214,14 +214,14 @@
 
 @media (max-width: 768px) {
   .live-status-pill {
-    bottom: 78px;
-    right: 96px;
+    bottom: 84px;
+    right: 98px;
   }
   .live-toast-stack {
-    bottom: 118px;
+    bottom: 132px;
     right: 12px;
   }
   .pwa-install-banner {
-    bottom: 78px;
+    bottom: 132px;
   }
 }

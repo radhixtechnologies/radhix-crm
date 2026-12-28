@@ -2,6 +2,7 @@ import { useCallback, useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { FiPlus, FiSearch, FiZap, FiPause, FiPlay, FiTarget, FiCheckCircle, FiActivity } from 'react-icons/fi';
 import { marketingService } from '../../services/marketingService';
+import { toast } from '../../utils/toast';
 import Loader from '../../components/common/Loader';
 import { formatNumber, formatDate } from '../../utils/format';
 import '../../styles/marketing/automation.css';
@@ -37,6 +38,7 @@ const AutomationList = () => {
             fetchAutomations();
         } catch (error) {
             console.error('Error toggling automation status:', error);
+            toast.error(error?.response?.data?.message || 'Failed to update automation status.');
         }
     };
 

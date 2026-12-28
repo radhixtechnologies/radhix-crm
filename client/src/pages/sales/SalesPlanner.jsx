@@ -5,6 +5,7 @@ import { useAuth } from '../../context/AuthContext';
 import { salesService } from '../../services/salesService';
 import { formatCurrency } from '../../utils/format';
 import ScheduleFollowUpModal from '../../components/Sales/ScheduleFollowUpModal';
+import SalesWorkflowStepper from '../../components/Sales/SalesWorkflowStepper';
 import Draft from './FollowUpDraft';
 import { targetProgress } from '../../utils/salesActions.mjs';
 import './SalesPlanner.css';
@@ -206,6 +207,7 @@ function Planner({ storageKey }) {
 
   return (
     <main className="sales-planner">
+      <SalesWorkflowStepper active="planner" />
       <header>
         <div>
           <h1 className="page-title"><FiTrendingUp /> Sales planner</h1>

@@ -8,14 +8,14 @@ const { sendInvoiceEmail, sendProposalEmail } = require('../../utils/emailServic
 const {
   applyTenantScope,
   getTenantCompanyId,
-  isTeamManagerOrAdmin,
+  isSuperAdminUser,
   intersectQuery,
   resolveOwnAssigneeIds,
 } = require('../../utils/tenantHelper');
 
 const buildProposalAccessQuery = async (baseQuery, user) => {
   let query = { ...(baseQuery || {}) };
-  if (!isTeamManagerOrAdmin(user)) {
+  if (!isSuperAdminUser(user)) {
     const { ownUserId, assigneeIds } = await resolveOwnAssigneeIds(user);
     const dealOwnerCond = ownUserId
       ? { $or: [{ assignedTo: { $in: assigneeIds } }, { createdBy: ownUserId }] }

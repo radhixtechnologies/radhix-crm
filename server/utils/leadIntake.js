@@ -6,6 +6,7 @@ const Notification = require('../models/Notification');
 const { recordLeadRemarkAndFollowUp } = require('./followUpSync');
 const { emitTenantEvent } = require('./realtimeHub');
 const { dispatchOutboundEvent } = require('./outboundDispatcher');
+const { resolveTerritoryRule } = require('./ecosystemHooks');
 
 const normalizePhoneDigits10 = (rawPhone) => {
   const digits = String(rawPhone || '').replace(/\D/g, '');
@@ -17,8 +18,8 @@ const findExistingDuplicateLead = async ({ tenantCompany = null, phone = '', ema
   const orConditions = [];
   const digits10 = normalizePhoneDigits10(phone);
   if (digits10 && digits10.length >= 7) {
-    const flexiblePattern = digits10.split('').join('[\\s\\-\\(\\)]*');
-    orConditions.push({ phone: { $regex: `${flexiblePattern}$` } });
+    const flexiblePattern = digits10.split('').join('[\\s\\-\\(\\)\\.]*');
+    orConditions.push({ phone: { $regex: `${flexiblePattern}\\s*$` } });
   }
   const cleanEmail = String(email || '').trim().toLowerCase();
   if (cleanEmail) {
@@ -249,6 +250,14 @@ const intakeLeadWithRouting = async ({
   }
 
   let roundRobinAssigned = false;
+  if (!leadFields.assignedTo && effectiveCompanyId) {
+    const rawPin = leadFields.pincode || leadFields.zipCode || leadFields.address?.zipCode || '';
+    const territory = rawPin ? await resolveTerritoryRule({ companyId: effectiveCompanyId, pincode: rawPin }).catch(() => null) : null;
+    if (territory?.assignedTo) {
+      const empByUser = await Employee.findOne({ company: effectiveCompanyId, user: territory.assignedTo, deletedAt: null }).select('_id').lean();
+      if (empByUser) leadFields.assignedTo = empByUser._id;
+    }
+  }
   if (!leadFields.assignedTo && !skipRoundRobin && routing.roundRobinEnabled && effectiveCompanyId) {
     const picked = await pickRoundRobinSalesEmployee({ companyId: effectiveCompanyId });
     if (picked) {

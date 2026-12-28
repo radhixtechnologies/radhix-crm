@@ -1,7 +1,77 @@
 import React, { useState, useEffect } from 'react';
+import { createPortal } from 'react-dom';
 import { useNavigate } from 'react-router-dom';
 import api from '../../../services/api';
+import { toast } from '../../../utils/toast';
 import '../../../styles/hrm/policies.css';
+
+const stripHtmlPreview = (html = '') => String(html).replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 500);
+
+const AcknowledgePolicyModal = ({ policy, onClose, onSubmit, onReadFull }) => {
+    const [comments, setComments] = useState('');
+    const [agreed, setAgreed] = useState(false);
+
+    if (!policy) return null;
+
+    return createPortal(
+        <div className="modal-overlay" onClick={onClose}>
+            <div className="modal-content" onClick={(e) => e.stopPropagation()}>
+                <div className="modal-header">
+                    <h2>Acknowledge Policy</h2>
+                    <button className="modal-close" onClick={onClose}>
+                        <i className="fas fa-times"></i>
+                    </button>
+                </div>
+
+                <div className="modal-body">
+                    <h3>{policy.title}</h3>
+                    <p className="policy-version">Version {policy.version}</p>
+
+                    <div className="policy-content-preview">
+                        <p>{stripHtmlPreview(policy.content || '')}...</p>
+                        <button className="btn-read-full" onClick={() => onReadFull(policy._id)}>
+                            Read Full Policy
+                        </button>
+                    </div>
+
+                    <div className="acknowledgment-checkbox">
+                        <input
+                            type="checkbox"
+                            id="agree-checkbox"
+                            checked={agreed}
+                            onChange={(e) => setAgreed(e.target.checked)}
+                        />
+                        <label htmlFor="agree-checkbox">
+                            I have read and understood this policy and agree to comply with its terms.
+                        </label>
+                    </div>
+
+                    <div className="comments-section">
+                        <label>Comments (Optional)</label>
+                        <textarea
+                            value={comments}
+                            onChange={(e) => setComments(e.target.value)}
+                            placeholder="Add any comments or questions..."
+                            rows="3"
+                        />
+                    </div>
+                </div>
+
+                <div className="modal-footer">
+                    <button className="btn-cancel" onClick={onClose}>Cancel</button>
+                    <button
+                        className="btn-submit"
+                        onClick={() => onSubmit(comments)}
+                        disabled={!agreed}
+                    >
+                        <i className="fas fa-check"></i> Acknowledge Policy
+                    </button>
+                </div>
+            </div>
+        </div>,
+        document.body
+    );
+};
 
 const EmployeePolicyView = () => {
     const navigate = useNavigate();
@@ -47,14 +117,14 @@ const EmployeePolicyView = () => {
             await api.post(`/hrm/policies/${selectedPolicy._id}/acknowledge`, {
                 comments,
             });
-            alert('Policy acknowledged successfully');
+            toast.success('Policy acknowledged successfully');
             setShowAcknowledgeModal(false);
             setSelectedPolicy(null);
             fetchPolicies();
             fetchPendingPolicies();
         } catch (error) {
             console.error('Error acknowledging policy:', error);
-            alert(error.response?.data?.message || 'Failed to acknowledge policy');
+            toast.error(error.response?.data?.message || 'Failed to acknowledge policy');
         }
     };
 
@@ -124,7 +194,7 @@ const EmployeePolicyView = () => {
             <div className="policy-card-actions">
                 <button
                     className="btn-view"
-                    onClick={() => navigate(`/hrm/policies/${policy._id}/view`)}
+                    onClick={() => navigate(`/hrm/policies/${policy._id}`)}
                 >
                     <i className="fas fa-eye"></i> View Policy
                 </button>
@@ -149,82 +219,6 @@ const EmployeePolicyView = () => {
             </div>
         </div>
     );
-
-    const AcknowledgeModal = () => {
-        const [comments, setComments] = useState('');
-        const [agreed, setAgreed] = useState(false);
-
-        if (!showAcknowledgeModal || !selectedPolicy) return null;
-
-        return (
-            <div className="modal-overlay" onClick={() => setShowAcknowledgeModal(false)}>
-                <div className="modal-content" onClick={(e) => e.stopPropagation()}>
-                    <div className="modal-header">
-                        <h2>Acknowledge Policy</h2>
-                        <button
-                            className="modal-close"
-                            onClick={() => setShowAcknowledgeModal(false)}
-                        >
-                            <i className="fas fa-times"></i>
-                        </button>
-                    </div>
-
-                    <div className="modal-body">
-                        <h3>{selectedPolicy.title}</h3>
-                        <p className="policy-version">Version {selectedPolicy.version}</p>
-
-                        <div className="policy-content-preview">
-                            <div dangerouslySetInnerHTML={{ __html: selectedPolicy.content.substring(0, 500) + '...' }} />
-                            <button
-                                className="btn-read-full"
-                                onClick={() => navigate(`/hrm/policies/${selectedPolicy._id}/view`)}
-                            >
-                                Read Full Policy
-                            </button>
-                        </div>
-
-                        <div className="acknowledgment-checkbox">
-                            <input
-                                type="checkbox"
-                                id="agree-checkbox"
-                                checked={agreed}
-                                onChange={(e) => setAgreed(e.target.checked)}
-                            />
-                            <label htmlFor="agree-checkbox">
-                                I have read and understood this policy and agree to comply with its terms.
-                            </label>
-                        </div>
-
-                        <div className="comments-section">
-                            <label>Comments (Optional)</label>
-                            <textarea
-                                value={comments}
-                                onChange={(e) => setComments(e.target.value)}
-                                placeholder="Add any comments or questions..."
-                                rows="3"
-                            />
-                        </div>
-                    </div>
-
-                    <div className="modal-footer">
-                        <button
-                            className="btn-cancel"
-                            onClick={() => setShowAcknowledgeModal(false)}
-                        >
-                            Cancel
-                        </button>
-                        <button
-                            className="btn-submit"
-                            onClick={() => submitAcknowledgment(comments)}
-                            disabled={!agreed}
-                        >
-                            <i className="fas fa-check"></i> Acknowledge Policy
-                        </button>
-                    </div>
-                </div>
-            </div>
-        );
-    };
 
     if (loading) {
         return <div className="loading">Loading policies...</div>;
@@ -283,7 +277,17 @@ const EmployeePolicyView = () => {
                 )}
             </div>
 
-            <AcknowledgeModal />
+            {showAcknowledgeModal && (
+                <AcknowledgePolicyModal
+                    policy={selectedPolicy}
+                    onClose={() => setShowAcknowledgeModal(false)}
+                    onSubmit={submitAcknowledgment}
+                    onReadFull={(policyId) => {
+                        setShowAcknowledgeModal(false);
+                        navigate(`/hrm/policies/${policyId}`);
+                    }}
+                />
+            )}
         </div>
     );
 };

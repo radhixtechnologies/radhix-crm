@@ -252,7 +252,7 @@ app.post(
   '/api/employees',
   employeeCreateAuth.protect,
   employeeCreateAuth.checkModuleAccess('employee'),
-  employeeCreateAuth.authorize('super_admin', 'admin'),
+  employeeCreateAuth.authorize('super_admin', 'admin', 'hrm_admin'),
   employeeController.createEmployee
 );
 mountRoute('/api/employees', './routes/employees');
@@ -287,7 +287,11 @@ mountRoute('/api/search', './routes/search');
 mountRoute('/api/inventory/products', './routes/products');
 mountRoute('/api/contacts', './routes/contacts');
 mountRoute('/api/campaigns', './routes/campaigns');
+mountRoute('/api/marketing/track', './routes/emailTrackingPublic');
 mountRoute('/api/marketing', './routes/marketing');
+mountRoute('/api/launch-suite', './routes/launchSuite');
+mountRoute('/api/vendor-portal', './routes/vendorPortal');
+mountRoute('/api/public/vendor-portal', './routes/publicVendorPortal');
 mountRoute('/api/tickets', './routes/tickets');
 mountRoute('/api/calendar', './routes/calendar');
 mountRoute('/api/activities', './routes/activities');
@@ -320,6 +324,44 @@ mountRoute('/api/launch', './routes/launchOps');
 mountRoute('/api/public/widget', './routes/publicWidget');
 mountRoute('/api/marketplace', './routes/marketplace');
 mountRoute('/api/webhooks/connector', './routes/publicConnectorWebhook');
+mountRoute('/api/recycle-bin', './routes/recycleBin');
+mountRoute('/api/attendance-regularizations', './routes/attendanceRegularization');
+mountRoute('/api/finance/purchase-orders', './routes/purchaseOrders');
+mountRoute('/api/finance/ledger', './routes/ledger');
+mountRoute('/api/landing-pages', './routes/landingPages');
+mountRoute('/api/drip-sequences', './routes/dripSequences');
+mountRoute('/api/role-permissions', './routes/rolePermissions');
+mountRoute('/api/saas-billing', './routes/saasBilling');
+mountRoute('/api/finance/credit-notes', './routes/creditNotes');
+mountRoute('/api/finance/recurring-invoices', './routes/recurringInvoices');
+mountRoute('/api/meeting-scheduler', './routes/meetingScheduler');
+mountRoute('/api/inventory/warehouses', './routes/warehouses');
+mountRoute('/api/approval-rules', './routes/approvalRules');
+mountRoute('/api/saved-reports', './routes/savedReports');
+mountRoute('/api/customer-success', './routes/customerSuccess');
+mountRoute('/api/kb', './routes/kb');
+mountRoute('/api/finance/bank-reconciliation', './routes/bankReconciliation');
+mountRoute('/api/finance/vendor-payables', './routes/vendorPayables');
+mountRoute('/api/commissions', './routes/commissions');
+mountRoute('/api/platform-admin', './routes/platformAdmin');
+mountRoute('/api/inbox-tools', './routes/sharedInboxTools');
+mountRoute('/api/custom-fields', './routes/customFields');
+mountRoute('/api/saved-views', './routes/savedViews');
+mountRoute('/api/data-center', './routes/dataCenter');
+mountRoute('/api/referrals', './routes/referrals');
+mountRoute('/api/marketing/roas', './routes/roas');
+mountRoute('/api/finance/rfq', './routes/rfq');
+mountRoute('/api/document-vault', './routes/vault');
+mountRoute('/api/operations/service-jobs', './routes/serviceJobs');
+mountRoute('/api/hrm/lms', './routes/lms');
+mountRoute('/api/operations/delivery-challans', './routes/deliveryChallans');
+mountRoute('/api/finance/billable-billing', './routes/billableBilling');
+mountRoute('/api/finance/gst-itc', './routes/gstItc');
+mountRoute('/api/sales/playbooks', './routes/salesPlaybooks');
+mountRoute('/api/operations/grn-visitors', './routes/grnVisitors');
+mountRoute('/api/hrm/statutory-loans', './routes/statutoryLoans');
+mountRoute('/api/ecosystem', './routes/ecosystem');
+mountRoute('/api/phase3', './routes/phase3');
 
 
 const { createReadiness } = require('./utils/readiness');
@@ -446,6 +488,21 @@ const startServer = async () => {
         const runPaymentRecovery = require('./jobs/paymentRecoveryJob');
         cron.schedule('0 11 * * *', wrapCronJob('paymentRecovery', '0 11 * * * IST', runPaymentRecovery), { timezone: 'Asia/Kolkata' });
         console.log('✅ Automated payment recovery drip scheduled (daily at 11:00 Asia/Kolkata)');
+        const runAttendanceAutoClose = require('./jobs/attendanceAutoCloseJob');
+        cron.schedule('59 23 * * *', wrapCronJob('attendanceAutoClose', '59 23 * * * IST', runAttendanceAutoClose), { timezone: 'Asia/Kolkata' });
+        console.log('✅ Nightly attendance auto-close guard scheduled (daily at 23:59 Asia/Kolkata)');
+        const runRecurringInvoices = require('./jobs/recurringInvoiceJob');
+        cron.schedule('30 8 * * *', wrapCronJob('recurringInvoices', '30 8 * * * IST', runRecurringInvoices), { timezone: 'Asia/Kolkata' });
+        console.log('✅ Recurring client invoice generator scheduled (daily at 08:30 Asia/Kolkata)');
+        const runSavedReportDigest = require('./jobs/savedReportDigestJob');
+        cron.schedule('0 8 * * *', wrapCronJob('savedReportDigest', '0 8 * * * IST', runSavedReportDigest), { timezone: 'Asia/Kolkata' });
+        console.log('✅ Custom report email digest scheduled (daily at 08:00 Asia/Kolkata)');
+        const runVaultExpiryReminders = require('./jobs/vaultExpiryReminderJob');
+        cron.schedule('15 9 * * *', wrapCronJob('vaultExpiryReminders', '15 9 * * * IST', runVaultExpiryReminders), { timezone: 'Asia/Kolkata' });
+        console.log('✅ Document e-Vault expiry alerts scheduled (daily at 09:15 Asia/Kolkata)');
+        const runTicketSlaGuard = require('./jobs/ticketSlaGuardJob');
+        cron.schedule('*/30 * * * *', wrapCronJob('ticketSlaGuard', '*/30 * * * *', runTicketSlaGuard));
+        console.log('✅ Business-hours Ticket SLA breach guard started (every 30 minutes)');
       } catch (cronError) {
         console.error('⚠ Warning: Failed to start activity/follow-up reminder cron:', cronError.message);
         console.error('   Server will continue without activity or follow-up reminders');

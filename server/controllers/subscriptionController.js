@@ -331,6 +331,11 @@ exports.updateCompanySettings = async (req, res) => {
         });
       }
       company.subscription.allowedSuites = selectedSuites;
+      if (selectedSuites.length === 0 && INDUSTRY_SUITE_IDS.includes(String(company.industry || '').toLowerCase().trim())) {
+        company.industry = 'general';
+      } else if (selectedSuites.length > 0 && !selectedSuites.includes(String(company.industry || '').toLowerCase().trim())) {
+        company.industry = selectedSuites[0];
+      }
     }
 
     await company.save();
@@ -786,6 +791,11 @@ exports.updateTenantSubscription = async (req, res) => {
         });
       }
       company.subscription.allowedSuites = selectedSuites;
+      if (selectedSuites.length === 0 && INDUSTRY_SUITE_IDS.includes(String(company.industry || '').toLowerCase().trim())) {
+        company.industry = 'general';
+      } else if (selectedSuites.length > 0 && !selectedSuites.includes(String(company.industry || '').toLowerCase().trim())) {
+        company.industry = selectedSuites[0];
+      }
     }
 
     if (extendDays !== undefined && extendDays !== '') {
@@ -793,12 +803,16 @@ exports.updateTenantSubscription = async (req, res) => {
       if (!Number.isFinite(days) || days <= 0 || days > 3650) {
         return res.status(400).json({ success: false, message: 'Extension must be between 1 and 3650 days' });
       }
-      const currentEnd = new Date(company.subscription.currentPeriodEnd || Date.now());
-      company.subscription.currentPeriodEnd = new Date(currentEnd.getTime() + days * 24 * 60 * 60 * 1000);
-    }
-
-    if (expiryDate) {
-      const parsedExpiry = new Date(expiryDate);
+      const existingEndMs = company.subscription.currentPeriodEnd
+        ? new Date(company.subscription.currentPeriodEnd).getTime()
+        : 0;
+      const baseMs = Math.max(Date.now(), Number.isFinite(existingEndMs) ? existingEndMs : 0);
+      company.subscription.currentPeriodEnd = new Date(baseMs + days * 24 * 60 * 60 * 1000);
+    } else if (expiryDate) {
+      const normalizedRaw = /^\d{4}-\d{2}-\d{2}$/.test(String(expiryDate).trim())
+        ? `${String(expiryDate).trim()}T23:59:59.999Z`
+        : expiryDate;
+      const parsedExpiry = new Date(normalizedRaw);
       if (Number.isNaN(parsedExpiry.getTime())) {
         return res.status(400).json({ success: false, message: 'Expiry date is invalid' });
       }
@@ -827,7 +841,7 @@ exports.createTenantCompany = async (req, res) => {
       ownerEmail,
       ownerPhone,
       password,
-      industry = 'real-estate',
+      industry = 'general',
       planSlug = 'pro',
       billingCycle = 'yearly',
       durationMonths = 12,
@@ -882,11 +896,16 @@ exports.createTenantCompany = async (req, res) => {
     const months = Number(durationMonths) || 12;
     const periodEnd = new Date(now.getTime() + months * 30 * 24 * 60 * 60 * 1000);
 
+    const normalizedIndustry = INDUSTRY_SUITE_IDS.includes(String(industry || '').toLowerCase().trim())
+      ? String(industry).toLowerCase().trim()
+      : 'general';
+    const initialAllowedSuites = normalizedIndustry === 'general' ? [] : [normalizedIndustry];
+
     const company = await Company.create({
       name: companyName.trim(),
       email: emailNorm,
       phone: ownerPhone ? ownerPhone.trim() : '',
-      industry: industry.toLowerCase().trim(),
+      industry: normalizedIndustry,
       owner: user._id,
       upiId: 'merchant@upi',
       upiName: companyName.trim(),
@@ -897,7 +916,7 @@ exports.createTenantCompany = async (req, res) => {
         billingCycle: billingCycle,
         currentPeriodStart: now,
         currentPeriodEnd: periodEnd,
-        allowedSuites: [industry.toLowerCase().trim()],
+        allowedSuites: initialAllowedSuites,
       },
     });
 
@@ -1109,12 +1128,21 @@ exports.impersonateTenant = async (req, res) => {
 
     let ownerUser = company.owner;
     if (!ownerUser) {
-      ownerUser = await User.findOne({ company: company._id, role: 'admin' });
+      ownerUser = await User.findOne({ company: company._id, role: 'admin', isActive: true });
     }
 
     if (!ownerUser) {
-      return res.status(404).json({ success: false, message: 'Owner user account not found for this company' });
+      return res.status(404).json({ success: false, message: 'Active owner/admin user account not found for this company' });
     }
+    if (ownerUser.isActive === false) {
+      return res.status(403).json({ success: false, message: `Owner account (${ownerUser.email}) is deactivated and cannot be impersonated.` });
+    }
+
+    const logActivity = require('../utils/activityLogger');
+    await logActivity(req.user._id, 'impersonate_tenant', 'subscription', 'Company', company._id, {
+      companyName: company.name,
+      targetUser: ownerUser.email,
+    }, req.ip).catch(() => {});
 
     const generateToken = require('../utils/generateToken');
     const token = generateToken(ownerUser._id);
@@ -1225,7 +1253,13 @@ exports.updateTenantCompanyProfile = async (req, res) => {
     }
 
     if (expiryDate) {
-      company.subscription.currentPeriodEnd = new Date(expiryDate);
+      const normalizedRaw = /^\d{4}-\d{2}-\d{2}$/.test(String(expiryDate).trim())
+        ? `${String(expiryDate).trim()}T23:59:59.999Z`
+        : expiryDate;
+      const parsedExpiry = new Date(normalizedRaw);
+      if (!Number.isNaN(parsedExpiry.getTime())) {
+        company.subscription.currentPeriodEnd = parsedExpiry;
+      }
     }
 
     await company.save();
@@ -1684,6 +1718,12 @@ exports.updateTenantStatus = async (req, res) => {
       return res.status(404).json({ success: false, message: 'Company workspace not found' });
     }
 
+    const actorCompanyId = req.user?.company?._id || req.user?.company;
+    if (actorCompanyId && String(actorCompanyId) === String(company._id) && ['canceled', 'expired'].includes(status)) {
+      return res.status(400).json({ success: false, message: 'You cannot suspend your own active workspace.' });
+    }
+
+    const previousStatus = company.subscription?.status;
     company.subscription.status = status;
     // If reactivating an expired workspace without future end date, grant 30 days
     if (status === 'active') {
@@ -1694,6 +1734,13 @@ exports.updateTenantStatus = async (req, res) => {
       }
     }
     await company.save();
+
+    const logActivity = require('../utils/activityLogger');
+    await logActivity(req.user._id, 'update_tenant_status', 'subscription', 'Company', company._id, {
+      companyName: company.name,
+      previousStatus,
+      newStatus: status,
+    }, req.ip).catch(() => {});
 
     res.json({
       success: true,

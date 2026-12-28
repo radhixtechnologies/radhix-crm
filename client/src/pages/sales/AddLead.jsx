@@ -3,11 +3,13 @@ import { FiArrowLeft } from 'react-icons/fi';
 import { useNavigate, useParams } from 'react-router-dom';
 import { salesService } from '../../services/salesService';
 import { useAuth } from '../../context/AuthContext';
+import useUnsavedChanges from '../../hooks/useUnsavedChanges';
+import CustomFieldsSection from '../../components/common/CustomFieldsSection';
 import '../../styles/sales/lead-form.css';
 
 const AddLead = () => {
   const navigate = useNavigate();
-  const [matched, setMatched] = useState(false);
+  const [matched, setMatched] = useState(null);
   const { id } = useParams();
   const { isAdmin } = useAuth();
   const [loadingExisting, setLoadingExisting] = useState(Boolean(id));
@@ -22,7 +24,9 @@ const AddLead = () => {
     followUpDate: '',
     followUpTime: '',
     initialRemark: '',
+    customFields: {},
   });
+  useUnsavedChanges(!isSubmitting && !matched && Boolean(form.name || form.phone || form.email));
   const [error, setError] = useState('');
 
   useEffect(() => {
@@ -47,6 +51,7 @@ const AddLead = () => {
             followUpDate: lead.followUpDate ? new Date(lead.followUpDate).toISOString().slice(0, 10) : '',
             followUpTime: lead.followUpTime || '',
             initialRemark: '',
+            customFields: lead.customFields && typeof lead.customFields === 'object' ? lead.customFields : {},
           });
         }
       })
@@ -75,13 +80,14 @@ const AddLead = () => {
         followUpDate: form.followUpDate || null,
         followUpTime: form.followUpDate ? (form.followUpTime || '') : '',
         initialRemark: form.initialRemark || '',
+        customFields: form.customFields || {},
       };
       if (id) {
         await salesService.updateLead(id, payload);
       } else {
         const response = await salesService.createLead(payload);
         if (response.data?.isDuplicate) {
-          setMatched(true);
+          setMatched(response.data.data || { name: form.name });
           return;
         }
       }
@@ -93,12 +99,49 @@ const AddLead = () => {
     }
   };
 
+  const handleForceCreate = async () => {
+    setIsSubmitting(true);
+    try {
+      await salesService.createLead({
+        name: form.name,
+        email: form.email,
+        phone: form.phone,
+        company: form.company,
+        source: form.source || 'website',
+        assignedTo: typeof form.assignedTo === 'object' ? (form.assignedTo?._id || '') : (form.assignedTo || ''),
+        followUpDate: form.followUpDate || null,
+        followUpTime: form.followUpDate ? (form.followUpTime || '') : '',
+        initialRemark: form.initialRemark || '',
+        customFields: form.customFields || {},
+        allowDuplicate: true,
+      });
+      navigate('/sales/leads');
+    } catch (requestError) {
+      setMatched(null);
+      setError(requestError.response?.data?.message || 'Unable to create lead.');
+    } finally {
+      setIsSubmitting(false);
+    }
+  };
+
   if (matched) return (
     <section className="lb-match" role="status">
       <h2>Existing lead matched</h2>
-      <p>We logged this as a new inquiry on the existing lead. No duplicate was created.</p>
-      <button className="btn btn-primary" onClick={() => navigate('/sales/leads')}>Back to leads</button>
-      <button className="btn btn-secondary" onClick={() => { setMatched(false); setForm(prev => ({ ...prev, name: '', phone: '', email: '', company: '', initialRemark: '', followUpDate: '', followUpTime: '' })); }}>Add another lead</button>
+      <p>
+        We matched <strong>{matched.name || form.name}</strong> and logged this as a re-inquiry remark. No duplicate was created.
+      </p>
+      <div style={{ display: 'flex', flexWrap: 'wrap', gap: '10px', marginTop: '12px' }}>
+        {matched._id && (
+          <button className="btn btn-primary" onClick={() => navigate(`/sales/leads/${matched._id}`)}>
+            Open existing lead
+          </button>
+        )}
+        <button className="btn btn-secondary" disabled={isSubmitting} onClick={handleForceCreate}>
+          {isSubmitting ? 'Creating...' : 'Create anyway'}
+        </button>
+        <button className="btn btn-secondary" onClick={() => navigate('/sales/leads')}>Back to leads</button>
+        <button className="btn btn-secondary" onClick={() => { setMatched(null); setForm(prev => ({ ...prev, name: '', phone: '', email: '', company: '', initialRemark: '', followUpDate: '', followUpTime: '' })); }}>Add another lead</button>
+      </div>
     </section>
   );
 
@@ -136,7 +179,7 @@ const AddLead = () => {
           <div className="form-grid">
             {[
               { key: 'name', label: 'Name', type: 'text', required: true },
-              { key: 'email', label: 'Email', type: 'email', required: true },
+              { key: 'email', label: 'Email', type: 'email', required: false },
               { key: 'phone', label: 'Phone', type: 'tel', required: false },
               { key: 'company', label: 'Company', type: 'text', required: false },
               { key: 'source', label: 'Source', type: 'select', required: false },
@@ -230,6 +273,11 @@ const AddLead = () => {
                 onChange={update}
               />
             </div>
+            <CustomFieldsSection
+              entityType="lead"
+              values={form.customFields}
+              onChange={(next) => setForm((prev) => ({ ...prev, customFields: next }))}
+            />
           </div>
 
           <div className="form-actions">

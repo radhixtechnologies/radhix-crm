@@ -80,7 +80,7 @@ exports.getFieldVisits = async (req, res) => {
     const visits = await FieldVisit.find(filter)
       .populate('user', 'name email')
       .populate('lead', 'name phone status')
-      .populate('client', 'name companyName')
+      .populate('client', 'name company')
       .sort({ checkInAt: -1 })
       .limit(200)
       .lean();

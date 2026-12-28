@@ -366,6 +366,7 @@ describe('CRM & All 11 Industry Suites Integrity Tests (Offline)', () => {
     const restore = stubMethods([
       [User, 'find', () => makeChain([{ _id: adminUser._id }])],
       [Employee, 'find', () => makeChain([])],
+      [Employee, 'findOne', () => makeChain(null)],
     ]);
     try {
       const qScope = await applyTenantScope({}, adminUser, 'quotation');
@@ -391,6 +392,7 @@ describe('CRM & All 11 Industry Suites Integrity Tests (Offline)', () => {
     const restore = stubMethods([
       [User, 'find', () => makeChain([{ _id: adminUser._id }])],
       [Employee, 'find', () => makeChain([])],
+      [Employee, 'findOne', () => makeChain(null)],
       [Deal, 'findOne', async () => ({ _id: dealId, assignedTo: adminUser._id })],
       [Deal, 'findOneAndUpdate', (_filter, update) => {
         capturedUpdate = update;
@@ -657,6 +659,7 @@ describe('CRM & All 11 Industry Suites Integrity Tests (Offline)', () => {
         if (filter && JSON.stringify(filter).includes('"status":"active"')) recordedEmployeeFilter = filter;
         return makeChain([]);
       }],
+      [Employee, 'findOne', () => makeChain(null)],
       [Lead, 'countDocuments', async () => 0],
       [Lead, 'find', () => makeChain([])],
       [Lead, 'aggregate', async (pipeline) => {
@@ -685,8 +688,7 @@ describe('CRM & All 11 Industry Suites Integrity Tests (Offline)', () => {
       const res = createMockRes();
       await salesDashboardController.getDashboardStats({ user: adminUser, query: {} }, res);
       assert.equal(res.statusCode, 200);
-      assert.ok(recordedEmployeeFilter, 'Employee.find should be invoked');
-      assert.ok(JSON.stringify(recordedEmployeeFilter).includes(String(companyA)), 'Employee.find must be tenant scoped');
+      assert.equal(recordedEmployeeFilter, null, 'Non-super-admin admin must not load team leaderboard Employee.find');
       assert.ok(recordedFollowUpFilters.length >= 4);
       for (const f of recordedFollowUpFilters) {
         assert.ok(JSON.stringify(f).includes(String(companyA)), 'Every FollowUp countDocuments must be tenant scoped');
@@ -1075,6 +1077,9 @@ describe('CRM & All 11 Industry Suites Integrity Tests (Offline)', () => {
         return [];
       }],
       [Project, 'find', () => makeChain([])],
+      [Client, 'find', () => makeChain([])],
+      [require('../models/Task'), 'find', () => makeChain([])],
+      [require('../models/Invoice'), 'find', () => makeChain([])],
       [AiCallLog, 'find', (q) => {
         aiCallFindQuery = q;
         return makeChain([]);
@@ -1464,6 +1469,7 @@ describe('CRM & All 11 Industry Suites Integrity Tests (Offline)', () => {
         capturedLeadQuery = q;
         return makeChain([]);
       }],
+      [Employee, 'findOne', () => makeChain(null)],
       [Lead, 'countDocuments', async () => 0],
       [Lead, 'aggregate', async () => []],
       [DailyUpdate, 'find', (q) => {
@@ -1852,10 +1858,10 @@ describe('CRM & All 11 Industry Suites Integrity Tests (Offline)', () => {
     try {
       invalidateTenantCache(companyA);
 
-      // 1. Admin / Manager view returns full team summary & both reps' timeline
+      // 1. Super Admin view returns full team summary & both reps' timeline (admin is strictly personal now)
       const mgrRes = createMockRes();
       await dailyActivityController.getDailySalesActivity({
-        user: adminUser,
+        user: { ...adminUser, role: 'super_admin' },
         query: { date: '2026-12-05' },
       }, mgrRes);
       assert.equal(mgrRes.statusCode, 200, JSON.stringify(mgrRes.body));
@@ -1884,7 +1890,7 @@ describe('CRM & All 11 Industry Suites Integrity Tests (Offline)', () => {
         send(payload) { this.body = payload; return this; },
       };
       await dailyActivityController.exportDailySalesActivityCsv({
-        user: adminUser,
+        user: { ...adminUser, role: 'super_admin' },
         query: { date: '2026-12-05' },
       }, csvRes);
       assert.equal(csvRes.statusCode, 200);
@@ -1993,10 +1999,10 @@ describe('CRM & All 11 Industry Suites Integrity Tests (Offline)', () => {
         status: capturedStageUpdate?.status || 'won',
       }));
 
-      // 1. dealController handles owner=unassigned without CastError & changeStage syncs won status
+      // 1. dealController handles owner=unassigned without CastError & changeStage syncs won status (super_admin only)
       const dealsRes = createMockRes();
       await salesDealController.getDeals({
-        user: adminUser,
+        user: { ...adminUser, role: 'super_admin' },
         query: { owner: 'unassigned' },
       }, dealsRes);
       assert.equal(dealsRes.statusCode, 200);

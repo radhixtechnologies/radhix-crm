@@ -76,7 +76,7 @@ exports.getRecoveryQueue = async (req, res) => {
     };
 
     const invoices = await Invoice.find(filter)
-      .populate('client', 'name companyName email phone')
+      .populate('client', 'name company email phone')
       .sort({ dueDate: 1 })
       .limit(250)
       .lean();
@@ -97,7 +97,7 @@ exports.getRecoveryQueue = async (req, res) => {
           note: `Inv ${inv.invoiceNumber}`,
           ref: inv.invoiceNumber,
         });
-        const clientName = inv.client?.companyName || inv.client?.name || inv.billedTo?.name || 'Client';
+        const clientName = inv.client?.company || inv.client?.name || inv.billedTo?.name || 'Client';
         const clientPhone = (inv.client?.phone || '').replace(/\D/g, '');
         const whatsappMessage = buildWhatsappRecoveryText({
           invoice: inv,
@@ -195,7 +195,7 @@ exports.sendRecoveryReminder = async (req, res) => {
     const invoice = await Invoice.findOne({
       _id: req.params.invoiceId,
       ...(companyId ? { company: companyId } : {}),
-    }).populate('client', 'name companyName email phone');
+    }).populate('client', 'name company email phone');
 
     if (!invoice) {
       return res.status(404).json({ success: false, message: 'Invoice not found' });
@@ -221,7 +221,7 @@ exports.sendRecoveryReminder = async (req, res) => {
       if (!clientEmail) {
         return res.status(400).json({ success: false, message: 'Client email is missing for this invoice' });
       }
-      const clientName = invoice.client?.companyName || invoice.client?.name || 'Valued Client';
+      const clientName = invoice.client?.company || invoice.client?.name || invoice.billedTo?.name || 'Valued Client';
       const html = `
         <div style="font-family:Inter,Arial,sans-serif;max-width:560px;margin:0 auto;padding:24px;background:#f8fafc;border-radius:12px;">
           <h2 style="margin:0 0 8px;color:#0f172a;">Payment Reminder — ${invoice.invoiceNumber}</h2>

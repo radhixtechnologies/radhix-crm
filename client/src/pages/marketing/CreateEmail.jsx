@@ -2,6 +2,8 @@ import { useState, useEffect } from 'react';
 import { useNavigate, useLocation, useParams } from 'react-router-dom';
 import { FiSave, FiSend, FiArrowLeft, FiUser, FiMail, FiTarget, FiLayers, FiUsers, FiUpload } from 'react-icons/fi';
 import { marketingService } from '../../services/marketingService';
+import { toast } from '../../utils/toast';
+import useUnsavedChanges from '../../hooks/useUnsavedChanges';
 import Loader from '../../components/common/Loader';
 import { useAuth } from '../../context/AuthContext';
 import '../../styles/marketing/create-email.css';
@@ -14,6 +16,7 @@ const CreateEmail = () => {
     const [loading, setLoading] = useState(false);
     const [campaigns, setCampaigns] = useState([]);
     const [segments, setSegments] = useState([]);
+    useUnsavedChanges(!loading && Boolean(formData?.subject || formData?.body));
 
     // Get prefilled data from navigation state
     const prefilledData = location.state?.prefilled || {};
@@ -103,9 +106,9 @@ const CreateEmail = () => {
                     ...prev,
                     customEmailsStr: (prev.customEmailsStr ? prev.customEmailsStr + ',\n' : '') + uniqueEmails.join(',\n')
                 }));
-                alert(`Successfully imported ${uniqueEmails.length} emails from file.`);
+                toast.success(`Successfully imported ${uniqueEmails.length} emails from file.`);
             } else {
-                alert('No valid email addresses found in the file.');
+                toast.warning('No valid email addresses found in the file.');
             }
         };
         reader.readAsText(file);
@@ -113,7 +116,7 @@ const CreateEmail = () => {
 
     const handleSubmit = async (action) => {
         if (!formData.subject || !formData.body) {
-            alert('Subject and Content are required');
+            toast.warning('Subject and Content are required');
             return;
         }
 
@@ -139,17 +142,17 @@ const CreateEmail = () => {
 
                 if (action === 'send') {
                     // Trigger the send endpoint
-                    await marketingService.sendEmail(emailId);
-                    alert(id ? 'Email campaign updated and sending started!' : 'Email campaign created and sending started!');
+                    const sendRes = await marketingService.sendEmail(emailId);
+                    toast.success(sendRes.data?.message || (id ? 'Email campaign updated and sent!' : 'Email campaign created and sent!'));
                 } else {
-                    alert(id ? 'Email campaign updated successfully' : 'Email draft saved successfully');
+                    toast.success(id ? 'Email campaign updated successfully' : 'Email draft saved successfully');
                 }
 
                 navigate('/marketing/emails');
             }
         } catch (error) {
             console.error('Error creating email:', error);
-            alert(error.response?.data?.error?.message || error.response?.data?.message || 'Failed to save email');
+            toast.error(error.response?.data?.error?.message || error.response?.data?.message || 'Failed to save email');
         } finally {
             setLoading(false);
         }

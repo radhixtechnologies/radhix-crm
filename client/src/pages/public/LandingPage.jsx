@@ -13,7 +13,9 @@ import {
   FiTrendingUp,
 } from 'react-icons/fi';
 import { INDUSTRY_SUITES } from '../../constants/industrySuites';
+import { usePageMeta } from '../../utils/usePageMeta';
 import { PublicNavbar, PublicFooter, CookieConsentBar } from './PublicLayout';
+import RoiCalculator from './RoiCalculator';
 import './PublicSite.css';
 
 const FEATURES = [
@@ -37,6 +39,11 @@ const FAQS = [
 ];
 
 export default function LandingPage() {
+  usePageMeta({
+    title: 'All-in-One Multi-Industry SaaS CRM',
+    description: 'Run Sales CRM, Meta/IndiaMART Lead Intake, WhatsApp Inbox, AI Copilot, Field GPS Visits, GST/Tally Billing, HRM & 11 Industry Suites from one platform.',
+    path: '/',
+  });
   return (
     <div className="pub-shell">
       <PublicNavbar />
@@ -102,6 +109,16 @@ export default function LandingPage() {
               </div>
             ))}
           </div>
+        </div>
+      </section>
+
+      <section className="pub-section">
+        <RoiCalculator />
+        <div className="pub-trust-strip" style={{ marginTop: 28 }}>
+          <div><FiShield /> <span>DPDP-Ready Compliance</span></div>
+          <div><FiCheckCircle /> <span>ISO-Style Audit Trail</span></div>
+          <div><FiZap /> <span>99.9% Target Uptime Architecture</span></div>
+          <div><FiDollarSign /> <span>100% Indian GST &amp; ₹ Ready</span></div>
         </div>
       </section>
 

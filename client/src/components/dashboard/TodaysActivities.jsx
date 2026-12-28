@@ -2,6 +2,7 @@ import { useState, useEffect } from 'react';
 import { FiCalendar, FiClock, FiCheckCircle, FiAlertCircle, FiPhone, FiMail, FiUsers, FiFileText } from 'react-icons/fi';
 import { useNavigate } from 'react-router-dom';
 import { activityService } from '../../services/activityService';
+import { toast } from '../../utils/toast';
 import './TodaysActivities.css';
 
 const TodaysActivities = () => {
@@ -63,6 +64,7 @@ const TodaysActivities = () => {
             fetchTodaysActivities();
         } catch (error) {
             console.error('Error completing activity:', error);
+            toast.error(error?.response?.data?.message || 'Failed to complete activity.');
         }
     };
 
@@ -78,7 +80,7 @@ const TodaysActivities = () => {
     };
 
     const formatTime = (date) => {
-        return new Date(date).toLocaleTimeString('en-US', {
+        return new Date(date).toLocaleTimeString('en-IN', {
             hour: 'numeric',
             minute: '2-digit'
         });

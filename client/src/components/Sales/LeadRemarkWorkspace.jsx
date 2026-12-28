@@ -8,6 +8,7 @@ import { FaWhatsapp } from 'react-icons/fa';
 import dayjs from 'dayjs';
 import { salesService } from '../../services/salesService';
 import { useAuth } from '../../context/AuthContext';
+import { formatTime12h } from '../../utils/format';
 import './LeadRemarkWorkspace.css';
 
 const REMARK_CHANNELS = [
@@ -47,7 +48,8 @@ const getFollowUpUrgency = (dateVal, timeVal) => {
   const tomorrowStr = dayjs().add(1, 'day').format('YYYY-MM-DD');
 
   const formattedDate = dayjs(dateVal).format('DD MMM YYYY');
-  const timeSuffix = timeVal ? ` • ${timeVal}` : '';
+  const niceTime = formatTime12h(timeVal);
+  const timeSuffix = niceTime ? ` • ${niceTime}` : '';
 
   if (dateStr < todayStr) {
     const daysLate = dayjs(todayStr).diff(dayjs(dateStr), 'day');
@@ -249,6 +251,12 @@ const LeadRemarkWorkspace = ({ lead, onLeadUpdated, onFollowUpChanged, onShowToa
     } else if (preset === 'tomorrow') {
       setNextFollowUpDate(now.add(1, 'day').format('YYYY-MM-DD'));
       setNextFollowUpTime('11:00');
+    } else if (preset === 'tomorrow_evening') {
+      setNextFollowUpDate(now.add(1, 'day').format('YYYY-MM-DD'));
+      setNextFollowUpTime('16:00');
+    } else if (preset === '2days') {
+      setNextFollowUpDate(now.add(2, 'day').format('YYYY-MM-DD'));
+      setNextFollowUpTime('11:00');
     } else if (preset === '3days') {
       setNextFollowUpDate(now.add(3, 'day').format('YYYY-MM-DD'));
       setNextFollowUpTime('11:00');
@@ -392,6 +400,8 @@ const LeadRemarkWorkspace = ({ lead, onLeadUpdated, onFollowUpChanged, onShowToa
               <div className="lrw-presets">
                 <button type="button" onClick={() => applyPreset('today_evening')}>Today 5 PM</button>
                 <button type="button" onClick={() => applyPreset('tomorrow')}>Tomorrow 11 AM</button>
+                <button type="button" onClick={() => applyPreset('tomorrow_evening')}>Tomorrow 4 PM</button>
+                <button type="button" onClick={() => applyPreset('2days')}>+2 Days</button>
                 <button type="button" onClick={() => applyPreset('3days')}>+3 Days</button>
                 <button type="button" onClick={() => applyPreset('nextweek')}>Next Week</button>
                 {nextFollowUpDate && (
@@ -454,6 +464,9 @@ const LeadRemarkWorkspace = ({ lead, onLeadUpdated, onFollowUpChanged, onShowToa
 
             {nextFollowUpDate && (
               <div className="lrw-schedule-extra">
+                <div style={{ fontSize: 12, fontWeight: 700, color: '#047857', background: '#ecfdf5', border: '1px solid #a7f3d0', borderRadius: 8, padding: '6px 10px' }}>
+                  Next Call Scheduled: {dayjs(nextFollowUpDate).format('DD MMM YYYY')}{nextFollowUpTime ? ` at ${formatTime12h(nextFollowUpTime)}` : ''}
+                </div>
                 <input
                   type="text"
                   className="lrw-input"
@@ -536,7 +549,7 @@ const LeadRemarkWorkspace = ({ lead, onLeadUpdated, onFollowUpChanged, onShowToa
                           {note.nextFollowUpDate && (
                             <span className="lrw-next-call-chip">
                               <FiCalendar size={12} /> Next Call: {dayjs(note.nextFollowUpDate).format('DD MMM YYYY')}
-                              {note.nextFollowUpTime ? ` at ${note.nextFollowUpTime}` : ''}
+                              {note.nextFollowUpTime ? ` at ${formatTime12h(note.nextFollowUpTime)}` : ''}
                             </span>
                           )}
                           {note.statusSnapshot && (

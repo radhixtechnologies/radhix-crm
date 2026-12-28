@@ -2,6 +2,7 @@ const mongoose = require('mongoose');
 
 const dealSchema = new mongoose.Schema({
   tenantCompany: { type: mongoose.Schema.Types.ObjectId, ref: 'Company', index: true },
+  customFields: { type: mongoose.Schema.Types.Mixed, default: {} },
   createdBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User', index: true },
   title: {
     type: String,

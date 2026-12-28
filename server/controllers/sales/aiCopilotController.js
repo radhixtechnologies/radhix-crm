@@ -164,7 +164,7 @@ exports.askBusinessCopilot = async (req, res) => {
     if (/(revenue|collection|earning|paisa|income|kamai|sales\s*this\s*month|mahine)/.test(q)) {
       const [payAgg, invAgg] = await Promise.all([
         Payment.aggregate([
-          { $match: { ...(companyId ? { company: companyId } : {}), status: { $in: ['completed', 'paid', 'received'] }, createdAt: { $gte: monthStart } } },
+          { $match: { ...(companyId ? { company: companyId } : {}), status: 'completed', paidAt: { $gte: monthStart } } },
           { $group: { _id: null, total: { $sum: '$amount' }, count: { $sum: 1 } } },
         ]).catch(() => []),
         Invoice.aggregate([
@@ -225,13 +225,13 @@ exports.askBusinessCopilot = async (req, res) => {
       const [todayCount, overdueCount, visitCount] = await Promise.all([
         FollowUp.countDocuments({
           ...(companyId ? { company: companyId } : {}),
-          status: { $in: ['pending', 'scheduled'] },
-          scheduledAt: { $gte: todayStart, $lte: todayEnd },
+          status: { $in: ['pending', 'overdue'] },
+          scheduledDate: { $gte: todayStart, $lte: todayEnd },
         }).catch(() => 0),
         FollowUp.countDocuments({
           ...(companyId ? { company: companyId } : {}),
-          status: { $in: ['pending', 'scheduled'] },
-          scheduledAt: { $lt: todayStart },
+          status: { $in: ['pending', 'overdue'] },
+          scheduledDate: { $lt: todayStart },
         }).catch(() => 0),
         FieldVisit.countDocuments({
           ...(companyId ? { company: companyId } : {}),
@@ -253,8 +253,8 @@ exports.askBusinessCopilot = async (req, res) => {
     // Default holistic hot-leads & pipeline summary
     const [openLeads, wonDeals, activeDeals] = await Promise.all([
       Lead.countDocuments({ ...leadFilter, status: { $nin: ['converted', 'lost'] } }),
-      Deal.countDocuments({ ...(companyId ? { tenantCompany: companyId } : {}), status: 'won' }).catch(() => 0),
-      Deal.countDocuments({ ...(companyId ? { tenantCompany: companyId } : {}), status: { $nin: ['won', 'lost'] } }).catch(() => 0),
+      Deal.countDocuments({ ...(companyId ? { tenantCompany: companyId } : {}), $or: [{ status: 'won' }, { stage: 'closed-won' }] }).catch(() => 0),
+      Deal.countDocuments({ ...(companyId ? { tenantCompany: companyId } : {}), status: { $nin: ['won', 'lost'] }, stage: { $nin: ['closed-won', 'closed-lost'] } }).catch(() => 0),
     ]);
     const recent = await Lead.find({ ...leadFilter, status: { $nin: ['converted', 'lost'] } }).limit(80).lean();
     const hotCount = recent.map(scoreSingleLead).filter((x) => x.tier === 'hot').length;

@@ -179,7 +179,7 @@ exports.createTicket = async (req, res) => {
         }
 
         // Verify contact exists within tenant
-        const contactExists = await Contact.findOne(await applyTenantScope({ _id: contact }, req.user, 'default'));
+        const contactExists = await Contact.findOne(await applyTenantScope({ _id: contact }, req.user, 'contact'));
         if (!contactExists) {
             console.log('❌ Contact not found:', contact);
             return res.status(400).json({
@@ -209,24 +209,29 @@ exports.createTicket = async (req, res) => {
         console.log('💾 Creating ticket with data:', ticketData);
         const ticket = await Ticket.create(ticketData);
         console.log('✅ Ticket created successfully:', ticket._id);
+        if (companyId) {
+            const { dispatchOutboundEvent } = require('../utils/outboundDispatcher');
+            dispatchOutboundEvent(companyId, 'ticket.created', {
+                ticketId: ticket._id,
+                subject,
+                priority: ticket.priority,
+            }).catch(() => {});
+        }
 
         // Notify company admins about new ticket (wrapped in try-catch to prevent blocking)
         try {
-            const adminRoles = await Role.find({ slug: { $in: ['admin', 'super_admin'] } }).select('_id').lean();
-            if (adminRoles.length > 0) {
-                const adminQuery = { role: { $in: adminRoles.map((r) => r._id) } };
-                if (companyId) adminQuery.company = companyId;
-                const admins = await User.find(adminQuery).select('_id').limit(20).lean();
+            const adminQuery = { role: { $in: ['admin', 'super_admin'] }, isActive: true };
+            if (companyId) adminQuery.company = companyId;
+            const admins = await User.find(adminQuery).select('_id').limit(20).lean();
 
-                for (const admin of admins) {
-                    await createNotification(
-                        admin._id,
-                        'info',
-                        'New Ticket Created',
-                        `Ticket #${ticket._id} created by ${req.user.name}: ${subject}`,
-                        `/support/tickets/${ticket._id}`
-                    );
-                }
+            for (const admin of admins) {
+                await createNotification(
+                    admin._id,
+                    'info',
+                    'New Ticket Created',
+                    `Ticket #${ticket._id} created by ${req.user.name}: ${subject}`,
+                    `/support/tickets/${ticket._id}`
+                );
             }
         } catch (notificationError) {
             console.error('⚠️ Failed to send notifications (non-critical):', notificationError.message);

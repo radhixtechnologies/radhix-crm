@@ -421,7 +421,7 @@ const Settings = () => {
                             style={activeTab !== 'all-users' ? { background: 'transparent', border: 'none', color: '#475569' } : undefined}
                             onClick={() => setActiveTab('all-users')}
                         >
-                            <FiKey size={13} /> All Users &amp; Passwords ({allUsers.length})
+                            <FiKey size={13} /> All Users &amp; Access ({allUsers.length})
                         </button>
                     </div>
                 )}
@@ -452,7 +452,7 @@ const Settings = () => {
                                         <th>Department</th>
                                         <th>Organization</th>
                                         <th>Status</th>
-                                        <th style={{ textAlign: 'right' }}>Password Action</th>
+                                        <th style={{ textAlign: 'right' }}>Security Action</th>
                                     </tr>
                                 </thead>
                                 <tbody>

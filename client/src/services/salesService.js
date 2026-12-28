@@ -67,6 +67,8 @@ export const salesService = {
 
   // Meta Ads Integration services
   getMetaConfig: () => api.get('/sales/meta-integration/config'),
+  getMetaDiagnostics: () => api.get('/sales/meta-integration/diagnostics'),
+  syncMetaLeadsNow: () => api.post('/sales/meta-integration/sync-now'),
   sendMetaTestLead: (data) => api.post('/sales/meta-integration/test-lead', data),
 
 

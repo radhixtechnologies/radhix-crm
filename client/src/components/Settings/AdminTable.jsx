@@ -39,7 +39,7 @@ const AdminTable = ({ admins, isSuperAdmin, onToggleModule, onEdit, onResetPassw
                                         <div style={{ display: 'flex', flexDirection: 'column' }}>
                                             <span style={{ fontWeight: 600, color: 'var(--text-main)', fontSize: '14px' }}>{admin.name}</span>
                                             <span style={{ fontSize: '12px', color: 'var(--text-muted)' }}>
-                                                {admin.role === 'super-admin' ? 'Super Admin' : 'Admin'}
+                                                {admin.role === 'super_admin' || admin.role === 'super-admin' ? 'Super Admin' : 'Admin'}
                                             </span>
                                         </div>
                                     </div>

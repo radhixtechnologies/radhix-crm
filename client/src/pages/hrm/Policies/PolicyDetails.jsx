@@ -1,6 +1,7 @@
 import React, { useCallback, useState, useEffect } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { hrmService } from '../../../services/hrmService';
+import { toast } from '../../../utils/toast';
 import '../../../styles/hrm/policies.css';
 import { FiArrowLeft, FiEdit2, FiClock, FiCalendar, FiCheckCircle, FiDownload, FiInfo, FiFileText, FiUsers, FiLayers } from 'react-icons/fi';
 
@@ -64,7 +65,7 @@ const PolicyDetails = () => {
                     <div className="header-actions">
                         <button
                             className="btn-sm-secondary"
-                            onClick={() => navigate(`/hrm/policies/${id}/versions`)}
+                            onClick={() => toast.info(`Current active version: v${policy?.version || '1.0'}`)}
                         >
                             <FiClock /> Version History
                         </button>

@@ -19,7 +19,19 @@ export const formatCurrency = (amount, currencyCode = 'INR') => {
 };
 
 export const formatNumber = (num) => {
-  return new Intl.NumberFormat('en-US').format(num || 0);
+  return new Intl.NumberFormat('en-IN').format(num || 0);
+};
+
+export const formatTime12h = (timeStr) => {
+  if (!timeStr) return '';
+  const match = String(timeStr).trim().match(/^(\d{1,2}):(\d{2})/);
+  if (!match) return String(timeStr).trim();
+  const h = Number(match[1]);
+  const m = match[2];
+  if (Number.isNaN(h) || h > 23) return String(timeStr).trim();
+  const suffix = h >= 12 ? 'PM' : 'AM';
+  const h12 = h % 12 === 0 ? 12 : h % 12;
+  return `${String(h12).padStart(2, '0')}:${m} ${suffix}`;
 };
 
 export const getInitials = (name) => {

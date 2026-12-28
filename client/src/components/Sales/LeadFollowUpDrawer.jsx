@@ -16,8 +16,9 @@ import {
   FiCalendar,
 } from 'react-icons/fi';
 import { salesService } from '../../services/salesService';
-import { formatCurrency } from '../../utils/format';
+import { formatCurrency, formatTime12h } from '../../utils/format';
 import { toast } from '../../utils/toast';
+import VoiceRemarkButton from './VoiceRemarkButton';
 import './LeadFollowUpDrawer.css';
 
 const OUTCOMES = [
@@ -78,11 +79,8 @@ const LeadFollowUpDrawer = ({ isOpen, lead, onClose, onLeadUpdated, onConvertCli
         setDetail(freshLead);
         setStatus(freshLead.status || 'new');
         setTemperature(freshLead.leadTemperature || 'cold');
-        setNextFollowUpDate(
-          freshLead.followUpDate && !['converted', 'lost'].includes(freshLead.status)
-            ? dayjs(freshLead.followUpDate).format('YYYY-MM-DD')
-            : ''
-        );
+        // Keep Next Follow-up Date blank on open so logging a remark never silently overwrites an existing scheduled date
+        setNextFollowUpDate('');
         setNextFollowUpTime(freshLead.followUpTime || '11:00');
       }
       const fuList = fuRes?.data?.data || [];
@@ -183,6 +181,18 @@ const LeadFollowUpDrawer = ({ isOpen, lead, onClose, onLeadUpdated, onConvertCli
   const dealId = activeLead.convertedToDeal?._id || activeLead.convertedToDeal;
   const isConverted = activeLead.status === 'converted' || Boolean(clientId || dealId);
   const todayStr = dayjs().format('YYYY-MM-DD');
+  const tomorrowStr = dayjs().add(1, 'day').format('YYYY-MM-DD');
+  const currentFuDateStr = activeLead.followUpDate ? dayjs(activeLead.followUpDate).format('YYYY-MM-DD') : '';
+  const currentFuTimeNice = formatTime12h(activeLead.followUpTime);
+  const currentFuSummary = !currentFuDateStr
+    ? { label: 'Not scheduled yet', tone: '#64748b', bg: '#f1f5f9', border: '#cbd5e1' }
+    : currentFuDateStr < todayStr
+      ? { label: `Overdue: ${dayjs(activeLead.followUpDate).format('DD MMM YYYY')}${currentFuTimeNice ? ` at ${currentFuTimeNice}` : ''}`, tone: '#dc2626', bg: '#fef2f2', border: '#fecaca' }
+      : currentFuDateStr === todayStr
+        ? { label: `Today${currentFuTimeNice ? ` at ${currentFuTimeNice}` : ' (no time set)'}`, tone: '#b45309', bg: '#fffbeb', border: '#fde68a' }
+        : currentFuDateStr === tomorrowStr
+          ? { label: `Tomorrow (${dayjs(activeLead.followUpDate).format('DD MMM')})${currentFuTimeNice ? ` at ${currentFuTimeNice}` : ''}`, tone: '#047857', bg: '#ecfdf5', border: '#a7f3d0' }
+          : { label: `${dayjs(activeLead.followUpDate).format('DD MMM YYYY')}${currentFuTimeNice ? ` at ${currentFuTimeNice}` : ''}`, tone: '#1d4ed8', bg: '#eff6ff', border: '#bfdbfe' };
 
   const notesList = Array.isArray(activeLead.notes) ? [...activeLead.notes].reverse() : [];
   const timelineItems = [
@@ -193,7 +203,7 @@ const LeadFollowUpDrawer = ({ isOpen, lead, onClose, onLeadUpdated, onConvertCli
       date: fu.scheduledDate || fu.createdAt,
       title: fu.title || 'Follow-up Task',
       content: fu.description || fu.notes || '',
-      status: fu.status || 'scheduled',
+      status: fu.status || 'pending',
       time: fu.scheduledTime || '',
       author: fu.assignedTo?.user?.name || '',
     })),
@@ -201,10 +211,12 @@ const LeadFollowUpDrawer = ({ isOpen, lead, onClose, onLeadUpdated, onConvertCli
       kind: 'remark',
       id: `note-${n._id || idx}`,
       date: n.addedAt || n.createdAt,
-      title: n.outcome ? `${n.type || 'Remark'} • ${String(n.outcome).replace(/_/g, ' ')}` : (n.type || 'Remark'),
+      title: n.outcome ? `${n.remarkType || n.type || 'Remark'} • ${String(n.outcome).replace(/_/g, ' ')}` : (n.remarkType || n.type || 'Remark'),
       content: n.content || '',
       status: 'logged',
-      author: n.addedBy?.name || n.addedByName || '',
+      nextDate: n.nextFollowUpDate || null,
+      nextTime: n.nextFollowUpTime || '',
+      author: n.addedBy?.name || n.addedByEmployeeName || n.addedByName || '',
     })),
   ].sort((a, b) => new Date(b.date || 0) - new Date(a.date || 0));
 
@@ -326,10 +338,40 @@ const LeadFollowUpDrawer = ({ isOpen, lead, onClose, onLeadUpdated, onConvertCli
           <form className="lfd-card" onSubmit={handleSubmit}>
             <div className="lfd-card-title">
               <span>Add Remark &amp; Next Follow-up</span>
-              <FiClock size={14} />
+              <VoiceRemarkButton
+                compact
+                onParsed={(parsed) => {
+                  setContent((prev) => (prev ? `${prev}\n${parsed.content}` : parsed.content));
+                  if (parsed.outcome) setOutcome(parsed.outcome);
+                  if (parsed.temperature) setTemperature(parsed.temperature);
+                  if (parsed.nextFollowUpDate) setNextFollowUpDate(parsed.nextFollowUpDate);
+                  if (parsed.nextFollowUpTime) setNextFollowUpTime(parsed.nextFollowUpTime);
+                }}
+              />
             </div>
 
             {error && <div className="lfd-error" style={{ marginBottom: 10 }}>{error}</div>}
+
+            <div
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                gap: 8,
+                padding: '8px 11px',
+                borderRadius: 10,
+                border: `1px solid ${currentFuSummary.border}`,
+                background: currentFuSummary.bg,
+                color: currentFuSummary.tone,
+                fontSize: 12,
+                fontWeight: 700,
+                marginBottom: 12,
+                flexWrap: 'wrap',
+              }}
+            >
+              <span><FiCalendar size={12} style={{ marginRight: 5, verticalAlign: 'middle' }} />Current Scheduled Follow-up:</span>
+              <span>{currentFuSummary.label}</span>
+            </div>
 
             <div className="lfd-outcomes">
               {OUTCOMES.map((item) => (
@@ -374,11 +416,22 @@ const LeadFollowUpDrawer = ({ isOpen, lead, onClose, onLeadUpdated, onConvertCli
             </div>
 
             <div className="lfd-presets">
-              <button type="button" className="lfd-preset-btn" onClick={() => applyPreset(0, '16:00')}>
-                Today
+              <button type="button" className="lfd-preset-btn" onClick={() => applyPreset(0, '17:00')}>
+                Today 5 PM
               </button>
-              <button type="button" className="lfd-preset-btn" onClick={() => applyPreset(1, '11:00')}>
-                Tomorrow
+              <button
+                type="button"
+                className="lfd-preset-btn"
+                style={{ fontWeight: 700, borderColor: '#6ee7b7', background: '#ecfdf5', color: '#047857' }}
+                onClick={() => applyPreset(1, '11:00')}
+              >
+                Tomorrow 11 AM
+              </button>
+              <button type="button" className="lfd-preset-btn" onClick={() => applyPreset(1, '16:00')}>
+                Tomorrow 4 PM
+              </button>
+              <button type="button" className="lfd-preset-btn" onClick={() => applyPreset(2, '11:00')}>
+                +2 Days
               </button>
               <button type="button" className="lfd-preset-btn" onClick={() => applyPreset(3, '11:00')}>
                 +3 Days
@@ -400,7 +453,7 @@ const LeadFollowUpDrawer = ({ isOpen, lead, onClose, onLeadUpdated, onConvertCli
 
             <div className="lfd-grid-2">
               <div className="lfd-field">
-                <label htmlFor="lfd-date">Next Follow-up Date</label>
+                <label htmlFor="lfd-date">Next / Next-Day Follow-up Date</label>
                 <input
                   id="lfd-date"
                   type="date"
@@ -409,7 +462,7 @@ const LeadFollowUpDrawer = ({ isOpen, lead, onClose, onLeadUpdated, onConvertCli
                 />
               </div>
               <div className="lfd-field">
-                <label htmlFor="lfd-time">Time</label>
+                <label htmlFor="lfd-time">Time (AM/PM)</label>
                 <input
                   id="lfd-time"
                   type="time"
@@ -420,7 +473,13 @@ const LeadFollowUpDrawer = ({ isOpen, lead, onClose, onLeadUpdated, onConvertCli
               </div>
             </div>
 
-            {nextFollowUpDate && followUps.some((f) => ['scheduled', 'pending'].includes(f.status)) && (
+            {nextFollowUpDate && (
+              <div style={{ fontSize: 12, color: '#047857', background: '#ecfdf5', border: '1px solid #a7f3d0', borderRadius: 8, padding: '6px 10px', marginBottom: 10, fontWeight: 600 }}>
+                Next Call Scheduled: {dayjs(nextFollowUpDate).format('DD MMM YYYY')} at {formatTime12h(nextFollowUpTime || '11:00')}
+              </div>
+            )}
+
+            {nextFollowUpDate && followUps.some((f) => ['scheduled', 'pending', 'overdue'].includes(f.status)) && (
               <label
                 style={{
                   display: 'flex',
@@ -441,10 +500,62 @@ const LeadFollowUpDrawer = ({ isOpen, lead, onClose, onLeadUpdated, onConvertCli
               </label>
             )}
 
-            <button type="submit" className="lfd-submit-btn" disabled={saving}>
-              <FiSend size={14} />
-              {saving ? 'Saving...' : nextFollowUpDate ? 'Save Remark & Schedule Follow-up' : 'Save Remark'}
-            </button>
+            <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+              <button type="submit" className="lfd-submit-btn" disabled={saving} style={{ flex: 1, minWidth: 160 }}>
+                <FiSend size={14} />
+                {saving ? 'Saving...' : nextFollowUpDate ? 'Save & Schedule Follow-up' : 'Save Remark'}
+              </button>
+              {!nextFollowUpDate && (
+                <button
+                  type="button"
+                  disabled={saving}
+                  onClick={async () => {
+                    const tomorrow = dayjs().add(1, 'day').format('YYYY-MM-DD');
+                    const noteText = content.trim() || `${OUTCOMES.find((o) => o.id === outcome)?.label || 'Follow-up'} — call tomorrow`;
+                    setSaving(true);
+                    setError('');
+                    try {
+                      const res = await salesService.addLeadNote(activeLead._id, {
+                        content: noteText,
+                        type: OUTCOMES.find((o) => o.id === outcome)?.remarkType || 'call',
+                        remarkType: OUTCOMES.find((o) => o.id === outcome)?.remarkType || 'call',
+                        outcome,
+                        status: status || undefined,
+                        leadTemperature: temperature || undefined,
+                        nextFollowUpDate: tomorrow,
+                        nextFollowUpTime: '11:00',
+                        createFollowUpTask: true,
+                        completePreviousPending: true,
+                      });
+                      if (res?.data?.data) {
+                        setDetail(res.data.data);
+                        onLeadUpdated?.(res.data.data);
+                      }
+                      setContent('');
+                      toast.success('Saved & scheduled for Tomorrow 11:00 AM!');
+                      await loadDrawerData(activeLead._id);
+                    } catch (err) {
+                      setError(err.response?.data?.message || 'Failed to save quick follow-up.');
+                    } finally {
+                      setSaving(false);
+                    }
+                  }}
+                  style={{
+                    padding: '10px 14px',
+                    borderRadius: 10,
+                    border: '1px solid #c7d2fe',
+                    background: '#eef2ff',
+                    color: '#4338ca',
+                    fontSize: 12.5,
+                    fontWeight: 700,
+                    cursor: 'pointer',
+                    whiteSpace: 'nowrap',
+                  }}
+                >
+                  Save &amp; Kal 11 AM
+                </button>
+              )}
+            </div>
           </form>
 
           {/* Combined Follow-up & Remark Timeline */}
@@ -461,7 +572,7 @@ const LeadFollowUpDrawer = ({ isOpen, lead, onClose, onLeadUpdated, onConvertCli
             ) : (
               <div className="lfd-timeline">
                 {timelineItems.map((item) => {
-                  const isPending = item.kind === 'followup' && ['scheduled', 'pending'].includes(item.status);
+                  const isPending = item.kind === 'followup' && ['scheduled', 'pending', 'overdue'].includes(item.status);
                   const isOverdue = isPending && item.date && dayjs(item.date).format('YYYY-MM-DD') < todayStr;
                   const cls = item.kind === 'remark'
                     ? 'is-remark'
@@ -492,10 +603,17 @@ const LeadFollowUpDrawer = ({ isOpen, lead, onClose, onLeadUpdated, onConvertCli
                         )}
                       </div>
                       {item.content && <p className="lfd-item-content">{item.content}</p>}
+                      {item.nextDate && (
+                        <div style={{ fontSize: 11.5, fontWeight: 700, color: '#1d4ed8', marginBottom: 4 }}>
+                          <FiCalendar size={11} style={{ marginRight: 4, verticalAlign: 'middle' }} />
+                          Next Call: {dayjs(item.nextDate).format('DD MMM YYYY')}
+                          {item.nextTime ? ` at ${formatTime12h(item.nextTime)}` : ''}
+                        </div>
+                      )}
                       <div className="lfd-item-meta">
                         <span>
                           {item.date ? dayjs(item.date).format('DD MMM YYYY') : 'No date'}
-                          {item.time ? ` • ${item.time}` : item.date && item.kind === 'remark' ? ` • ${dayjs(item.date).format('hh:mm A')}` : ''}
+                          {item.time ? ` • ${formatTime12h(item.time)}` : item.date && item.kind === 'remark' ? ` • ${dayjs(item.date).format('hh:mm A')}` : ''}
                         </span>
                         {isOverdue && <span style={{ color: '#dc2626', fontWeight: 700 }}>Overdue</span>}
                         {item.author && <span>by {item.author}</span>}

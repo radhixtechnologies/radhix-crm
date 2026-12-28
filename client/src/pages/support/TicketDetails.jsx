@@ -1,6 +1,7 @@
 import { useState, useEffect, useCallback } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import { supportService } from '../../services/supportService';
+import { toast } from '../../utils/toast';
 import Loader from '../../components/common/Loader';
 import { FiUser, FiClock, FiSend, FiPaperclip, FiArrowLeft } from 'react-icons/fi';
 import { formatDate } from '../../utils/format';
@@ -61,6 +62,7 @@ const TicketDetails = () => {
             fetchTicket();
         } catch (error) {
             console.error('Error updating status:', error);
+            toast.error(error?.response?.data?.message || 'Failed to update ticket status.');
         }
     };
 

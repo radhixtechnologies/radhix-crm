@@ -4,14 +4,14 @@ const DealActivity = require('../models/DealActivity');
 const {
     applyTenantScope,
     getTenantCompanyId,
-    isTeamManagerOrAdmin,
+    isSuperAdminUser,
     intersectQuery,
     resolveOwnAssigneeIds,
 } = require('../utils/tenantHelper');
 
 async function buildDealAccessQuery(baseFilter, user) {
     let query = { ...(baseFilter || {}) };
-    if (!isTeamManagerOrAdmin(user)) {
+    if (!isSuperAdminUser(user)) {
         const { ownUserId, assigneeIds } = await resolveOwnAssigneeIds(user);
         const ownerCond = ownUserId
             ? { $or: [{ assignedTo: { $in: assigneeIds } }, { createdBy: ownUserId }] }
@@ -22,7 +22,7 @@ async function buildDealAccessQuery(baseFilter, user) {
 }
 
 function canUserAccessDealDoc(deal, user, { ownUserId, assigneeIds }) {
-    if (isTeamManagerOrAdmin(user)) return true;
+    if (isSuperAdminUser(user)) return true;
     const assignedId = String(deal?.assignedTo?._id || deal?.assignedTo || '');
     const creatorId = String(deal?.createdBy?._id || deal?.createdBy || '');
     const matchesAssignee = Boolean(assignedId && assigneeIds.some((id) => String(id) === assignedId));
@@ -31,7 +31,7 @@ function canUserAccessDealDoc(deal, user, { ownUserId, assigneeIds }) {
 }
 
 async function assertDealAccess(deal, user) {
-    if (isTeamManagerOrAdmin(user)) return true;
+    if (isSuperAdminUser(user)) return true;
     const identity = await resolveOwnAssigneeIds(user);
     return canUserAccessDealDoc(deal, user, identity);
 }
@@ -43,7 +43,7 @@ exports.getDeals = async (req, res) => {
 
         // Build filter query
         let filter = { isDeleted: false };
-        const isManager = isTeamManagerOrAdmin(req.user);
+        const isManager = isSuperAdminUser(req.user);
 
         if (stage) filter.stage = stage;
         if (status) filter.status = status;
@@ -124,12 +124,21 @@ exports.getDealById = async (req, res) => {
 exports.createDeal = async (req, res) => {
     try {
         const companyId = await getTenantCompanyId(req.user);
-        const isManager = isTeamManagerOrAdmin(req.user);
+        const isManager = isSuperAdminUser(req.user);
+        const { sanitizeCustomFields } = require('../utils/customFieldSanitizer');
+        const body = { ...(req.body || {}) };
+        delete body._id;
+        delete body.tenantCompany;
+        delete body.createdBy;
+        delete body.isDeleted;
+        if (body.customFields !== undefined) {
+            body.customFields = sanitizeCustomFields(body.customFields);
+        }
         const dealData = {
-            ...(req.body || {}),
-            ...(companyId ? { tenantCompany: companyId } : {}),
+            ...body,
+            tenantCompany: companyId || null,
             createdBy: req.user._id,
-            assignedTo: isManager ? (req.body?.assignedTo || req.user._id) : req.user._id
+            assignedTo: isManager ? (body.assignedTo || req.user._id) : req.user._id
         };
 
         const deal = await Deal.create(dealData);
@@ -169,12 +178,16 @@ exports.updateDeal = async (req, res) => {
             return res.status(403).json({ success: false, message: 'Access denied' });
         }
 
+        const { sanitizeCustomFields } = require('../utils/customFieldSanitizer');
         const safeUpdates = { ...(req.body || {}) };
         delete safeUpdates.tenantCompany;
         delete safeUpdates.createdBy;
         delete safeUpdates.isDeleted;
         delete safeUpdates._id;
-        if (!isTeamManagerOrAdmin(req.user)) {
+        if (Object.prototype.hasOwnProperty.call(safeUpdates, 'customFields')) {
+            safeUpdates.customFields = sanitizeCustomFields(safeUpdates.customFields);
+        }
+        if (!isSuperAdminUser(req.user)) {
             delete safeUpdates.assignedTo;
         }
 
@@ -218,7 +231,7 @@ exports.deleteDeal = async (req, res) => {
         }
 
         // Only admin/manager can delete
-        if (!isTeamManagerOrAdmin(req.user)) {
+        if (!isSuperAdminUser(req.user)) {
             return res.status(403).json({ success: false, message: 'Access denied' });
         }
 
@@ -262,18 +275,27 @@ exports.changeDealStage = async (req, res) => {
             'relatedTo.entityId': deal._id
         });
 
+        const normalizedStageMap = {
+            'new-lead': 'new-deal',
+            'contacted': 'new-deal',
+            'qualified': 'new-deal',
+            'proposal-sent': 'proposal',
+            'won': 'closed-won',
+            'lost': 'closed-lost',
+        };
+        const targetStage = normalizedStageMap[stage] || stage;
         const completedActivities = dealActivities.filter(a => a.status === 'completed');
         const upcomingActivities = dealActivities.filter(a =>
-            a.status !== 'completed' && new Date(a.dueDate) > new Date()
+            a.status !== 'completed' && new Date(a.scheduledAt || a.dueDate) > new Date()
         );
 
         // RULE 1: Moving forward requires at least one upcoming activity
-        const stageOrder = ['qualified', 'proposal-sent', 'negotiation', 'won', 'lost'];
+        const stageOrder = ['new-deal', 'proposal', 'quotation', 'negotiation', 'closed-won', 'closed-lost'];
         const oldIndex = stageOrder.indexOf(oldStage);
-        const newIndex = stageOrder.indexOf(stage);
+        const newIndex = stageOrder.indexOf(targetStage);
         const isMovingForward = newIndex > oldIndex;
 
-        if (isMovingForward && upcomingActivities.length === 0 && stage !== 'won' && stage !== 'lost') {
+        if (isMovingForward && upcomingActivities.length === 0 && targetStage !== 'closed-won' && targetStage !== 'closed-lost') {
             return res.status(400).json({
                 success: false,
                 message: '⚠️ Please schedule a follow-up activity before moving the deal forward.',
@@ -282,30 +304,30 @@ exports.changeDealStage = async (req, res) => {
         }
 
         // RULE 2: Stage-specific validations
-        switch (stage) {
-            case 'proposal-sent':
+        switch (targetStage) {
+            case 'proposal':
                 // Requires at least one completed activity (discussion happened)
                 if (completedActivities.length === 0) {
                     return res.status(400).json({
                         success: false,
-                        message: '❌ Cannot move to "Proposal Sent" without completing at least one activity (call/meeting for requirement discussion).',
+                        message: '❌ Cannot move to "Proposal" without completing at least one activity (call/meeting for requirement discussion).',
                         hint: 'Complete a Call or Meeting activity first'
                     });
                 }
                 break;
 
             case 'negotiation':
-                // Requires proposal to have been sent (previous stage)
-                if (oldStage !== 'proposal-sent' && oldStage !== 'negotiation') {
+                // Requires proposal/quotation to have been reached
+                if (!['proposal', 'quotation', 'negotiation'].includes(oldStage)) {
                     return res.status(400).json({
                         success: false,
                         message: '❌ Cannot move to "Negotiation" without sending a proposal first.',
-                        hint: 'Move to "Proposal Sent" stage first'
+                        hint: 'Move to "Proposal" stage first'
                     });
                 }
                 break;
 
-            case 'won':
+            case 'closed-won': {
                 // Requires at least one completed Meeting or Call
                 const completedMeetingsOrCalls = completedActivities.filter(a =>
                     a.type === 'meeting' || a.type === 'call'
@@ -325,8 +347,9 @@ exports.changeDealStage = async (req, res) => {
                 deal.wonDate = new Date();
                 deal.closedDate = new Date();
                 break;
+            }
 
-            case 'lost':
+            case 'closed-lost':
                 // Requires loss reason
                 if (!lostReason) {
                     return res.status(400).json({
@@ -347,18 +370,17 @@ exports.changeDealStage = async (req, res) => {
         }
 
         // Update stage
-        deal.stage = stage;
+        deal.stage = targetStage;
 
         // Update probability based on stage (if not won/lost)
-        if (stage !== 'won' && stage !== 'lost') {
+        if (targetStage !== 'closed-won' && targetStage !== 'closed-lost') {
             const stageProbabilities = {
-                'new-lead': 10,
-                'contacted': 20,
-                'qualified': 40,
-                'proposal-sent': 60,
+                'new-deal': 10,
+                'proposal': 40,
+                'quotation': 60,
                 'negotiation': 80
             };
-            deal.probability = stageProbabilities[stage] || deal.probability;
+            deal.probability = stageProbabilities[targetStage] || deal.probability;
         }
 
         await deal.save();
@@ -368,16 +390,16 @@ exports.changeDealStage = async (req, res) => {
         await DealActivity.create({
             deal: deal._id,
             type: 'stage_change',
-            description: `Stage changed from ${oldStage} to ${stage}`,
+            description: `Stage changed from ${oldStage} to ${targetStage}`,
             oldValue: oldStage,
-            newValue: stage,
+            newValue: targetStage,
             createdBy: req.user._id
         });
 
         res.json({
             success: true,
             data: deal,
-            message: `Deal moved to ${stage} successfully`
+            message: `Deal moved to ${targetStage} successfully`
         });
     } catch (error) {
         console.error('Error changing deal stage:', error);
@@ -411,12 +433,14 @@ exports.changeDealStatus = async (req, res) => {
 
         if (status === 'won') {
             deal.wonDate = new Date();
-            deal.stage = 'won';
+            deal.stage = 'closed-won';
+            deal.probability = 100;
         } else if (status === 'lost') {
             deal.lostDate = new Date();
             deal.lostReason = lostReason;
             deal.lostNotes = lostNotes;
-            deal.stage = 'lost';
+            deal.stage = 'closed-lost';
+            deal.probability = 0;
         }
 
         await deal.save();

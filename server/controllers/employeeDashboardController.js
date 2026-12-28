@@ -28,18 +28,11 @@ const COMPLETED_TASK_STATUSES = new Set([
 
 const roundHours = (hours) => Math.max(0, Math.round((Number(hours) || 0) * 10) / 10);
 
+const { computeCappedAttendanceHours } = require('../utils/attendanceHours');
+
 const computeRecordHours = (record, nowMs = Date.now()) => {
   if (!record) return 0;
-  if (record.checkIn && !record.checkOut) {
-    return roundHours((nowMs - new Date(record.checkIn).getTime()) / 3600000);
-  }
-  if (Number(record.hoursWorked) > 0) {
-    return roundHours(record.hoursWorked);
-  }
-  if (record.checkIn && record.checkOut) {
-    return roundHours((new Date(record.checkOut).getTime() - new Date(record.checkIn).getTime()) / 3600000);
-  }
-  return 0;
+  return computeCappedAttendanceHours(record, nowMs).hours;
 };
 
 const extractLeaveBucket = (balanceDoc, key) => {

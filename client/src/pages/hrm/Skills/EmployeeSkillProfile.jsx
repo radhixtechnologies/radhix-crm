@@ -238,7 +238,7 @@ const EmployeeSkillProfile = () => {
                                     )}
                                     <button
                                         className="icon-btn"
-                                        onClick={() => navigate(`/hrm/skills/edit/${skill._id}`)}
+                                        onClick={() => navigate(`/hrm/skills/${skill._id}`)}
                                         title="Edit Skill"
                                     >
                                         <FiEdit2 size={16} />

@@ -37,12 +37,12 @@ exports.getTodayStatusSelf = async (req, res, next) => {
 
     if (attendance) {
       const attObj = attendance.toObject ? attendance.toObject() : { ...attendance };
-      // If checked in but not checked out, calculate active working hours dynamically
+      // If checked in but not checked out, calculate active working hours safely (capped at 16h)
       if (attObj.checkIn && !attObj.checkOut) {
-        const now = new Date();
-        const diffMs = now - new Date(attObj.checkIn);
-        const diffHours = Math.max(0, Math.round((diffMs / 3600000) * 10) / 10);
-        attObj.hoursWorked = diffHours;
+        const { computeCappedAttendanceHours } = require('../utils/attendanceHours');
+        const { hours, missingCheckout } = computeCappedAttendanceHours(attObj);
+        attObj.hoursWorked = hours;
+        attObj.missingCheckout = missingCheckout;
         if (attObj.status === 'absent') {
           attObj.status = 'present';
         }

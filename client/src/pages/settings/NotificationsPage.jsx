@@ -5,6 +5,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { FiBell, FiCheck, FiCheckCircle, FiRefreshCw, FiTrash2 } from 'react-icons/fi';
 import { notificationService } from '../../services/notificationService';
+import { toast } from '../../utils/toast';
 
 const NotificationsPage = () => {
   const { t, lang } = useLanguage();
@@ -57,6 +58,7 @@ const NotificationsPage = () => {
       await loadNotifications();
     } catch (err) {
       console.error('Error marking notification read:', err);
+      toast.error(err?.response?.data?.message || 'Failed to mark notification read.');
     }
   };
 
@@ -66,6 +68,7 @@ const NotificationsPage = () => {
       await loadNotifications();
     } catch (err) {
       console.error('Error marking all notifications read:', err);
+      toast.error(err?.response?.data?.message || 'Failed to mark all as read.');
     }
   };
 
@@ -76,6 +79,7 @@ const NotificationsPage = () => {
       await loadNotifications();
     } catch (err) {
       console.error('Error deleting notification:', err);
+      toast.error(err?.response?.data?.message || 'Failed to delete notification.');
     }
   };
 
@@ -86,6 +90,7 @@ const NotificationsPage = () => {
       await loadNotifications();
     } catch (err) {
       console.error('Error clearing notifications:', err);
+      toast.error(err?.response?.data?.message || 'Failed to clear notifications.');
     }
   };
 

@@ -4,6 +4,7 @@ import { productService } from '../../services/productService';
 import { FiPlus, FiTrash2, FiCopy, FiUpload, FiX, FiEye, FiSend, FiSave } from 'react-icons/fi';
 import Loader from '../common/Loader';
 import Modal from '../common/Modal';
+import useUnsavedChanges from '../../hooks/useUnsavedChanges';
 import '../../styles/finance/invoice-form.css';
 
 const InvoiceForm = ({ invoice, onSubmit, onCancel }) => {
@@ -56,6 +57,7 @@ const InvoiceForm = ({ invoice, onSubmit, onCancel }) => {
     total: invoice?.total || 0,
     balanceDue: invoice?.balanceDue || 0,
   });
+  useUnsavedChanges(!loading && Boolean(formData.client || formData.items?.some((i) => i.name || Number(i.rate) > 0)));
 
   // Update form data when invoice prop changes (for edit mode)
   useEffect(() => {
@@ -105,7 +107,7 @@ const InvoiceForm = ({ invoice, onSubmit, onCancel }) => {
   useEffect(() => {
     fetchClients();
     fetchProducts();
-    if (!invoice) {
+    if (!invoice?._id && !invoice?.invoiceNumber) {
       generateInvoiceNumber();
     }
   }, [invoice]);
@@ -347,7 +349,7 @@ const InvoiceForm = ({ invoice, onSubmit, onCancel }) => {
                   Client Name *
                   {!clientsLoading && clients.length > 0 && (
                     <span style={{ fontSize: '11px', fontWeight: 'normal', color: 'var(--text-tertiary)', marginLeft: '8px' }}>
-                      ({clients.length} selected)
+                      ({clients.length} available)
                     </span>
                   )}
                 </label>
@@ -576,7 +578,7 @@ const InvoiceForm = ({ invoice, onSubmit, onCancel }) => {
                       />
                     </td>
                     <td className="col-amount-cell" style={{ fontWeight: '700', fontSize: '15px' }}>
-                      ${item.amount.toFixed(2)}
+                      ₹{Number(item.amount || 0).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
                     </td>
                     <td className="col-actions-cell" style={{ verticalAlign: 'middle' }}>
                       <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '6px' }}>
@@ -671,7 +673,7 @@ const InvoiceForm = ({ invoice, onSubmit, onCancel }) => {
             <div className="summary-card-modern shadow-sm">
               <div className="calc-row">
                 <span>Subtotal</span>
-                <span>${calculations.subtotal.toFixed(2)}</span>
+                <span>₹{Number(calculations.subtotal || 0).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</span>
               </div>
 
               <div className="calc-row">
@@ -683,7 +685,7 @@ const InvoiceForm = ({ invoice, onSubmit, onCancel }) => {
                     value={formData.discountType}
                     onChange={(e) => setFormData({ ...formData, discountType: e.target.value })}
                   >
-                    <option value="flat">($)</option>
+                    <option value="flat">(₹)</option>
                     <option value="percentage">(%)</option>
                   </select>
                 </div>
@@ -695,7 +697,7 @@ const InvoiceForm = ({ invoice, onSubmit, onCancel }) => {
                     value={formData.discount}
                     onChange={(e) => setFormData({ ...formData, discount: parseFloat(e.target.value) || 0 })}
                   />
-                  <span style={{ color: 'var(--error)', fontWeight: '600' }}>-${calculations.discount.toFixed(2)}</span>
+                  <span style={{ color: 'var(--error)', fontWeight: '600' }}>-₹{Number(calculations.discount || 0).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</span>
                 </div>
               </div>
 
@@ -724,7 +726,7 @@ const InvoiceForm = ({ invoice, onSubmit, onCancel }) => {
 
               <div className="calc-row grand-total">
                 <span>Total Amount</span>
-                <span>${calculations.total.toFixed(2)}</span>
+                <span>₹{Number(calculations.total || 0).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</span>
               </div>
 
               <div style={{ marginTop: '20px', paddingTop: '20px', borderTop: '1px solid var(--border)' }}>
@@ -740,7 +742,7 @@ const InvoiceForm = ({ invoice, onSubmit, onCancel }) => {
                 </div>
                 <div className="calc-row" style={{ color: calculations.balanceDue > 0 ? 'var(--error)' : 'var(--success)', marginTop: '8px' }}>
                   <span style={{ fontWeight: '700' }}>Balance Due</span>
-                  <span style={{ fontWeight: '800', fontSize: '18px' }}>${calculations.balanceDue.toFixed(2)}</span>
+                  <span style={{ fontWeight: '800', fontSize: '18px' }}>₹{Number(calculations.balanceDue || 0).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</span>
                 </div>
               </div>
             </div>

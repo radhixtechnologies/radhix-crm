@@ -17,7 +17,7 @@ module.exports = async function runPaymentRecoveryJob() {
       const invoices = await Invoice.find({
         company: company._id,
         status: { $in: ['sent', 'pending', 'partially-paid', 'overdue'] },
-      }).populate('client', 'name companyName email').limit(100);
+      }).populate('client', 'name company email').limit(100);
 
       for (const inv of invoices) {
         const balance = Math.max(0, Number(inv.total || 0) - Number(inv.amountPaid || 0));
@@ -32,7 +32,7 @@ module.exports = async function runPaymentRecoveryJob() {
         await sendEmail({
           to: inv.client.email,
           subject: `Payment Reminder: ${inv.invoiceNumber} (${label})`,
-          html: `<p>Namaste ${inv.client.companyName || inv.client.name || 'Client'},</p><p>Invoice <strong>${inv.invoiceNumber}</strong> balance of <strong>₹${Math.round(balance).toLocaleString('en-IN')}</strong> is <strong>${label}</strong>.</p>${company.upiId ? `<p>UPI ID: <strong>${company.upiId}</strong></p>` : ''}<p>Regards,<br/>${company.name}</p>`,
+          html: `<p>Namaste ${inv.client.company || inv.client.name || 'Client'},</p><p>Invoice <strong>${inv.invoiceNumber}</strong> balance of <strong>₹${Math.round(balance).toLocaleString('en-IN')}</strong> is <strong>${label}</strong>.</p>${company.upiId ? `<p>UPI ID: <strong>${company.upiId}</strong></p>` : ''}<p>Regards,<br/>${company.name}</p>`,
         }).catch(() => null);
 
         inv.reminderCount = (inv.reminderCount || 0) + 1;

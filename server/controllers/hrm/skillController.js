@@ -1,7 +1,11 @@
+const mongoose = require('mongoose');
 const Skill = require('../../models/Skill');
 const Employee = require('../../models/Employee');
 const SkillLibrary = require('../../models/SkillLibrary');
 const logActivity = require('../../utils/activityLogger');
+const { applyTenantScope } = require('../../utils/tenantHelper');
+
+const getRoleSlugSafe = (user) => (typeof user?.role === 'object' ? user.role?.slug : user?.role);
 
 // @desc    Get skills for an employee
 // @route   GET /api/hrm/skills
@@ -13,7 +17,7 @@ exports.getSkills = async (req, res) => {
 
     if (employeeId) {
       query.employee = employeeId;
-    } else if (req.user.role !== 'super_admin' && req.user.role !== 'admin') {
+    } else if (!['super_admin', 'admin', 'hrm_admin'].includes(getRoleSlugSafe(req.user))) {
       // Employees can only see their own skills
       const employee = await Employee.findOne({ user: req.user._id });
       if (employee) {
@@ -32,7 +36,8 @@ exports.getSkills = async (req, res) => {
     if (skillStatus) query.skillStatus = skillStatus;
     if (priority) query.priority = priority;
 
-    const skills = await Skill.find(query)
+    const scoped = await applyTenantScope(query, req.user, 'attendance');
+    const skills = await Skill.find(scoped)
       .populate('employee', 'employeeId user department designation')
       .populate({
         path: 'employee',
@@ -144,7 +149,9 @@ exports.getMySkills = async (req, res) => {
 // @access  Private
 exports.getSkill = async (req, res) => {
   try {
-    const skill = await Skill.findById(req.params.id)
+    if (!mongoose.isValidObjectId(req.params.id)) return res.status(400).json({ success: false, message: 'Invalid skill id' });
+    const scoped = await applyTenantScope({ _id: req.params.id }, req.user, 'attendance');
+    const skill = await Skill.findOne(scoped)
       .populate('employee', 'employeeId user department designation')
       .populate({
         path: 'employee',
@@ -250,7 +257,9 @@ exports.createSkill = async (req, res) => {
 // @access  Private
 exports.updateSkill = async (req, res) => {
   try {
-    const skill = await Skill.findById(req.params.id);
+    if (!mongoose.isValidObjectId(req.params.id)) return res.status(400).json({ success: false, message: 'Invalid skill id' });
+    const scoped = await applyTenantScope({ _id: req.params.id }, req.user, 'attendance');
+    const skill = await Skill.findOne(scoped);
 
     if (!skill) {
       return res.status(404).json({
@@ -259,9 +268,11 @@ exports.updateSkill = async (req, res) => {
       });
     }
 
-    const updated = await Skill.findByIdAndUpdate(
-      req.params.id,
-      req.body,
+    const updates = { ...req.body };
+    delete updates.employee;
+    const updated = await Skill.findOneAndUpdate(
+      scoped,
+      updates,
       { new: true, runValidators: true }
     );
 
@@ -284,7 +295,9 @@ exports.updateSkill = async (req, res) => {
 // @access  Private
 exports.deleteSkill = async (req, res) => {
   try {
-    const skill = await Skill.findById(req.params.id);
+    if (!mongoose.isValidObjectId(req.params.id)) return res.status(400).json({ success: false, message: 'Invalid skill id' });
+    const scoped = await applyTenantScope({ _id: req.params.id }, req.user, 'attendance');
+    const skill = await Skill.findOne(scoped);
 
     if (!skill) {
       return res.status(404).json({
@@ -293,7 +306,7 @@ exports.deleteSkill = async (req, res) => {
       });
     }
 
-    await Skill.findByIdAndDelete(req.params.id);
+    await Skill.findOneAndDelete(scoped);
 
     await logActivity(req.user._id, 'deleted_skill', `Deleted skill: ${skill.skillName}`);
 
@@ -314,7 +327,9 @@ exports.deleteSkill = async (req, res) => {
 // @access  Private (Admin only)
 exports.verifySkill = async (req, res) => {
   try {
-    const skill = await Skill.findById(req.params.id);
+    if (!mongoose.isValidObjectId(req.params.id)) return res.status(400).json({ success: false, message: 'Invalid skill id' });
+    const scoped = await applyTenantScope({ _id: req.params.id }, req.user, 'attendance');
+    const skill = await Skill.findOne(scoped);
 
     if (!skill) {
       return res.status(404).json({
@@ -349,8 +364,9 @@ exports.verifySkill = async (req, res) => {
 exports.assessSkill = async (req, res) => {
   try {
     const { currentLevel, proficiency, notes } = req.body;
-
-    const skill = await Skill.findById(req.params.id);
+    if (!mongoose.isValidObjectId(req.params.id)) return res.status(400).json({ success: false, message: 'Invalid skill id' });
+    const scoped = await applyTenantScope({ _id: req.params.id }, req.user, 'attendance');
+    const skill = await Skill.findOne(scoped);
 
     if (!skill) {
       return res.status(404).json({
@@ -391,8 +407,9 @@ exports.assessSkill = async (req, res) => {
 exports.addSkillEvidence = async (req, res) => {
   try {
     const { evidenceType, evidenceDetails } = req.body;
-
-    const skill = await Skill.findById(req.params.id);
+    if (!mongoose.isValidObjectId(req.params.id)) return res.status(400).json({ success: false, message: 'Invalid skill id' });
+    const scoped = await applyTenantScope({ _id: req.params.id }, req.user, 'attendance');
+    const skill = await Skill.findOne(scoped);
 
     if (!skill) {
       return res.status(404).json({
@@ -547,7 +564,7 @@ exports.getSkillMatrix = async (req, res) => {
     if (category) query.category = category;
 
     // Role-based access control
-    if (req.user.role !== 'super_admin' && req.user.role !== 'admin') {
+    if (!['super_admin', 'admin', 'hrm_admin'].includes(getRoleSlugSafe(req.user))) {
       // Non-admin users can only see their own skills
       const employee = await Employee.findOne({ user: req.user._id });
       if (employee) {
@@ -561,7 +578,8 @@ exports.getSkillMatrix = async (req, res) => {
       }
     }
 
-    let skills = await Skill.find(query)
+    const scopedMatrix = await applyTenantScope(query, req.user, 'attendance');
+    let skills = await Skill.find(scopedMatrix)
       .populate({
         path: 'employee',
         select: 'employeeId user department designation',

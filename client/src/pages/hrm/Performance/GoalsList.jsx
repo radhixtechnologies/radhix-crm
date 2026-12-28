@@ -308,7 +308,7 @@ const GoalsList = () => {
               <div className="goals-grid">
                 {goals.length > 0 ? (
                   goals.map((goal) => (
-                    <div key={goal._id} className="goal-card" onClick={() => navigate(`/hrm/performance/goals/${goal._id}`)}>
+                    <div key={goal._id} className="goal-card">
                       <div className="goal-card-header">
                         <h3>{goal.title}</h3>
                         <span className={`status-badge status-${goal.status}`}>{goal.status}</span>

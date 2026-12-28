@@ -15,7 +15,7 @@ import {
   FiBriefcase,
 } from 'react-icons/fi';
 import dayjs from 'dayjs';
-import { formatCurrency, formatDate } from '../../utils/format';
+import { formatCurrency, formatDate, formatTime12h } from '../../utils/format';
 import Modal from '../common/Modal';
 import '../../styles/employee/employees.css';
 
@@ -24,30 +24,42 @@ const getLeadFollowUpBadge = (dateVal, timeVal, status) => {
   if (['converted', 'lost'].includes(status)) return null;
   const dateStr = dayjs(dateVal).format('YYYY-MM-DD');
   const todayStr = dayjs().format('YYYY-MM-DD');
-  const timeSuffix = timeVal ? ` • ${timeVal}` : '';
+  const tomorrowStr = dayjs().add(1, 'day').format('YYYY-MM-DD');
+  const niceTime = formatTime12h(timeVal);
+  const timeSuffix = niceTime ? ` • ${niceTime}` : '';
   if (dateStr < todayStr) {
-    return { text: `Overdue (${dayjs(dateVal).format('DD MMM')}${timeSuffix})`, bg: '#fef2f2', color: '#dc2626', border: '#fecaca' };
+    const daysLate = Math.max(1, dayjs(todayStr).diff(dayjs(dateStr), 'day'));
+    return { text: `Overdue ${daysLate}d • ${dayjs(dateVal).format('DD MMM')}${timeSuffix}`, bg: '#fef2f2', color: '#dc2626', border: '#fecaca' };
   }
   if (dateStr === todayStr) {
-    return { text: `Today${timeSuffix}`, bg: '#fffbeb', color: '#d97706', border: '#fde68a' };
+    return { text: `Today${timeSuffix}`, bg: '#fffbeb', color: '#b45309', border: '#fde68a' };
+  }
+  if (dateStr === tomorrowStr) {
+    return { text: `Tomorrow${timeSuffix}`, bg: '#ecfdf5', color: '#047857', border: '#a7f3d0' };
   }
   return { text: `${dayjs(dateVal).format('DD MMM')}${timeSuffix}`, bg: '#eff6ff', color: '#2563eb', border: '#bfdbfe' };
 };
 
 const getLatestRemarkInfo = (lead) => {
+  const notes = Array.isArray(lead?.notes) ? lead.notes : [];
+  const latestNote = notes.length > 0 ? notes[notes.length - 1] : null;
   if (lead?.lastRemark?.content) {
     return {
       text: lead.lastRemark.content,
-      author: lead.lastRemark.addedBy?.name || lead.lastRemark.addedByName || '',
-      count: Array.isArray(lead.notes) ? lead.notes.length : 1,
+      author: lead.lastRemark.addedBy?.name || lead.lastRemark.addedByName || latestNote?.addedByEmployeeName || '',
+      addedAt: lead.lastRemark.addedAt || latestNote?.addedAt || null,
+      nextDate: lead.lastRemark.nextFollowUpDate || latestNote?.nextFollowUpDate || null,
+      nextTime: lead.lastRemark.nextFollowUpTime || latestNote?.nextFollowUpTime || '',
+      count: notes.length || 1,
     };
   }
-  const notes = Array.isArray(lead?.notes) ? lead.notes : [];
-  if (notes.length === 0) return null;
-  const latest = notes[notes.length - 1];
+  if (!latestNote) return null;
   return {
-    text: latest.content || '',
-    author: latest.addedBy?.name || latest.addedByEmployeeName || '',
+    text: latestNote.content || '',
+    author: latestNote.addedBy?.name || latestNote.addedByEmployeeName || '',
+    addedAt: latestNote.addedAt || null,
+    nextDate: latestNote.nextFollowUpDate || null,
+    nextTime: latestNote.nextFollowUpTime || '',
     count: notes.length,
   };
 };
@@ -117,8 +129,9 @@ const LeadTable = ({
   };
 
   const confirmDelete = async () => {
-    if (deleteModal.lead) {
-      await onDelete(deleteModal.lead._id);
+    if (!deleteModal.lead) return;
+    const ok = await onDelete(deleteModal.lead._id);
+    if (ok !== false) {
       setDeleteModal({ open: false, lead: null });
     }
   };
@@ -434,22 +447,30 @@ const LeadTable = ({
                             fontSize: '12px',
                             color: 'var(--text-muted)',
                             display: 'flex',
-                            alignItems: 'flex-start',
-                            gap: '4px',
+                            flexDirection: 'column',
+                            gap: '2px',
                           }}
-                          title={`${remarkInfo.text}${remarkInfo.author ? ` — by ${remarkInfo.author}` : ''}`}
+                          title={`${remarkInfo.text}${remarkInfo.author ? ` — by ${remarkInfo.author}` : ''}${remarkInfo.addedAt ? ` (${dayjs(remarkInfo.addedAt).format('DD MMM YYYY, hh:mm A')})` : ''}`}
                         >
-                          <FiMessageSquare size={11} style={{ marginTop: '3px', flexShrink: 0 }} />
-                          <span
-                            style={{
-                              overflow: 'hidden',
-                              textOverflow: 'ellipsis',
-                              whiteSpace: 'nowrap',
-                              maxWidth: '230px',
-                            }}
-                          >
-                            {remarkInfo.text}
-                          </span>
+                          <div style={{ display: 'flex', alignItems: 'flex-start', gap: '4px' }}>
+                            <FiMessageSquare size={11} style={{ marginTop: '3px', flexShrink: 0 }} />
+                            <span
+                              style={{
+                                overflow: 'hidden',
+                                textOverflow: 'ellipsis',
+                                whiteSpace: 'nowrap',
+                                maxWidth: '230px',
+                              }}
+                            >
+                              {remarkInfo.text}
+                            </span>
+                          </div>
+                          {(remarkInfo.author || remarkInfo.addedAt) && (
+                            <div style={{ fontSize: '10.5px', opacity: 0.78, paddingLeft: '15px' }}>
+                              {remarkInfo.author ? `by ${remarkInfo.author}` : 'Logged'}
+                              {remarkInfo.addedAt ? ` • ${dayjs(remarkInfo.addedAt).format('DD MMM, hh:mm A')}` : ''}
+                            </div>
+                          )}
                         </div>
                       )}
                     </div>

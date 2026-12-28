@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { FiCopy, FiMail, FiSend, FiTrash2, FiX, FiCheck } from 'react-icons/fi';
 import { userService } from '../../services/userService';
 
@@ -95,18 +96,18 @@ const TeamInviteModal = ({ isOpen, onClose }) => {
 
   const pendingInvites = invites.filter((inv) => inv.status === 'pending');
 
-  return (
+  return createPortal(
     <div
       className="modal-overlay"
       onClick={onClose}
       style={{
         position: 'fixed',
         inset: 0,
-        background: 'rgba(15, 23, 42, 0.55)',
+        background: 'rgba(15, 23, 42, 0.6)',
         display: 'flex',
         alignItems: 'center',
         justifyContent: 'center',
-        zIndex: 1200,
+        zIndex: 99995,
         padding: '16px',
       }}
     >
@@ -320,7 +321,8 @@ const TeamInviteModal = ({ isOpen, onClose }) => {
           )}
         </div>
       </div>
-    </div>
+    </div>,
+    document.body
   );
 };
 

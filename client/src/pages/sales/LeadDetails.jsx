@@ -4,7 +4,7 @@ import {
   FiPhone, FiMail, FiMessageCircle, FiEdit, FiCheck, FiCalendar,
   FiDollarSign, FiBriefcase, FiGlobe, FiTarget,
   FiUser, FiMoreHorizontal, FiArrowLeft, FiCheckCircle, FiThermometer, FiActivity,
-  FiUserCheck, FiBookOpen
+  FiUserCheck, FiBookOpen, FiTrash2
 } from 'react-icons/fi';
 import { FaWhatsapp, FaFacebook, FaInstagram } from 'react-icons/fa';
 import { salesService } from '../../services/salesService';
@@ -24,6 +24,8 @@ import AiLeadCopilot from '../../components/Sales/AiLeadCopilot';
 import ActivitySection from '../../components/activities/ActivitySection';
 import EnrollStudentModal from '../../components/institute/EnrollStudentModal';
 import Loader from '../../components/common/Loader';
+import Modal from '../../components/common/Modal';
+import { toast } from '../../utils/toast';
 import { formatCurrency, formatDate } from '../../utils/format';
 import '../../styles/sales/lead-details.css';
 import '../../styles/sales/followups.css';
@@ -45,6 +47,8 @@ const LeadDetails = () => {
   const [showAiCallModal, setShowAiCallModal] = useState(false);
   const [aiCallRefreshKey, setAiCallRefreshKey] = useState(0);
   const [showEnrollModal, setShowEnrollModal] = useState(false);
+  const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
+  const [deletingLead, setDeletingLead] = useState(false);
   const [isInitiatingCall, setIsInitiatingCall] = useState(false);
   const [activeActivityTab, setActiveActivityTab] = useState('activities');
   const [followUpHistory, setFollowUpHistory] = useState([]);
@@ -425,6 +429,15 @@ const LeadDetails = () => {
             </button>
             <button className="btn btn-secondary btn-sm" onClick={() => navigate(`/sales/leads/${id}/edit`)} aria-label="Edit lead">
               <FiEdit size={14} className="mr-1" /> Edit
+            </button>
+            <button
+              className="btn btn-sm btn-outline"
+              onClick={() => setShowDeleteConfirm(true)}
+              aria-label="Delete lead"
+              title="Move lead to Recycle Bin"
+              style={{ color: '#dc2626', borderColor: '#fca5a5' }}
+            >
+              <FiTrash2 size={14} className="mr-1" /> Delete
             </button>
           </div>
         </div>
@@ -844,6 +857,25 @@ const LeadDetails = () => {
             </div>
           )}
 
+          {/* Custom Fields Card */}
+          {lead.customFields && typeof lead.customFields === 'object' && Object.keys(lead.customFields).length > 0 && (
+            <div className="card details-card" style={{ marginBottom: '16px' }}>
+              <div className="card-header-compact">
+                <h3>Custom Fields</h3>
+              </div>
+              <div className="card-body-compact">
+                <div className="info-list-compact">
+                  {Object.entries(lead.customFields).map(([k, v]) => (
+                    <div className="info-item-compact" key={k}>
+                      <span className="info-label" style={{ textTransform: 'capitalize' }}>{k.replace(/_/g, ' ')}</span>
+                      <span className="info-value">{typeof v === 'boolean' ? (v ? 'Yes' : 'No') : String(v ?? '-')}</span>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            </div>
+          )}
+
           {/* System Info - Compact */}
           <div className="card details-card">
             <div className="card-header-compact">
@@ -941,6 +973,47 @@ const LeadDetails = () => {
           await Promise.all([fetchLead(), fetchFollowUpHistory()]);
         }}
       />
+
+      <Modal
+        isOpen={showDeleteConfirm}
+        onClose={() => !deletingLead && setShowDeleteConfirm(false)}
+        title="Delete Lead"
+        size="sm"
+      >
+        <div style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
+          <p style={{ margin: 0, lineHeight: 1.5 }}>
+            Move <strong>{lead?.name || 'this lead'}</strong> to the Recycle Bin? You can restore it anytime from Settings → Recycle Bin.
+          </p>
+          <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '10px' }}>
+            <button
+              type="button"
+              className="btn btn-secondary"
+              disabled={deletingLead}
+              onClick={() => setShowDeleteConfirm(false)}
+            >
+              Cancel
+            </button>
+            <button
+              type="button"
+              className="btn btn-danger"
+              disabled={deletingLead}
+              onClick={async () => {
+                setDeletingLead(true);
+                try {
+                  await salesService.deleteLead(id);
+                  toast.success(`Lead "${lead?.name}" moved to Recycle Bin.`);
+                  navigate('/sales/leads');
+                } catch (err) {
+                  toast.error(err?.response?.data?.message || 'Failed to delete lead.');
+                  setDeletingLead(false);
+                }
+              }}
+            >
+              {deletingLead ? 'Deleting...' : 'Delete Lead'}
+            </button>
+          </div>
+        </div>
+      </Modal>
     </div>
   );
 };

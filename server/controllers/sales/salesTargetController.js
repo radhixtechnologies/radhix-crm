@@ -64,27 +64,27 @@ const buildMorningBriefingData = async (companyId) => {
     Lead.countDocuments({ ...leadFilter, status: { $nin: ['converted', 'lost'] } }),
     FollowUp.countDocuments({
       ...(companyId ? { company: companyId } : {}),
-      status: { $in: ['pending', 'scheduled'] },
-      scheduledAt: { $gte: todayStart, $lte: todayEnd },
+      status: { $in: ['pending', 'overdue'] },
+      scheduledDate: { $gte: todayStart, $lte: todayEnd },
     }),
     FollowUp.countDocuments({
       ...(companyId ? { company: companyId } : {}),
-      status: { $in: ['pending', 'scheduled'] },
-      scheduledAt: { $lt: todayStart },
+      status: { $in: ['pending', 'overdue'] },
+      scheduledDate: { $lt: todayStart },
     }),
     Payment.aggregate([
-      { $match: { ...paymentFilter, status: { $in: ['completed', 'paid', 'received'] }, createdAt: { $gte: yesterdayStart, $lte: yesterdayEnd } } },
+      { $match: { ...paymentFilter, status: 'completed', paidAt: { $gte: yesterdayStart, $lte: yesterdayEnd } } },
       { $group: { _id: null, total: { $sum: '$amount' } } },
     ]).catch(() => []),
     Payment.aggregate([
-      { $match: { ...paymentFilter, status: { $in: ['completed', 'paid', 'received'] }, createdAt: { $gte: monthStart } } },
+      { $match: { ...paymentFilter, status: 'completed', paidAt: { $gte: monthStart } } },
       { $group: { _id: null, total: { $sum: '$amount' } } },
     ]).catch(() => []),
     Invoice.aggregate([
       { $match: { ...invoiceFilter, status: { $in: ['pending', 'sent', 'partially-paid', 'overdue'] }, dueDate: { $lt: todayStart } } },
       { $group: { _id: null, count: { $sum: 1 }, amount: { $sum: { $subtract: ['$total', { $ifNull: ['$amountPaid', 0] }] } } } },
     ]).catch(() => []),
-    Deal.countDocuments({ ...dealFilter, status: 'won', updatedAt: { $gte: monthStart } }).catch(() => 0),
+    Deal.countDocuments({ ...dealFilter, $or: [{ status: 'won' }, { stage: 'closed-won' }], updatedAt: { $gte: monthStart } }).catch(() => 0),
     FieldVisit.countDocuments({
       ...(companyId ? { company: companyId } : {}),
       checkInAt: { $gte: yesterdayStart, $lte: yesterdayEnd },
@@ -161,8 +161,8 @@ exports.getTargetsAndLeaderboard = async (req, res) => {
       Deal.find({
         ...(companyId ? { tenantCompany: companyId } : {}),
         updatedAt: { $gte: start, $lte: end },
-        stage: { $in: ['closed-won', 'closed_won', 'won', 'Closed Won'] },
-      }).select('owner assignedTo value amount status updatedAt').lean().catch(() => []),
+        $or: [{ status: 'won' }, { stage: { $in: ['closed-won', 'closed_won', 'won', 'Closed Won'] } }],
+      }).select('assignedTo createdBy value status stage updatedAt').lean().catch(() => []),
       FollowUp.find({
         ...(companyId ? { company: companyId } : {}),
         updatedAt: { $gte: start, $lte: end },
@@ -186,7 +186,8 @@ exports.getTargetsAndLeaderboard = async (req, res) => {
     });
 
     deals.forEach((d) => {
-      const uid = d.owner || (d.assignedTo && empToUser.get(d.assignedTo.toString()));
+      const assignedStr = d.assignedTo?.toString();
+      const uid = (assignedStr && empToUser.get(assignedStr)) || d.assignedTo || d.createdBy;
       const stat = ensureStat(uid);
       if (stat) {
         stat.deals += 1;

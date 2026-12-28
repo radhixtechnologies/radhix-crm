@@ -64,7 +64,7 @@ const AddItemRow = ({ item, index, onChange, onDelete, isLast }) => {
           step="0.01"
         />
       </td>
-      <td className="amount">${(quantity * rate).toFixed(2)}</td>
+      <td className="amount">₹{(quantity * rate).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</td>
       <td>
         {!isLast && (
           <button className="btn-icon btn-error" onClick={() => onDelete(index)} title="Remove">

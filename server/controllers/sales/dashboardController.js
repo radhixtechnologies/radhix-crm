@@ -8,7 +8,7 @@ const User = require('../../models/User');
 const { getIstDayRange } = require('../../utils/followUpSync');
 const {
     applyTenantScope,
-    isTeamManagerOrAdmin,
+    isSuperAdminUser,
     resolveOwnAssigneeIds,
 } = require('../../utils/tenantHelper');
 const mongoose = require('mongoose');
@@ -52,7 +52,7 @@ exports.getDashboardStats = async (req, res) => {
         const firstDayLastMonth = new Date(new Date().getFullYear(), new Date().getMonth() - 1, 1);
         const lastDayLastMonth = new Date(new Date().getFullYear(), new Date().getMonth(), 0);
 
-        const isManager = isTeamManagerOrAdmin(req.user);
+        const isManager = isSuperAdminUser(req.user);
         const { ownUserId, assigneeIds } = isManager
             ? { ownUserId: null, assigneeIds: [] }
             : await resolveOwnAssigneeIds(req.user);
@@ -218,13 +218,13 @@ exports.getDashboardStats = async (req, res) => {
             Lead.find(leadScope)
                 .sort({ createdAt: -1 })
                 .limit(10)
-                .select('name status createdAt company email phone source temperature value currency')
+                .select('name status createdAt company email phone source leadTemperature value currency')
                 .lean(),
             Deal.find(dealScope)
                 .sort({ updatedAt: -1 })
                 .limit(10)
                 .populate('client', 'name email')
-                .populate('contact', 'name email')
+                .populate('contact', 'firstName lastName email')
                 .select('title value stage updatedAt client contact probability currency')
                 .lean(),
             Activity.find(withScope(activityScope, {

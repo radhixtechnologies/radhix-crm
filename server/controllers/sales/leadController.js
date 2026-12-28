@@ -10,16 +10,14 @@ const { applyTenantScope, getTenantCompanyId, resolveCreatorCompanyId } = requir
 const { ensureEmployeeForUser } = require('../../utils/employeeHelper');
 const { getIstDayRange, getIstTimestampRange, parseFollowUpDate, recordLeadRemarkAndFollowUp } = require('../../utils/followUpSync');
 const { intakeLeadWithRouting } = require('../../utils/leadIntake');
+const { sanitizeCustomFields } = require('../../utils/customFieldSanitizer');
 const logActivity = require('../../utils/activityLogger');
 
 const sendError = (res, error) => res.status(error.statusCode || 500).json({ success: false, message: error.message });
 const roleSlug = (user) => typeof user?.role === 'object' ? user.role?.slug : user?.role;
 const isSalesRep = (user) => roleSlug(user) === 'sales_employee' ||
   (roleSlug(user) === 'employee' && user.department?.toLowerCase() === 'sales');
-const canManageSalesTeam = (user) => {
-  const role = roleSlug(user) || '';
-  return role === 'super_admin' || role === 'admin' || role.endsWith('_admin') || role.endsWith('_manager');
-};
+const canManageSalesTeam = (user) => roleSlug(user) === 'super_admin';
 
 const populateAssignedTo = (query) => query.populate({
   path: 'assignedTo',
@@ -109,6 +107,10 @@ const buildLeadListQuery = async (req) => {
     }
     if (followUpBucket === 'today') {
       addAndCondition(query, { followUpDate: { $gte: start, $lt: next } });
+    } else if (followUpBucket === 'tomorrow') {
+      const dayAfter = new Date(next);
+      dayAfter.setUTCDate(dayAfter.getUTCDate() + 1);
+      addAndCondition(query, { followUpDate: { $gte: next, $lt: dayAfter } });
     } else if (followUpBucket === 'overdue') {
       addAndCondition(query, { followUpDate: { $ne: null, $lt: start } });
     } else if (followUpBucket === 'upcoming') {
@@ -302,6 +304,9 @@ exports.createLead = async (req, res) => {
     delete body.tenantCompany;
     delete body.createdBy;
     delete body.isDeleted;
+    if (body.customFields !== undefined) {
+      body.customFields = sanitizeCustomFields(body.customFields);
+    }
     const leadData = { ...body, tenantCompany: leadCompanyId || null, createdBy: req.user._id };
     if (!canManageSalesTeam(req.user)) {
       const [employeeId] = await getOwnLeadAssignment(req.user);
@@ -383,6 +388,20 @@ exports.createLead = async (req, res) => {
       skipRoundRobin: Boolean(leadData.assignedTo),
     });
 
+    if (isDuplicate) {
+      await data.populate({
+        path: 'assignedTo',
+        select: 'user employeeId department designation',
+        populate: { path: 'user', select: 'name email' },
+      });
+      return res.status(200).json({
+        success: true,
+        isDuplicate: true,
+        data,
+        message: 'Duplicate Guard matched an existing lead and logged a Re-inquiry remark.',
+      });
+    }
+
     if (parsedFollowUpDate && typeof FollowUp.create === 'function') {
       await FollowUp.create({
         company: data.tenantCompany || leadCompanyId || null,
@@ -404,15 +423,6 @@ exports.createLead = async (req, res) => {
       populate: { path: 'user', select: 'name email' },
     });
 
-    if (isDuplicate) {
-      return res.status(200).json({
-        success: true,
-        isDuplicate: true,
-        data,
-        message: 'Duplicate Guard matched an existing lead and logged a Re-inquiry remark.',
-      });
-    }
-
     // Execute active automation workflows asynchronously without blocking response
     executeWorkflowEngine('lead_created', data).catch(err => console.warn('Workflow execution warning:', err.message));
 
@@ -433,6 +443,9 @@ exports.updateLead = async (req, res) => {
     delete updates.tenantCompany;
     delete updates.createdBy;
     delete updates.isDeleted;
+    if (Object.prototype.hasOwnProperty.call(updates, 'customFields')) {
+      updates.customFields = sanitizeCustomFields(updates.customFields);
+    }
     const initialRemarkText = String(updates.initialRemark || '').trim();
     delete updates.initialRemark;
     if (Object.prototype.hasOwnProperty.call(updates, 'followUpDate')) {
@@ -575,6 +588,49 @@ exports.changeStatus = async (req, res) => {
     if (data && previous !== undefined && previous !== nextStatus && data.tenantCompany) {
       await executeWorkflowEngine('lead_status_changed', data, { previous });
     }
+    let autoDeal = null;
+    if (data && nextStatus === 'converted' && !data.convertedToDeal) {
+      try {
+        const tenantCompanyId = data.tenantCompany || (await getTenantCompanyId(req.user)) || null;
+        const emp = data.assignedTo ? await Employee.findById(data.assignedTo).select('user').lean() : null;
+        const rawSource = String(data.source || 'other').toLowerCase();
+        const allowedSources = new Set(['website', 'referral', 'social', 'email', 'cold-call', 'event', 'ads', 'other']);
+        const safeSource = allowedSources.has(rawSource)
+          ? rawSource
+          : ['meta', 'facebook', 'instagram', 'indiamart', 'justdial'].includes(rawSource)
+            ? 'ads'
+            : 'other';
+
+        autoDeal = await Deal.create({
+          tenantCompany: tenantCompanyId,
+          title: `${data.name || 'Lead'} Deal`,
+          name: data.name || 'Lead',
+          leadId: data._id,
+          contactName: data.name || '',
+          email: data.email || '',
+          phone: data.phone || '',
+          company: data.company || '',
+          value: Number(data.value || data.budget || 0) || 0,
+          currency: data.currency || 'INR',
+          source: safeSource,
+          description: data.description || '',
+          notes: Array.isArray(data.notes) ? data.notes.slice(-10) : [],
+          assignedTo: emp?.user || req.user._id,
+          createdBy: req.user._id,
+        });
+        await Lead.updateOne(
+          { _id: data._id },
+          { $set: { convertedToDeal: autoDeal._id, conversionDate: data.conversionDate || now } }
+        );
+        data.convertedToDeal = autoDeal._id;
+        await FollowUp.updateMany(
+          { type: 'lead', relatedId: data._id, status: { $in: ['pending', 'overdue'] } },
+          { $set: { status: 'completed', completedAt: now, outcome: 'Lead moved to converted — Deal created in Pipeline' } }
+        );
+      } catch (autoErr) {
+        console.warn('Auto-create Deal on converted status warning:', autoErr.message);
+      }
+    }
     if (!data && queued && await Lead.exists({ $and: [scope, { status: nextStatus }] })) {
       return res.json({ success: true, alreadyApplied: true });
     }
@@ -584,7 +640,11 @@ exports.changeStatus = async (req, res) => {
     if (!data) return res.status(404).json({ success: false, message: 'Lead not found' });
     const { applyLeadMaskingIfNeeded } = require('../../utils/privacyMask');
     const safeData = await applyLeadMaskingIfNeeded(data, req.user);
-    res.json({ success: true, data: safeData });
+    res.json({
+      success: true,
+      data: safeData,
+      ...(autoDeal ? { autoDealId: autoDeal._id, message: 'Lead converted and Deal auto-created in Pipeline!' } : {}),
+    });
   } catch (error) {
     sendError(res, error);
   }

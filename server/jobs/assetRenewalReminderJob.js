@@ -40,15 +40,18 @@ async function runAssetRenewalReminders() {
       }
 
       if (recipientId) {
-        await Notification.create({
-          recipient: recipientId,
-          type: 'renewal_reminder',
+        const created = await Notification.create({
+          user: recipientId,
+          type: bucket === 'overdue' ? 'warning' : 'reminder',
           title: bucket === 'overdue' ? `Asset Expired: ${asset.name}` : `Renewal Due (${bucket}): ${asset.name}`,
           message: `${client.company || client.name} — ${asset.name} (${asset.category}) renewal is ${bucket === 'overdue' ? 'overdue' : `due in ${diffDays} day(s)`}.`,
-          link: '/sales/renewals',
-          read: false,
-        }).catch(() => {});
-        notified += 1;
+          actionUrl: '/sales/renewals',
+          isRead: false,
+        }).catch((err) => {
+          console.error('[Asset Renewal Cron] Notification failed:', err.message);
+          return null;
+        });
+        if (created) notified += 1;
       }
 
       if (bucket === 'overdue' && asset.status !== 'expired') {

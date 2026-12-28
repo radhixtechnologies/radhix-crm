@@ -68,5 +68,10 @@ const workflowRuleSchema = new mongoose.Schema(
   { timestamps: true }
 );
 
+workflowRuleSchema.index(
+  { company: 1, triggerEvent: 1, actionType: 1, name: 1 },
+  { unique: true, sparse: true }
+);
+
 module.exports = mongoose.model('WorkflowRule', workflowRuleSchema);
 

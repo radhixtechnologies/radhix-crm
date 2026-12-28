@@ -38,6 +38,15 @@ const populateTaskDoc = async (task) => {
  */
 exports.getTasks = asyncHandler(async (req, res) => {
   let { query, options: queryOptions } = buildQuery.buildTaskQuery(req.query);
+  if (req.query.includeDeleted === 'true') {
+    // Allow Recycle Bin view
+  } else if (req.query.archived === 'true') {
+    query.isDeleted = { $ne: true };
+    query.isArchived = true;
+  } else {
+    query.isDeleted = { $ne: true };
+    query.isArchived = { $ne: true };
+  }
 
   if (['in_progress', 'in-progress'].includes(req.query.status)) {
     query.status = { $in: ['in_progress', 'in-progress'] };
@@ -477,6 +486,88 @@ exports.getTask = asyncHandler(async (req, res) => {
 
   res.status(200).json({
     success: true,
+    data: task,
+  });
+});
+
+/**
+ * @desc    Soft-delete task (moves to recycle bin)
+ * @route   DELETE /api/employees/tasks/:id
+ * @access  Private
+ */
+exports.deleteTask = asyncHandler(async (req, res) => {
+  if (!mongoose.isValidObjectId(req.params.id)) {
+    throw new AppError('Invalid task id', 400);
+  }
+  const task = await Task.findOne(await applyTenantScope({ _id: req.params.id }, req.user, 'task'));
+  if (!task) throw new AppError('Task not found', 404);
+
+  const roleCategory = getRoleCategory(req.user);
+  const isCreator = String(task.createdBy) === String(req.user._id);
+  if (roleCategory === 'employee' && !isCreator) {
+    throw new AppError('You can only delete tasks you created', 403);
+  }
+  if (roleCategory === 'admin' && task.roleOfCreator === 'super_admin') {
+    throw new AppError('Not authorized to delete a Super Admin task', 403);
+  }
+
+  task.isDeleted = true;
+  task.deletedAt = new Date();
+  task.deletedBy = req.user._id;
+  await task.save();
+
+  res.status(200).json({
+    success: true,
+    message: `Task "${task.title}" moved to recycle bin`,
+    data: task,
+  });
+});
+
+/**
+ * @desc    Archive task
+ * @route   POST /api/employees/tasks/:id/archive
+ * @access  Private
+ */
+exports.archiveTask = asyncHandler(async (req, res) => {
+  if (!mongoose.isValidObjectId(req.params.id)) {
+    throw new AppError('Invalid task id', 400);
+  }
+  const task = await Task.findOne(await applyTenantScope({ _id: req.params.id, isDeleted: { $ne: true } }, req.user, 'task'));
+  if (!task) throw new AppError('Task not found', 404);
+
+  task.isArchived = true;
+  task.archivedAt = new Date();
+  await task.save();
+
+  res.status(200).json({
+    success: true,
+    message: `Task "${task.title}" archived`,
+    data: task,
+  });
+});
+
+/**
+ * @desc    Restore archived or deleted task
+ * @route   POST /api/employees/tasks/:id/restore
+ * @access  Private
+ */
+exports.restoreTask = asyncHandler(async (req, res) => {
+  if (!mongoose.isValidObjectId(req.params.id)) {
+    throw new AppError('Invalid task id', 400);
+  }
+  const task = await Task.findOne(await applyTenantScope({ _id: req.params.id }, req.user, 'task'));
+  if (!task) throw new AppError('Task not found', 404);
+
+  task.isDeleted = false;
+  task.deletedAt = null;
+  task.deletedBy = null;
+  task.isArchived = false;
+  task.archivedAt = null;
+  await task.save();
+
+  res.status(200).json({
+    success: true,
+    message: `Task "${task.title}" restored`,
     data: task,
   });
 });

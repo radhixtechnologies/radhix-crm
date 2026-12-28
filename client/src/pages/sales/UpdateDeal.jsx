@@ -2,6 +2,7 @@ import { useCallback, useState, useEffect } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import { FiArrowLeft, FiPlus, FiTrash2, FiSave } from 'react-icons/fi';
 import { salesService } from '../../services/salesService';
+import CustomFieldsSection from '../../components/common/CustomFieldsSection';
 import '../../styles/sales/update-deal.css';
 
 const UpdateDeal = () => {
@@ -20,6 +21,7 @@ const UpdateDeal = () => {
     }]);
     const [expectedCloseDate, setExpectedCloseDate] = useState('');
     const [additionalNotes, setAdditionalNotes] = useState('');
+    const [customFields, setCustomFields] = useState({});
 
     const fetchDeal = useCallback(async () => {
         try {
@@ -27,6 +29,7 @@ const UpdateDeal = () => {
             const response = await salesService.getDeal(id);
             const dealData = response.data.data;
             setDeal(dealData);
+            setCustomFields(dealData?.customFields && typeof dealData.customFields === 'object' ? dealData.customFields : {});
 
             if (Array.isArray(dealData?.products) && dealData.products.length > 0) {
                 setProducts(dealData.products);
@@ -137,6 +140,7 @@ const UpdateDeal = () => {
                 value: total,
                 products: validProducts,
                 expectedCloseDate: expectedCloseDate ? new Date(expectedCloseDate) : null,
+                customFields,
             };
 
             await salesService.updateDeal(id, updateData);
@@ -343,6 +347,11 @@ const UpdateDeal = () => {
                                 rows="3"
                             />
                         </div>
+                        <CustomFieldsSection
+                            entityType="deal"
+                            values={customFields}
+                            onChange={setCustomFields}
+                        />
                     </div>
                 </div>
 

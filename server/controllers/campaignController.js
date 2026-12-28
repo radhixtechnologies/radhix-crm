@@ -7,7 +7,7 @@ const { resolveSegment } = require('./segmentController');
 const {
     applyTenantScope,
     getTenantCompanyId,
-    resolveRoleSlug,
+    getRoleSlug,
     resolveOwnAssigneeIds,
 } = require('../utils/tenantHelper');
 
@@ -136,10 +136,11 @@ exports.getCampaignById = async (req, res) => {
 exports.createCampaign = async (req, res) => {
     try {
         const { assigneeIds } = await resolveOwnAssigneeIds(req.user);
+        const companyId = await getTenantCompanyId(req.user);
         const campaignData = {
             ...req.body,
             owner: req.body.owner || (assigneeIds.length ? assigneeIds[0] : null),
-            company: getTenantCompanyId(req.user) || null,
+            company: companyId || null,
             createdBy: req.user._id,
         };
 
@@ -274,7 +275,7 @@ exports.updateCampaignStatus = async (req, res) => {
 // @access  Private (Admin only)
 exports.deleteCampaign = async (req, res) => {
     try {
-        const roleSlug = resolveRoleSlug(req.user);
+        const roleSlug = getRoleSlug(req.user);
         if (roleSlug !== 'admin' && roleSlug !== 'super_admin' && roleSlug !== 'marketing_manager') {
             return res.status(403).json({
                 success: false,

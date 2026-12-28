@@ -243,7 +243,7 @@ export default function FieldVisitsHub() {
         <div className="pro-form-grid" style={{ marginBottom: 14 }}>
           <input
             className="pro-input"
-            placeholder="Search prospect, phone, address..."
+            placeholder="Search name, phone, area..."
             value={filters.search}
             onChange={(e) => setFilters((p) => ({ ...p, search: e.target.value }))}
           />

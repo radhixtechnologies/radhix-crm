@@ -82,13 +82,23 @@ const Navbar = () => {
     }
   })();
 
-  const handleExitImpersonate = () => {
+  const handleExitImpersonate = async () => {
     try {
       const backup = localStorage.getItem('radhix_impersonation_backup');
       if (backup) {
         const parsed = JSON.parse(backup);
+        try {
+          const api = (await import('../../services/api')).default;
+          await api.post('/auth/logout').catch(() => {});
+        } catch {
+          // Best-effort revoke impersonation session
+        }
         localStorage.setItem('token', parsed.token);
-        if (parsed.sessionId) localStorage.setItem('sessionId', parsed.sessionId);
+        if (parsed.sessionId) {
+          localStorage.setItem('sessionId', parsed.sessionId);
+        } else {
+          localStorage.removeItem('sessionId');
+        }
         localStorage.setItem('user', JSON.stringify(parsed.user));
         localStorage.removeItem('radhix_impersonation_backup');
         localStorage.setItem('radhix_active_industry_suite', 'all');

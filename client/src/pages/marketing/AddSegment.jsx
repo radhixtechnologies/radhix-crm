@@ -5,6 +5,7 @@ import { marketingService } from '../../services/marketingService';
 import { employeeService } from '../../services/employeeService';
 import { salesService } from '../../services/salesService';
 import { contactService } from '../../services/contactService';
+import { toast } from '../../utils/toast';
 import Loader from '../../components/common/Loader';
 import '../../styles/marketing/segments.css';
 import '../../styles/forms.css';
@@ -121,7 +122,7 @@ const AddSegment = () => {
             }
         } catch (error) {
             console.error('Error fetching segment:', error);
-            alert('Failed to load segment');
+            toast.error(error?.response?.data?.message || 'Failed to load segment');
             navigate('/marketing/segments');
         } finally {
             setFetching(false);
@@ -140,14 +141,14 @@ const AddSegment = () => {
 
         // Validation
         if (formData.type === 'dynamic' && formData.rules.length === 0) {
-            alert('Please add at least one rule for dynamic segments');
+            toast.warning('Please add at least one rule for dynamic segments');
             return;
         }
 
         if (formData.type === 'static') {
             const totalMembers = formData.staticMembers.leads.length + formData.staticMembers.contacts.length;
             if (totalMembers === 0) {
-                alert('Please select at least one member for static segments');
+                toast.warning('Please select at least one member for static segments');
                 return;
             }
         }
@@ -160,13 +161,15 @@ const AddSegment = () => {
             };
             if (id) {
                 await marketingService.updateSegment(id, payload);
+                toast.success('Segment updated successfully!');
             } else {
                 await marketingService.createSegment(payload);
+                toast.success('Segment created successfully!');
             }
             navigate('/marketing/segments');
         } catch (error) {
             console.error(`Error ${id ? 'updating' : 'creating'} segment:`, error);
-            alert(`Failed to ${id ? 'update' : 'create'} segment`);
+            toast.error(error?.response?.data?.message || `Failed to ${id ? 'update' : 'create'} segment`);
         } finally {
             setLoading(false);
         }

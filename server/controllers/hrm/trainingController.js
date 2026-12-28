@@ -1,5 +1,7 @@
+const mongoose = require('mongoose');
 const Training = require('../../models/Training');
 const Employee = require('../../models/Employee');
+const { applyTenantScope, getTenantCompanyId } = require('../../utils/tenantHelper');
 
 /**
  * @desc    Get all trainings
@@ -17,7 +19,8 @@ exports.getTrainings = async (req, res) => {
         if (status) filter.status = status;
         if (required !== undefined) filter.required = required === 'true';
 
-        const trainings = await Training.find(filter)
+        const scoped = await applyTenantScope(filter, req.user, 'default');
+        const trainings = await Training.find(scoped)
             .populate('createdBy', 'name email')
             .populate('enrollments.employee', 'firstName lastName email department')
             .sort({ createdAt: -1 });
@@ -44,7 +47,11 @@ exports.getTrainings = async (req, res) => {
  */
 exports.getTraining = async (req, res) => {
     try {
-        const training = await Training.findById(req.params.id)
+        if (!mongoose.isValidObjectId(req.params.id)) {
+            return res.status(400).json({ success: false, message: 'Invalid training id' });
+        }
+        const scoped = await applyTenantScope({ _id: req.params.id }, req.user, 'default');
+        const training = await Training.findOne(scoped)
             .populate('createdBy', 'name email')
             .populate('enrollments.employee', 'firstName lastName email department designation employeeId phone');
 
@@ -76,8 +83,10 @@ exports.getTraining = async (req, res) => {
  */
 exports.createTraining = async (req, res) => {
     try {
+        const companyId = await getTenantCompanyId(req.user);
         const trainingData = {
             ...req.body,
+            company: companyId || null,
             createdBy: req.user._id,
         };
 
@@ -105,7 +114,11 @@ exports.createTraining = async (req, res) => {
  */
 exports.updateTraining = async (req, res) => {
     try {
-        const training = await Training.findById(req.params.id);
+        if (!mongoose.isValidObjectId(req.params.id)) {
+            return res.status(400).json({ success: false, message: 'Invalid training id' });
+        }
+        const scoped = await applyTenantScope({ _id: req.params.id }, req.user, 'default');
+        const training = await Training.findOne(scoped);
 
         if (!training) {
             return res.status(404).json({
@@ -116,7 +129,7 @@ exports.updateTraining = async (req, res) => {
 
         // Update fields
         Object.keys(req.body).forEach(key => {
-            if (key !== 'enrollments' && key !== 'createdBy') {
+            if (key !== 'enrollments' && key !== 'createdBy' && key !== 'company') {
                 training[key] = req.body[key];
             }
         });

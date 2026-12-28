@@ -1,6 +1,7 @@
 import { useCallback, useState, useEffect } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import { marketingService } from '../../services/marketingService';
+import { toast } from '../../utils/toast';
 import Loader from '../../components/common/Loader';
 import {
     FiArrowLeft,
@@ -40,11 +41,18 @@ const SegmentDetails = () => {
             // Resolve segment members
             const resolveRes = await marketingService.resolveSegment(id);
             if (resolveRes.data.success) {
+                const resolved = resolveRes.data.data || {};
+                const leadsList = resolved.leads || [];
+                const contactsList = resolved.contacts || [];
                 setMembers({
-                    leads: resolveRes.data.data.leads || [],
-                    contacts: resolveRes.data.data.contacts || []
+                    leads: leadsList,
+                    contacts: contactsList
                 });
-                setCounts(resolveRes.data.data.counts || { totalMembers: 0, leads: 0, contacts: 0 });
+                setCounts(resolved.counts || {
+                    totalMembers: resolved.totalMembers ?? (leadsList.length + contactsList.length),
+                    leads: leadsList.length,
+                    contacts: contactsList.length,
+                });
             }
         } catch (error) {
             console.error('Error fetching segment data:', error);
@@ -64,6 +72,7 @@ const SegmentDetails = () => {
             await fetchSegmentData();
         } catch (error) {
             console.error('Error refreshing segment:', error);
+            toast.error(error?.response?.data?.message || 'Failed to refresh segment.');
         } finally {
             setRefreshing(false);
         }
@@ -88,7 +97,7 @@ const SegmentDetails = () => {
     };
 
     const formatDate = (date) => {
-        return new Date(date).toLocaleDateString('en-US', {
+        return new Date(date).toLocaleDateString('en-IN', {
             year: 'numeric',
             month: 'short',
             day: 'numeric',

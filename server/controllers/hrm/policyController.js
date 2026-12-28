@@ -66,9 +66,10 @@ exports.getPolicy = async (req, res) => {
 
 exports.createPolicy = async (req, res) => {
   try {
+    const companyId = await getTenantCompanyId(req.user);
     const created = await Policy.create({
       ...req.body,
-      company: getTenantCompanyId(req.user) || null,
+      company: companyId || null,
       createdBy: req.user._id,
     });
     res.status(201).json({ success: true, data: created });

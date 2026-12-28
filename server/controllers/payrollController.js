@@ -193,9 +193,10 @@ exports.createReimbursement = async (req, res) => {
 		if (!employee) {
 			return res.status(404).json({ success: false, message: 'Employee profile not found' });
 		}
+		const companyId = await getTenantCompanyId(req.user);
 		const created = await Reimbursement.create({
 			employee: employee._id,
-			company: getTenantCompanyId(req.user) || employee.company || null,
+			company: companyId || employee.company || null,
 			title: req.body.title || req.body.category || 'Expense Claim',
 			category: req.body.category || 'other',
 			amount: Number(req.body.amount || 0),

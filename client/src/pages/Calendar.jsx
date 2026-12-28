@@ -124,7 +124,7 @@ const Calendar = () => {
 
     const getCalendarTitle = () => {
         if (view === 'day') {
-            return currentDate.toLocaleDateString('en-US', {
+            return currentDate.toLocaleDateString('en-IN', {
                 weekday: 'long',
                 month: 'long',
                 day: 'numeric',
@@ -134,9 +134,9 @@ const Calendar = () => {
             const weekStart = getWeekStart(currentDate);
             const weekEnd = new Date(weekStart);
             weekEnd.setDate(weekEnd.getDate() + 6);
-            return `${weekStart.toLocaleDateString('en-US', { month: 'short', day: 'numeric' })} - ${weekEnd.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })}`;
+            return `${weekStart.toLocaleDateString('en-IN', { month: 'short', day: 'numeric' })} - ${weekEnd.toLocaleDateString('en-IN', { month: 'short', day: 'numeric', year: 'numeric' })}`;
         }
-        return currentDate.toLocaleDateString('en-US', { month: 'long', year: 'numeric' });
+        return currentDate.toLocaleDateString('en-IN', { month: 'long', year: 'numeric' });
     };
 
     const getWeekStart = (date) => {
@@ -218,7 +218,7 @@ const Calendar = () => {
                                                     }}
                                                 >
                                                     <span className="event-time">
-                                                        {new Date(activity.date).toLocaleTimeString('en-US', {
+                                                        {new Date(activity.date).toLocaleTimeString('en-IN', {
                                                             hour: 'numeric',
                                                             minute: '2-digit'
                                                         })}
@@ -265,7 +265,7 @@ const Calendar = () => {
                             }}
                         >
                             <div className="day-name-short">
-                                {day.toLocaleDateString('en-US', { weekday: 'short' })}
+                                {day.toLocaleDateString('en-IN', { weekday: 'short' })}
                             </div>
                             <div className="day-number-large">{day.getDate()}</div>
                         </div>
@@ -312,7 +312,7 @@ const Calendar = () => {
                                                     >
                                                         <div className="event-block-title">{activity.title}</div>
                                                         <div className="event-block-time">
-                                                            {new Date(activity.date).toLocaleTimeString('en-US', {
+                                                            {new Date(activity.date).toLocaleTimeString('en-IN', {
                                                                 hour: 'numeric',
                                                                 minute: '2-digit'
                                                             })}
@@ -377,7 +377,7 @@ const Calendar = () => {
                                                 <div className="event-detail">
                                                     <FiClock size={14} />
                                                     <span>
-                                                        {new Date(activity.date).toLocaleTimeString('en-US', {
+                                                        {new Date(activity.date).toLocaleTimeString('en-IN', {
                                                             hour: 'numeric',
                                                             minute: '2-digit'
                                                         })}

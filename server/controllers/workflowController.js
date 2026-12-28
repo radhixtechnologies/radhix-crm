@@ -48,16 +48,39 @@ const DEFAULT_WORKFLOWS = [
   },
 ];
 
-// Helper to seed defaults if none exist
+// Helper to atomically seed defaults once & prevent duplicates across concurrent mounts
 const seedDefaultsForCompany = async (companyId, userId) => {
-  const count = await WorkflowRule.countDocuments({ company: companyId });
-  if (count === 0) {
-    const rules = DEFAULT_WORKFLOWS.map(w => ({
-      ...w,
-      company: companyId,
-      createdBy: userId,
+  if (!companyId) return;
+  const existing = await WorkflowRule.find({ company: companyId }).select('name triggerEvent actionType createdAt isActive').sort({ createdAt: 1 }).lean();
+
+  // Remove exact duplicate rule rows created by prior non-atomic seeding
+  const seenKeys = new Set();
+  const duplicateIds = [];
+  for (const rule of existing) {
+    const key = `${rule.triggerEvent}::${rule.actionType}::${String(rule.name || '').trim().toLowerCase()}`;
+    if (seenKeys.has(key)) {
+      duplicateIds.push(rule._id);
+    } else {
+      seenKeys.add(key);
+    }
+  }
+  if (duplicateIds.length > 0) {
+    await WorkflowRule.deleteMany({ _id: { $in: duplicateIds } }).catch(() => {});
+  }
+
+  if (existing.length === 0) {
+    const ops = DEFAULT_WORKFLOWS.map((w) => ({
+      updateOne: {
+        filter: { company: companyId, triggerEvent: w.triggerEvent, actionType: w.actionType, name: w.name },
+        update: { $setOnInsert: { ...w, company: companyId, createdBy: userId } },
+        upsert: true,
+      },
     }));
-    await WorkflowRule.insertMany(rules);
+    await WorkflowRule.bulkWrite(ops, { ordered: false }).catch((err) => {
+      if (err?.code !== 11000 && !err?.writeErrors?.every?.((e) => e.code === 11000)) {
+        throw err;
+      }
+    });
   }
 };
 
@@ -70,13 +93,14 @@ exports.getWorkflows = async (req, res) => {
     }
 
     const query = await applyTenantScope({}, req.user, 'default');
-    let workflows = await WorkflowRule.find(query).sort({ createdAt: -1 });
-
-    if (workflows.length === 0 && companyId) {
-      workflows = await WorkflowRule.insertMany(
-        DEFAULT_WORKFLOWS.map(w => ({ ...w, company: companyId, createdBy: req.user._id }))
-      );
-    }
+    const rawWorkflows = await WorkflowRule.find(query).sort({ createdAt: -1 });
+    const seen = new Set();
+    const workflows = rawWorkflows.filter((w) => {
+      const k = `${w.company || 'global'}::${w.triggerEvent}::${w.actionType}::${String(w.name || '').trim().toLowerCase()}`;
+      if (seen.has(k)) return false;
+      seen.add(k);
+      return true;
+    });
 
     res.json({ success: true, data: workflows });
   } catch (error) {

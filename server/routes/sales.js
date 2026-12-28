@@ -33,6 +33,8 @@ const {
 // Meta Ads Integration controllers
 const {
   getMetaConfig,
+  getMetaDiagnostics,
+  syncMetaLeadsNow,
   createMetaTestLead,
 } = require('../controllers/sales/metaIntegrationController');
 
@@ -96,6 +98,7 @@ const {
   createQuotation,
   updateQuotation,
   sendQuotation,
+  createQuotationRevision,
   deleteQuotation,
   generatePDF,
 } = require('../controllers/sales/quotationController');
@@ -174,6 +177,8 @@ router.get('/lead-owners', checkModuleAccess('sales'), getLeadOwners);
 
 // Meta Ads Integration routes
 router.get('/meta-integration/config', checkModuleAccess('sales'), getMetaConfig);
+router.get('/meta-integration/diagnostics', checkModuleAccess('sales'), getMetaDiagnostics);
+router.post('/meta-integration/sync-now', checkModuleAccess('sales'), syncMetaLeadsNow);
 router.post('/meta-integration/test-lead', checkModuleAccess('sales'), createMetaTestLead);
 
 const {
@@ -329,6 +334,7 @@ router.post('/quotations/:id/send', checkModuleAccess('sales'), sendQuotation);
 router.post('/quotations/:id/generate-pdf', checkModuleAccess('sales'), generatePDF);
 const { shareQuotationLink, convertQuotationToInvoice } = require('../controllers/sales/quotationController');
 router.post('/quotations/:id/share-link', checkModuleAccess('sales'), shareQuotationLink);
+router.post('/quotations/:id/revision', checkModuleAccess('sales'), createQuotationRevision);
 router.post('/quotations/:id/convert-to-invoice', checkModuleAccess('sales'), convertQuotationToInvoice);
 
 // Follow-up routes

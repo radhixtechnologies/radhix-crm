@@ -1,5 +1,7 @@
+const mongoose = require('mongoose');
 const SkillLibrary = require('../../models/SkillLibrary');
 const logActivity = require('../../utils/activityLogger');
+const { applyTenantScope, getTenantCompanyId } = require('../../utils/tenantHelper');
 
 // @desc    Get all skills from library
 // @route   GET /api/hrm/skill-library
@@ -20,7 +22,8 @@ exports.getSkillLibrary = async (req, res) => {
             ];
         }
 
-        const skills = await SkillLibrary.find(query)
+        const scoped = await applyTenantScope(query, req.user, 'default');
+        const skills = await SkillLibrary.find(scoped)
             .populate('relatedTrainings', 'title description duration')
             .populate('createdBy', 'name email')
             .populate('updatedBy', 'name email')
@@ -45,7 +48,9 @@ exports.getSkillLibrary = async (req, res) => {
 // @access  Private
 exports.getSkillLibraryItem = async (req, res) => {
     try {
-        const skill = await SkillLibrary.findById(req.params.id)
+        if (!mongoose.isValidObjectId(req.params.id)) return res.status(400).json({ success: false, message: 'Invalid skill id' });
+        const scoped = await applyTenantScope({ _id: req.params.id }, req.user, 'default');
+        const skill = await SkillLibrary.findOne(scoped)
             .populate('relatedTrainings', 'title description duration')
             .populate('createdBy', 'name email')
             .populate('updatedBy', 'name email');
@@ -74,8 +79,10 @@ exports.getSkillLibraryItem = async (req, res) => {
 // @access  Private (Admin only)
 exports.createSkillLibraryItem = async (req, res) => {
     try {
+        const companyId = await getTenantCompanyId(req.user);
         const skillData = {
             ...req.body,
+            company: companyId || null,
             createdBy: req.user._id,
         };
 
@@ -106,7 +113,9 @@ exports.createSkillLibraryItem = async (req, res) => {
 // @access  Private (Admin only)
 exports.updateSkillLibraryItem = async (req, res) => {
     try {
-        const skill = await SkillLibrary.findById(req.params.id);
+        if (!mongoose.isValidObjectId(req.params.id)) return res.status(400).json({ success: false, message: 'Invalid skill id' });
+        const scoped = await applyTenantScope({ _id: req.params.id }, req.user, 'default');
+        const skill = await SkillLibrary.findOne(scoped);
 
         if (!skill) {
             return res.status(404).json({
@@ -115,12 +124,12 @@ exports.updateSkillLibraryItem = async (req, res) => {
             });
         }
 
-        const updated = await SkillLibrary.findByIdAndUpdate(
-            req.params.id,
-            {
-                ...req.body,
-                updatedBy: req.user._id,
-            },
+        const updates = { ...req.body, updatedBy: req.user._id };
+        delete updates.company;
+        delete updates.createdBy;
+        const updated = await SkillLibrary.findOneAndUpdate(
+            scoped,
+            updates,
             { new: true, runValidators: true }
         );
 
@@ -143,7 +152,9 @@ exports.updateSkillLibraryItem = async (req, res) => {
 // @access  Private (Admin only)
 exports.deleteSkillLibraryItem = async (req, res) => {
     try {
-        const skill = await SkillLibrary.findById(req.params.id);
+        if (!mongoose.isValidObjectId(req.params.id)) return res.status(400).json({ success: false, message: 'Invalid skill id' });
+        const scoped = await applyTenantScope({ _id: req.params.id }, req.user, 'default');
+        const skill = await SkillLibrary.findOne(scoped);
 
         if (!skill) {
             return res.status(404).json({
@@ -192,7 +203,8 @@ exports.getSkillsByRole = async (req, res) => {
             query['requiredLevelsByRole.$elemMatch.department'] = department;
         }
 
-        const skills = await SkillLibrary.find(query)
+        const scoped = await applyTenantScope(query, req.user, 'default');
+        const skills = await SkillLibrary.find(scoped)
             .populate('relatedTrainings', 'title description')
             .lean();
 
@@ -215,8 +227,9 @@ exports.getSkillsByRole = async (req, res) => {
 exports.linkTrainingToSkill = async (req, res) => {
     try {
         const { trainingId } = req.body;
-
-        const skill = await SkillLibrary.findById(req.params.id);
+        if (!mongoose.isValidObjectId(req.params.id)) return res.status(400).json({ success: false, message: 'Invalid skill id' });
+        const scoped = await applyTenantScope({ _id: req.params.id }, req.user, 'default');
+        const skill = await SkillLibrary.findOne(scoped);
 
         if (!skill) {
             return res.status(404).json({

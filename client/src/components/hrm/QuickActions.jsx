@@ -14,8 +14,8 @@ const QuickActions = () => {
     const actions = [
         { label: 'Create Employee', icon: <FiUserPlus />, path: '/employees/add', color: '#6366f1' },
         { label: 'Add Job Opening', icon: <FiBriefcase />, path: '/hrm/recruitment/jobs/new', color: '#f59e0b' },
-        { label: 'Schedule Interview', icon: <FiCalendar />, path: '/hrm/recruitment/schedule', color: '#10b981' },
-        { label: 'Start Appraisal', icon: <FiStar />, path: '/hrm/performance/new', color: '#8b5cf6' },
+        { label: 'Schedule Interview', icon: <FiCalendar />, path: '/hrm/recruitment/applicants', color: '#10b981' },
+        { label: 'Start Appraisal', icon: <FiStar />, path: '/admin/appraisal-cycles', color: '#8b5cf6' },
         { label: 'Generate Salary Slip', icon: <FiDollarSign />, path: '/finance/salary-slips/generate', color: '#ef4444' },
     ];
 

@@ -714,7 +714,7 @@ class AuthService {
             status: 'qualified',
             leadTemperature: 'hot',
             value: 185000,
-            notes: '[Sample Demo Lead] Exploring annual package. Call scheduled for proposal walkthrough.',
+            notes: [{ content: '[Sample Demo Lead] Exploring annual package. Call scheduled for proposal walkthrough.', addedBy: user._id }],
             tenantCompany: company._id,
             createdBy: user._id,
             assignedTo: employee?._id || null,
@@ -729,7 +729,7 @@ class AuthService {
             status: 'contacted',
             leadTemperature: 'warm',
             value: 75000,
-            notes: '[Sample Demo Lead] Requested pricing brochure and team onboarding details.',
+            notes: [{ content: '[Sample Demo Lead] Requested pricing brochure and team onboarding details.', addedBy: user._id }],
             tenantCompany: company._id,
             createdBy: user._id,
             assignedTo: employee?._id || null,
@@ -744,7 +744,7 @@ class AuthService {
             status: 'new',
             leadTemperature: 'warm',
             value: 45000,
-            notes: '[Sample Demo Lead] Fresh inquiry submitted via web capture form.',
+            notes: [{ content: '[Sample Demo Lead] Fresh inquiry submitted via web capture form.', addedBy: user._id }],
             tenantCompany: company._id,
             createdBy: user._id,
             assignedTo: employee?._id || null,
@@ -763,7 +763,6 @@ class AuthService {
             status: 'pending',
             assignedTo: employee?._id || null,
             createdBy: user._id,
-            tenantCompany: company._id,
           }).catch(() => {});
         }
       } catch {
@@ -771,10 +770,25 @@ class AuthService {
       }
     }
 
+    // Track SaaS referral signup attribution if ?ref=CODE was passed
+    const rawRefCode = String(data.referralCode || '').trim().toUpperCase();
+    if (rawRefCode && /^[A-Z0-9_-]{4,24}$/.test(rawRefCode)) {
+      try {
+        const ReferralCode = require('../models/ReferralCode');
+        await ReferralCode.findOneAndUpdate(
+          { code: rawRefCode, isActive: true },
+          { $inc: { signups: 1 } }
+        );
+      } catch {
+        // Never block signup on referral tracking failures
+      }
+    }
+
+    const esc = (s) => String(s || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
     sendEmail({
       to: emailNorm,
       subject: `Your ${companyName} CRM workspace is ready (14-day Free Trial)`,
-      html: `<p>Hi ${ownerName},</p><p>Welcome to <strong>Radhix CRM</strong>! Your workspace <strong>${companyName}</strong> is active on a 14-day free trial (${plan?.name || 'Professional Suite'}).</p><p>You can manage billing, team members, branding, and industry suites anytime from <strong>My Subscription</strong>.</p>`,
+      html: `<p>Hi ${esc(ownerName)},</p><p>Welcome to <strong>Radhix CRM</strong>! Your workspace <strong>${esc(companyName)}</strong> is active on a 14-day free trial (${esc(plan?.name || 'Professional Suite')}).</p><p>You can manage billing, team members, branding, and industry suites anytime from <strong>My Subscription</strong>.</p>`,
       text: `Hi ${ownerName}, Your Radhix CRM workspace "${companyName}" is active for a 14-day free trial.`,
     }).catch(() => {});
 

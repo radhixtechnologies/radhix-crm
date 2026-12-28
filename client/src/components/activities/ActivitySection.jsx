@@ -2,6 +2,7 @@ import { useCallback, useState, useEffect } from 'react';
 import { FiCalendar, FiClock, FiCheckCircle, FiPhone, FiMail, FiUsers, FiFileText, FiPlus, FiEdit2, FiRefreshCw, FiUserCheck, FiArrowRight } from 'react-icons/fi';
 import { activityService } from '../../services/activityService';
 import ActivityForm from './ActivityForm';
+import { toast } from '../../utils/toast';
 import './ActivitySection.css';
 
 const ActivitySection = ({ relatedTo, activeTab = 'activities', leadNotes = [], refreshTrigger = 0 }) => {
@@ -47,7 +48,7 @@ const ActivitySection = ({ relatedTo, activeTab = 'activities', leadNotes = [], 
 
     useEffect(() => {
         fetchActivities();
-    }, [relatedTo, filter, refreshTrigger, fetchActivities]);
+    }, [refreshTrigger, fetchActivities]);
 
     const handleComplete = async (activityId) => {
         try {
@@ -55,9 +56,11 @@ const ActivitySection = ({ relatedTo, activeTab = 'activities', leadNotes = [], 
                 status: 'completed',
                 completedAt: new Date()
             });
+            toast.success('Activity marked completed.');
             fetchActivities();
         } catch (error) {
             console.error('Error completing activity:', error);
+            toast.error(error?.response?.data?.message || 'Failed to complete activity.');
         }
     };
 
@@ -83,11 +86,11 @@ const ActivitySection = ({ relatedTo, activeTab = 'activities', leadNotes = [], 
         tomorrow.setDate(tomorrow.getDate() + 1);
 
         if (d.toDateString() === today.toDateString()) {
-            return `Today at ${d.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' })}`;
+            return `Today at ${d.toLocaleTimeString('en-IN', { hour: 'numeric', minute: '2-digit' })}`;
         } else if (d.toDateString() === tomorrow.toDateString()) {
-            return `Tomorrow at ${d.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' })}`;
+            return `Tomorrow at ${d.toLocaleTimeString('en-IN', { hour: 'numeric', minute: '2-digit' })}`;
         } else {
-            return d.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' }) + ' at ' + d.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' });
+            return d.toLocaleDateString('en-IN', { month: 'short', day: 'numeric', year: 'numeric' }) + ' at ' + d.toLocaleTimeString('en-IN', { hour: 'numeric', minute: '2-digit' });
         }
     };
 

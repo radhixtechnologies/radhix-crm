@@ -17,6 +17,7 @@ import MetaAdsModal from '../../components/Sales/MetaAdsModal';
 import JustdialSyncModal from '../../components/Sales/JustdialSyncModal';
 import WhatsAppBroadcastModal from '../../components/marketing/WhatsAppBroadcastModal';
 import ScheduleFollowUpModal from '../../components/Sales/ScheduleFollowUpModal';
+import SalesWorkflowStepper from '../../components/Sales/SalesWorkflowStepper';
 import Loader from '../../components/common/Loader';
 import Modal from '../../components/common/Modal';
 import { useAuth } from '../../context/AuthContext';
@@ -84,6 +85,7 @@ const LeadList = () => {
   const [showImportModal, setShowImportModal] = useState(false);
   const [showMetaModal, setShowMetaModal] = useState(false);
   const [showJustdialModal, setShowJustdialModal] = useState(false);
+  const [toolsMenuOpen, setToolsMenuOpen] = useState(false);
   const [exporting, setExporting] = useState(false);
   const [showMyLeadsOnly, setShowMyLeadsOnly] = useState(isSalesRep);
   const [bulkEmployeeId, setBulkEmployeeId] = useState('');
@@ -124,8 +126,6 @@ const LeadList = () => {
       setExporting(false);
     }
   };
-
-  const [actionsOpen, setActionsOpen] = useState(false);
 
   useEffect(() => {
     if (isSalesRep) setShowMyLeadsOnly(true);
@@ -280,9 +280,14 @@ const LeadList = () => {
   };
 
   const handleDelete = async (id) => {
-    if (window.confirm('Are you sure you want to delete this lead?')) {
+    try {
       await salesService.deleteLead(id);
-      fetchLeads();
+      toast.success('Lead deleted successfully.');
+      await fetchLeads(false);
+      return true;
+    } catch (err) {
+      toast.error(err?.response?.data?.message || 'Failed to delete lead.');
+      return false;
     }
   };
 
@@ -404,6 +409,7 @@ const LeadList = () => {
 
   return (
     <div className="timesheets-list-page">
+      <SalesWorkflowStepper active="leads" />
       {/* Header Row */}
       <div className="timesheets-page-header">
         <div className="header-title-group">
@@ -412,103 +418,86 @@ const LeadList = () => {
             <p className="page-subtitle">Manage and track your pipeline</p>
           </div>
         </div>
-        <div className="header-actions lead-actions" data-expanded={actionsOpen}>
-          <button type="button" className="btn lead-actions-toggle" aria-expanded={actionsOpen}
-            onClick={() => setActionsOpen(open => !open)}>
-            {actionsOpen ? <FiChevronUp /> : <FiChevronDown />} {actionsOpen ? 'Fewer actions' : 'More actions'}
-          </button>
+        <div className="header-actions" style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap', position: 'relative' }}>
           <button
             type="button"
             className="btn btn-outline"
-            onClick={() => navigate('/sales/daily-activity')}
-            title="Track daily team calls, remarks & follow-ups"
-            style={{
-              display: 'inline-flex',
-              alignItems: 'center',
-              gap: '6px',
-              borderColor: '#0284c7',
-              color: '#0369a1',
-              backgroundColor: '#f0f9ff',
-              fontWeight: 600,
-            }}
+            onClick={() => setToolsMenuOpen((o) => !o)}
+            aria-expanded={toolsMenuOpen}
+            style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontWeight: 600 }}
           >
-            <FiActivity /> Daily Activity
-          </button>
-          <button
-            type="button"
-            className="btn btn-outline"
-            onClick={() => navigate('/sales/followups')}
-            title="Open Lead Follow-ups & Call Reminders"
-            style={{
-              display: 'inline-flex',
-              alignItems: 'center',
-              gap: '6px',
-              borderColor: '#4f46e5',
-              color: '#4f46e5',
-              backgroundColor: '#eef2ff',
-              fontWeight: 600,
-            }}
-          >
-            <FiClock /> Follow-ups
-          </button>
-          <button
-            className="btn btn-outline"
-            onClick={() => setShowMetaModal(true)}
-            title="Meta Ads Integration (Facebook & Instagram Lead Forms)"
-            style={{
-              display: 'inline-flex',
-              alignItems: 'center',
-              gap: '6px',
-              borderColor: '#1877f2',
-              color: '#1877f2',
-              backgroundColor: '#f0f6ff',
-              fontWeight: 600,
-            }}
-          >
-            <FaFacebook style={{ fontSize: '15px' }} /> Meta Ads Sync
-          </button>
-          <button
-            type="button"
-            className="btn btn-outline"
-            onClick={() => setShowJustdialModal(true)}
-            title="Justdial Lead Sync (GET/POST Webhook & CSV)"
-            style={{
-              display: 'inline-flex',
-              alignItems: 'center',
-              gap: '6px',
-              borderColor: '#d97706',
-              color: '#b45309',
-              backgroundColor: '#fffbeb',
-              fontWeight: 600,
-            }}
-          >
-            <span
-              style={{
-                display: 'inline-flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-                width: '18px',
-                height: '18px',
-                borderRadius: '4px',
-                background: '#d97706',
-                color: '#ffffff',
-                fontSize: '10px',
-                fontWeight: 800,
-              }}
-            >
-              JD
-            </span>
-            Justdial Sync
+            Tools {toolsMenuOpen ? <FiChevronUp /> : <FiChevronDown />}
           </button>
           <button className="btn btn-outline" onClick={() => setShowImportModal(true)} title="Import leads from Excel, CSV, or Paste Notes">
             <FiUpload /> Import
           </button>
-          <button className="btn btn-outline" onClick={handleExportCsv} disabled={exporting} title="Export all leads to CSV">
-            <FiDownload /> {exporting ? 'Exporting...' : 'Export'}
-          </button>
           <button className="btn btn-primary" onClick={() => navigate('/sales/leads/new')}>
             <FiPlus /> Add Lead
           </button>
+          {toolsMenuOpen && (
+            <>
+              <div
+                style={{ position: 'fixed', inset: 0, zIndex: 998 }}
+                onClick={() => setToolsMenuOpen(false)}
+              />
+              <div
+                role="menu"
+                style={{
+                  position: 'absolute',
+                  top: 'calc(100% + 6px)',
+                  right: 0,
+                  minWidth: 215,
+                  background: 'var(--surface, #ffffff)',
+                  border: '1px solid var(--border, #e2e8f0)',
+                  borderRadius: 12,
+                  boxShadow: '0 18px 40px rgba(15, 23, 42, 0.14)',
+                  padding: 6,
+                  zIndex: 999,
+                  display: 'flex',
+                  flexDirection: 'column',
+                  gap: 2,
+                }}
+              >
+                {[
+                  { label: 'Go to Follow-ups', icon: <FiClock />, onClick: () => navigate('/sales/followups') },
+                  { label: 'Open Power Dialer', icon: <FiActivity />, onClick: () => navigate('/sales/power-dialer') },
+                  { label: 'Daily Activity Log', icon: <FiActivity />, onClick: () => navigate('/sales/daily-activity') },
+                  { label: 'Sales Flow Guide', icon: <FiTarget />, onClick: () => navigate('/sales/workflow') },
+                  { label: 'Meta Ads Sync', icon: <FaFacebook color="#1877f2" />, onClick: () => setShowMetaModal(true) },
+                  { label: 'Justdial Sync', icon: <FiUsers color="#d97706" />, onClick: () => setShowJustdialModal(true) },
+                  { label: exporting ? 'Exporting CSV...' : 'Export Leads CSV', icon: <FiDownload />, onClick: handleExportCsv, disabled: exporting },
+                ].map((item) => (
+                  <button
+                    key={item.label}
+                    type="button"
+                    role="menuitem"
+                    disabled={item.disabled}
+                    onClick={() => {
+                      setToolsMenuOpen(false);
+                      item.onClick();
+                    }}
+                    style={{
+                      display: 'flex',
+                      alignItems: 'center',
+                      gap: 9,
+                      padding: '8px 11px',
+                      border: 'none',
+                      borderRadius: 8,
+                      background: 'transparent',
+                      color: 'var(--text-primary, #0f172a)',
+                      fontSize: 13,
+                      fontWeight: 600,
+                      cursor: 'pointer',
+                      textAlign: 'left',
+                    }}
+                  >
+                    {item.icon}
+                    <span>{item.label}</span>
+                  </button>
+                ))}
+              </div>
+            </>
+          )}
         </div>
       </div>
 
@@ -727,6 +716,13 @@ const LeadList = () => {
             onClick: () => applyLeadFilterPatch({ followUpBucket: activeFilters.followUpBucket === 'today' ? '' : 'today', touchedToday: '' }),
           },
           {
+            id: 'tomorrow',
+            label: 'Tomorrow (Next Day)',
+            tone: 'success',
+            active: activeFilters.followUpBucket === 'tomorrow',
+            onClick: () => applyLeadFilterPatch({ followUpBucket: activeFilters.followUpBucket === 'tomorrow' ? '' : 'tomorrow', touchedToday: '' }),
+          },
+          {
             id: 'overdue',
             label: 'Overdue Call',
             tone: 'danger',
@@ -881,7 +877,7 @@ const LeadList = () => {
           ...(debouncedSearch ? [{ key: 'search', label: 'Search', value: debouncedSearch, onRemove: () => { setSearchQuery(''); setDebouncedSearch(''); } }] : []),
           ...(activeFilters.status ? [{ key: 'status', label: 'Status', value: activeFilters.status, onRemove: () => applyLeadFilterPatch({ status: '' }) }] : []),
           ...(activeFilters.source ? [{ key: 'source', label: 'Source', value: activeFilters.source, onRemove: () => applyLeadFilterPatch({ source: '' }) }] : []),
-          ...(activeFilters.followUpBucket ? [{ key: 'bucket', label: 'Follow-up', value: activeFilters.followUpBucket, onRemove: () => applyLeadFilterPatch({ followUpBucket: '' }) }] : []),
+          ...(activeFilters.followUpBucket ? [{ key: 'bucket', label: 'Follow-up', value: activeFilters.followUpBucket === 'tomorrow' ? 'Tomorrow (Next Day)' : activeFilters.followUpBucket, onRemove: () => applyLeadFilterPatch({ followUpBucket: '' }) }] : []),
           ...(activeFilters.touchedToday ? [{ key: 'touched', label: 'Activity', value: 'Worked Today', onRemove: () => applyLeadFilterPatch({ touchedToday: '' }) }] : []),
           ...(activeFilters.owner ? [{ key: 'owner', label: 'Owner', value: owners.find((o) => o._id === activeFilters.owner)?.user?.name || 'Selected', onRemove: () => applyLeadFilterPatch({ owner: '' }) }] : []),
           ...(activeFilters.campaign ? [{ key: 'campaign', label: 'Campaign', value: campaigns.find((c) => c._id === activeFilters.campaign)?.name || 'Selected', onRemove: () => applyLeadFilterPatch({ campaign: '' }) }] : []),

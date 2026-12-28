@@ -1,3 +1,4 @@
+const mongoose = require('mongoose');
 const SkillRequest = require('../../models/SkillRequest');
 const Skill = require('../../models/Skill');
 const SkillLibrary = require('../../models/SkillLibrary');
@@ -7,6 +8,7 @@ const SkillConfiguration = require('../../models/SkillConfiguration');
 const User = require('../../models/User');
 const { createNotification } = require('../../utils/notification');
 const logActivity = require('../../utils/activityLogger');
+const { applyTenantScope } = require('../../utils/tenantHelper');
 
 // @desc    Create skill request (Employee)
 // @route   POST /api/hrm/skill-requests
@@ -233,7 +235,8 @@ exports.getAllSkillRequests = async (req, res) => {
         if (employeeId) query.employee = employeeId;
         if (skillId) query.skill = skillId;
 
-        let requests = await SkillRequest.find(query)
+        const scoped = await applyTenantScope(query, req.user, 'attendance');
+        let requests = await SkillRequest.find(scoped)
             .populate('employee', 'employeeId user department designation')
             .populate({
                 path: 'employee',
@@ -270,7 +273,9 @@ exports.getAllSkillRequests = async (req, res) => {
 // @access  Private
 exports.getSkillRequest = async (req, res) => {
     try {
-        const request = await SkillRequest.findById(req.params.id)
+        if (!mongoose.isValidObjectId(req.params.id)) return res.status(400).json({ success: false, message: 'Invalid request id' });
+        const scoped = await applyTenantScope({ _id: req.params.id }, req.user, 'attendance');
+        const request = await SkillRequest.findOne(scoped)
             .populate('employee', 'employeeId user department designation')
             .populate({
                 path: 'employee',
@@ -319,8 +324,9 @@ exports.getSkillRequest = async (req, res) => {
 exports.reviewSkillRequest = async (req, res) => {
     try {
         const { status, reviewNotes, approvedLevel } = req.body;
-
-        const request = await SkillRequest.findById(req.params.id);
+        if (!mongoose.isValidObjectId(req.params.id)) return res.status(400).json({ success: false, message: 'Invalid request id' });
+        const scoped = await applyTenantScope({ _id: req.params.id }, req.user, 'attendance');
+        const request = await SkillRequest.findOne(scoped);
         if (!request) {
             return res.status(404).json({
                 success: false,
@@ -455,8 +461,9 @@ exports.approveAndCreateSkill = async (request, approverId) => {
 exports.addEvidence = async (req, res) => {
     try {
         const { type, title, description, fileUrl, issuedBy, issuedDate, expiryDate } = req.body;
-
-        const request = await SkillRequest.findById(req.params.id);
+        if (!mongoose.isValidObjectId(req.params.id)) return res.status(400).json({ success: false, message: 'Invalid request id' });
+        const scoped = await applyTenantScope({ _id: req.params.id }, req.user, 'attendance');
+        const request = await SkillRequest.findOne(scoped);
         if (!request) {
             return res.status(404).json({
                 success: false,
@@ -520,8 +527,9 @@ exports.addEvidence = async (req, res) => {
 exports.verifyEvidence = async (req, res) => {
     try {
         const { evidenceIndex, verificationStatus, verificationNotes } = req.body;
-
-        const request = await SkillRequest.findById(req.params.id);
+        if (!mongoose.isValidObjectId(req.params.id)) return res.status(400).json({ success: false, message: 'Invalid request id' });
+        const scoped = await applyTenantScope({ _id: req.params.id }, req.user, 'attendance');
+        const request = await SkillRequest.findOne(scoped);
         if (!request) {
             return res.status(404).json({
                 success: false,
@@ -593,7 +601,9 @@ exports.getPendingCount = async (req, res) => {
 // @access  Private
 exports.withdrawRequest = async (req, res) => {
     try {
-        const request = await SkillRequest.findById(req.params.id);
+        if (!mongoose.isValidObjectId(req.params.id)) return res.status(400).json({ success: false, message: 'Invalid request id' });
+        const scoped = await applyTenantScope({ _id: req.params.id }, req.user, 'attendance');
+        const request = await SkillRequest.findOne(scoped);
         if (!request) {
             return res.status(404).json({
                 success: false,

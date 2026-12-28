@@ -1,4 +1,5 @@
 import { useState, useEffect } from 'react';
+import { createPortal } from 'react-dom';
 import {
   FiZap,
   FiPlus,
@@ -16,6 +17,7 @@ import {
   FiX,
 } from 'react-icons/fi';
 import { workflowService } from '../../services/workflowService';
+import { toast } from '../../utils/toast';
 import Loader from '../../components/common/Loader';
 import './WorkflowAutomation.css';
 
@@ -79,6 +81,7 @@ const WorkflowAutomation = () => {
       }
     } catch (err) {
       console.error('Toggle failed:', err);
+      toast.error(err?.response?.data?.message || 'Failed to toggle workflow status.');
     }
   };
 
@@ -88,9 +91,11 @@ const WorkflowAutomation = () => {
       await workflowService.deleteWorkflow(id);
       setWorkflows(prev => prev.filter(w => w._id !== id));
       setAlertMsg('Workflow rule deleted successfully');
+      toast.success(`Deleted "${name}".`);
       setTimeout(() => setAlertMsg(null), 3000);
     } catch (err) {
       console.error('Delete failed:', err);
+      toast.error(err?.response?.data?.message || 'Failed to delete workflow rule.');
     }
   };
 
@@ -276,9 +281,9 @@ const WorkflowAutomation = () => {
       </div>
 
       {/* CREATE MODAL */}
-      {showCreateModal && (
+      {showCreateModal && createPortal(
         <div className="wf-modal-backdrop" onClick={() => setShowCreateModal(false)}>
-          <div className="wf-modal-box" onClick={(e) => e.stopPropagation()}>
+          <div className="wf-modal-box" onClick={(e) => e.stopPropagation()} role="dialog" aria-modal="true" aria-label="Create Automation Rule">
             <div className="wf-modal-header">
               <h3>Create Automation Rule</h3>
               <button className="wf-close-btn" onClick={() => setShowCreateModal(false)}>
@@ -386,7 +391,8 @@ const WorkflowAutomation = () => {
               </div>
             </form>
           </div>
-        </div>
+        </div>,
+        document.body
       )}
     </div>
   );

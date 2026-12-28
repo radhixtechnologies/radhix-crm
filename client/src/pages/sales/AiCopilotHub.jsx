@@ -9,7 +9,9 @@ import {
   FiCopy,
   FiArrowRight,
   FiThermometer,
+  FiAlertTriangle,
 } from 'react-icons/fi';
+import DealRiskAlertsPanel from './DealRiskAlertsPanel';
 import { proSuiteService } from '../../services/proSuiteService';
 import { toast } from '../../utils/toast';
 import '../../styles/pro-suite.css';
@@ -139,6 +141,9 @@ export default function AiCopilotHub() {
         </button>
         <button type="button" className={`pro-tab ${tab === 'draft' ? 'active' : ''}`} onClick={() => setTab('draft')}>
           <FiEdit3 /> Smart Draft Writer
+        </button>
+        <button type="button" className={`pro-tab ${tab === 'risk' ? 'active' : ''}`} onClick={() => setTab('risk')}>
+          <FiAlertTriangle /> Risk &amp; Churn Alerts
         </button>
       </div>
 
@@ -330,6 +335,8 @@ export default function AiCopilotHub() {
           </div>
         </div>
       )}
+
+      {tab === 'risk' && <DealRiskAlertsPanel />}
     </div>
   );
 }

@@ -2,6 +2,7 @@ import { useLanguage } from '../../utils/language';
 import { useState, useEffect, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { notificationService } from '../../services/notificationService';
+import { toast } from '../../utils/toast';
 import { formatDate } from '../../utils/format';
 import { FiBell, FiCheck, FiX, FiTrash2 } from 'react-icons/fi';
 import '../../styles/dashboard.css';
@@ -56,6 +57,7 @@ const NotificationDropdown = ({ isOpen, onClose }) => {
       setUnreadCount(prev => Math.max(0, prev - 1));
     } catch (error) {
       console.error('Error marking notification as read:', error);
+      toast.error('Failed to mark notification read.');
     }
   };
 
@@ -76,6 +78,7 @@ const NotificationDropdown = ({ isOpen, onClose }) => {
       setUnreadCount(0);
     } catch (error) {
       console.error('Error marking all as read:', error);
+      toast.error('Failed to mark all notifications read.');
     }
   };
 
@@ -90,6 +93,7 @@ const NotificationDropdown = ({ isOpen, onClose }) => {
       }
     } catch (error) {
       console.error('Error deleting notification:', error);
+      toast.error('Failed to delete notification.');
     }
   };
 

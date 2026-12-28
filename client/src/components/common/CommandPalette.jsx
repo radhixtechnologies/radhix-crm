@@ -352,12 +352,26 @@ const CommandPalette = () => {
         });
       });
     }
+    if (canAccessSales && searchResults.contacts?.length) {
+      searchResults.contacts.slice(0, 4).forEach((contact) => {
+        const name = `${contact.firstName || ''} ${contact.lastName || ''}`.trim() || contact.email || 'Contact';
+        entityItems.push({
+          id: `contact-${contact._id}`,
+          title: name,
+          subtitle: `Contact • ${contact.company || contact.email || ''}`,
+          icon: FiUsers,
+          category: 'Contacts',
+          badge: 'Contact',
+          path: `/sales/contacts/${contact._id}`,
+        });
+      });
+    }
     if (canAccessSales && searchResults.deals?.length) {
       searchResults.deals.slice(0, 4).forEach((deal) => {
         entityItems.push({
           id: `deal-${deal._id}`,
-          title: deal.title,
-          subtitle: `Deal • Stage: ${deal.stage || 'Pipeline'} • Value: ₹${(deal.value || 0).toLocaleString()}`,
+          title: deal.title || deal.name || 'Untitled Deal',
+          subtitle: `Deal • Stage: ${deal.stage || 'Pipeline'} • Value: ₹${Number(deal.value || 0).toLocaleString('en-IN')}`,
           icon: FiTrendingUp,
           category: 'Deals',
           badge: deal.stage || 'Deal',
@@ -365,16 +379,42 @@ const CommandPalette = () => {
         });
       });
     }
+    if (searchResults.projects?.length) {
+      searchResults.projects.slice(0, 4).forEach((project) => {
+        entityItems.push({
+          id: `project-${project._id}`,
+          title: project.name || project.code || 'Project',
+          subtitle: `Project • ${project.code || ''} • ${project.status || 'Active'}`,
+          icon: FiLayers,
+          category: 'Projects',
+          badge: project.status || 'Project',
+          path: `/projects/${project._id}`,
+        });
+      });
+    }
     if ((canAccessHrm || isManagerOrAdmin) && searchResults.employees?.length) {
       searchResults.employees.slice(0, 4).forEach((emp) => {
         entityItems.push({
           id: `emp-${emp._id}`,
-          title: emp.name || emp.user?.name || emp.employeeId,
-          subtitle: `Team • ${emp.designation || 'Staff'} • ${emp.email || emp.user?.email || ''}`,
+          title: emp.user?.name || `${emp.firstName || ''} ${emp.lastName || ''}`.trim() || emp.name || emp.employeeId,
+          subtitle: `Team • ${emp.designation || 'Staff'} • ${emp.user?.email || emp.email || ''}`,
           icon: FiUsers,
           category: 'Employees',
           badge: 'Team',
           path: `/employees/${emp._id}`,
+        });
+      });
+    }
+    if (canAccessSales && searchResults.clients?.length) {
+      searchResults.clients.slice(0, 4).forEach((client) => {
+        entityItems.push({
+          id: `client-${client._id}`,
+          title: client.company || client.name || 'Client',
+          subtitle: `Client • ${client.name || ''} • ${client.email || client.phone || ''}`,
+          icon: FiBriefcase,
+          category: 'Clients',
+          badge: client.status || 'Client',
+          path: `/sales/clients/${client._id}`,
         });
       });
     }
@@ -383,11 +423,24 @@ const CommandPalette = () => {
         entityItems.push({
           id: `inv-${inv._id}`,
           title: `Invoice #${inv.invoiceNumber || inv._id.slice(-6)}`,
-          subtitle: `Finance • ${inv.client?.name || 'Client'} • ₹${(inv.total || 0).toLocaleString()}`,
+          subtitle: `Finance • ${inv.client?.company || inv.client?.name || inv.billedTo?.name || 'Client'} • ₹${Number(inv.total || 0).toLocaleString('en-IN')}`,
           icon: FiFileText,
           category: 'Invoices',
           badge: inv.status || 'Invoice',
           path: `/finance/invoices/${inv._id}`,
+        });
+      });
+    }
+    if (searchResults.tasks?.length) {
+      searchResults.tasks.slice(0, 4).forEach((task) => {
+        entityItems.push({
+          id: `task-${task._id}`,
+          title: task.title || 'Task',
+          subtitle: `Task • ${task.priority || 'medium'} priority • ${task.status || 'open'}`,
+          icon: FiCheckSquare,
+          category: 'Tasks',
+          badge: task.status || 'Task',
+          path: '/employees/tasks',
         });
       });
     }

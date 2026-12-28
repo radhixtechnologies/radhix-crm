@@ -1,15 +1,18 @@
+const mongoose = require('mongoose');
 const SkillGap = require('../../models/SkillGap');
 const Skill = require('../../models/Skill');
 const Employee = require('../../models/Employee');
 const SkillLibrary = require('../../models/SkillLibrary');
 const logActivity = require('../../utils/activityLogger');
+const { applyTenantScope } = require('../../utils/tenantHelper');
 
 // @desc    Analyze skill gaps for an employee
 // @route   POST /api/hrm/skill-gaps/analyze/:employeeId
 // @access  Private (Admin only)
 exports.analyzeSkillGaps = async (req, res) => {
     try {
-        const employee = await Employee.findById(req.params.employeeId);
+        if (!mongoose.isValidObjectId(req.params.employeeId)) return res.status(400).json({ success: false, message: 'Invalid employee id' });
+        const employee = await Employee.findOne(await applyTenantScope({ _id: req.params.employeeId }, req.user, 'employee'));
 
         if (!employee) {
             return res.status(404).json({
@@ -109,7 +112,8 @@ exports.getSkillGaps = async (req, res) => {
         if (status) query.status = status;
         if (priority) query.priority = priority;
 
-        let gaps = await SkillGap.find(query)
+        const scoped = await applyTenantScope(query, req.user, 'attendance');
+        let gaps = await SkillGap.find(scoped)
             .populate('employee', 'employeeId user department designation')
             .populate({
                 path: 'employee',
@@ -148,7 +152,9 @@ exports.getSkillGaps = async (req, res) => {
 // @access  Private
 exports.getSkillGap = async (req, res) => {
     try {
-        const gap = await SkillGap.findById(req.params.id)
+        if (!mongoose.isValidObjectId(req.params.id)) return res.status(400).json({ success: false, message: 'Invalid skill gap id' });
+        const scoped = await applyTenantScope({ _id: req.params.id }, req.user, 'attendance');
+        const gap = await SkillGap.findOne(scoped)
             .populate('employee', 'employeeId user department designation')
             .populate({
                 path: 'employee',
@@ -187,7 +193,9 @@ exports.getSkillGap = async (req, res) => {
 // @access  Private (Admin only)
 exports.updateSkillGap = async (req, res) => {
     try {
-        const gap = await SkillGap.findById(req.params.id);
+        if (!mongoose.isValidObjectId(req.params.id)) return res.status(400).json({ success: false, message: 'Invalid skill gap id' });
+        const scoped = await applyTenantScope({ _id: req.params.id }, req.user, 'attendance');
+        const gap = await SkillGap.findOne(scoped);
 
         if (!gap) {
             return res.status(404).json({
@@ -196,9 +204,11 @@ exports.updateSkillGap = async (req, res) => {
             });
         }
 
-        const updated = await SkillGap.findByIdAndUpdate(
-            req.params.id,
-            req.body,
+        const updates = { ...req.body };
+        delete updates.employee;
+        const updated = await SkillGap.findOneAndUpdate(
+            scoped,
+            updates,
             { new: true, runValidators: true }
         );
 
@@ -221,7 +231,9 @@ exports.updateSkillGap = async (req, res) => {
 // @access  Private (Admin only)
 exports.closeSkillGap = async (req, res) => {
     try {
-        const gap = await SkillGap.findById(req.params.id);
+        if (!mongoose.isValidObjectId(req.params.id)) return res.status(400).json({ success: false, message: 'Invalid skill gap id' });
+        const scoped = await applyTenantScope({ _id: req.params.id }, req.user, 'attendance');
+        const gap = await SkillGap.findOne(scoped);
 
         if (!gap) {
             return res.status(404).json({
