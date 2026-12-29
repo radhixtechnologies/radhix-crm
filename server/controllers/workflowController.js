@@ -17,7 +17,7 @@ const DEFAULT_WORKFLOWS = [
     triggerEvent: 'lead_created',
     actionType: 'round_robin_assign',
     actionConfig: { assignedRoles: ['sales_employee'] },
-    isActive: true,
+    isActive: false,
   },
   {
     name: 'Automatic 24-Hour Welcome Follow-up',

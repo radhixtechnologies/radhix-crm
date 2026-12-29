@@ -10,6 +10,7 @@ const {
   isPlanSuiteAllowed,
 } = require('../utils/subscriptionEntitlements');
 const { hydrateUserCompanyPlan, resolveCompanyPlan } = require('../utils/tenantHelper');
+const { resolveEffectivePermission } = require('../utils/permissionCatalog');
 
 const getRole = (user) => typeof user?.role === 'object' ? user.role.slug : user?.role;
 const isEmployeeRole = (role) => role === 'employee' || /_employee$/.test(role || '');
@@ -96,6 +97,32 @@ const hasModulePermission = async (user, moduleName) => {
 };
 
 exports.hasModulePermission = hasModulePermission;
+
+const hasActionPermission = async (user, moduleName, action, fnKey = null) => {
+  const role = getRole(user);
+  if (role === 'super_admin') return true;
+  const roleDoc = typeof user?.role === 'object' && user.role?.permissions
+    ? user.role
+    : await Role.findOne({ slug: role }).select('permissions').lean();
+  return resolveEffectivePermission({ user, roleDoc, module: moduleName, action, fnKey });
+};
+
+exports.hasActionPermission = hasActionPermission;
+
+exports.checkActionPermission = (moduleName, action, fnKey = null) => async (req, res, next) => {
+  try {
+    if (getRole(req.user) === 'super_admin') return next();
+    const allowed = await hasActionPermission(req.user, moduleName, action, fnKey);
+    if (allowed) return next();
+    const targetLabel = fnKey ? fnKey.replace(/_/g, ' ') : `${moduleName} ${action}`;
+    return res.status(403).json({
+      success: false,
+      message: `Permission denied: "${targetLabel}" is disabled for your account.`,
+    });
+  } catch (error) {
+    return next(error);
+  }
+};
 
 exports.checkModuleAccess = (moduleName) => async (req, res, next) => {
   try {

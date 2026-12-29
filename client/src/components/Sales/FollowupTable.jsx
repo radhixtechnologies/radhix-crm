@@ -6,6 +6,7 @@ import dayjs from 'dayjs';
 import { salesService } from '../../services/salesService';
 import { formatTime12h } from '../../utils/format';
 import { toast } from '../../utils/toast';
+import { useAuth } from '../../context/AuthContext';
 import ReminderBadge from './ReminderBadge';
 import EditFollowUpModal from './EditFollowUpModal';
 import CompleteFollowUpModal from './CompleteFollowUpModal';
@@ -61,6 +62,9 @@ const FollowupTable = ({
   onRefresh,
 }) => {
   const navigate = useNavigate();
+  const { canDo } = useAuth();
+  const canEditFu = canDo('sales', 'edit');
+  const canDeleteFu = canDo('sales', 'delete');
   const [deleteModal, setDeleteModal] = useState({ open: false, followup: null });
   const [editModal, setEditModal] = useState({ open: false, followup: null });
   const [completeModal, setCompleteModal] = useState({ open: false, followup: null });
@@ -386,12 +390,16 @@ const FollowupTable = ({
                           <FiArrowRight />
                         </button>
                       )}
-                      <button className="btn-icon" onClick={() => setEditModal({ open: true, followup })} title="Edit">
-                        <FiEdit />
-                      </button>
-                      <button className="btn-icon" onClick={() => setDeleteModal({ open: true, followup })} title="Delete">
-                        <FiTrash2 />
-                      </button>
+                      {canEditFu && (
+                        <button className="btn-icon" onClick={() => setEditModal({ open: true, followup })} title="Edit">
+                          <FiEdit />
+                        </button>
+                      )}
+                      {canDeleteFu && (
+                        <button className="btn-icon" onClick={() => setDeleteModal({ open: true, followup })} title="Delete">
+                          <FiTrash2 />
+                        </button>
+                      )}
                     </td>
                   </tr>
                 );

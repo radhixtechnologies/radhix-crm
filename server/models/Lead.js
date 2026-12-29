@@ -21,6 +21,33 @@ const leadSchema = new mongoose.Schema({
     type: String,
     default: '',
   },
+  service: {
+    type: String,
+    default: '',
+    trim: true,
+  },
+  budgetRange: {
+    type: String,
+    default: '',
+    trim: true,
+  },
+  timeline: {
+    type: String,
+    default: '',
+    trim: true,
+  },
+  projectDetails: {
+    type: String,
+    default: '',
+    trim: true,
+  },
+  formAnswers: [
+    {
+      key: { type: String, default: '' },
+      label: { type: String, default: '' },
+      value: { type: String, default: '' },
+    },
+  ],
   isInstituteInquiry: {
     type: Boolean,
     default: false,

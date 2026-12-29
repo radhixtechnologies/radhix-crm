@@ -48,7 +48,7 @@ import './Sidebar.css';
 
 const Sidebar = ({ shortcutSlot }) => {
   const { t } = useLanguage();
-  const { user, hasModuleAccess, isAdmin, isSuperAdmin, roleSlug } = useAuth();
+  const { user, hasModuleAccess, canDo, isAdmin, isSuperAdmin, roleSlug } = useAuth();
   const { currentSuite, activeSuiteId, isAllSuites, availableSuites } = useIndustrySuite();
   const { branding } = useBranding();
   const { isOpen, toggleSidebar, activeModule, setActiveModule, closeSidebar, openSidebar } = useSidebar();
@@ -327,13 +327,13 @@ const Sidebar = ({ shortcutSlot }) => {
           { path: '/sales/pipeline', label: '3. Pipeline', icon: FiBarChart2 },
           { path: '/sales/deals', label: '4. Deals', icon: FiDollarSign },
           { path: '/sales/clients', label: '5. Clients', icon: FiBriefcase },
-          { path: '/sales/proposals', label: 'Quotations & Docs', icon: FiFileText },
+          ...(canDo('sales', 'view', 'quotations_manage') ? [{ path: '/sales/proposals', label: 'Quotations & Docs', icon: FiFileText }] : []),
 
           // Clean collapsible sub-groups (zero clutter, zero duplication)
-          { path: '/sales/power-dialer', label: 'Power Dialer', icon: FiActivity, group: 'Activity & Targets' },
-          { path: '/sales/daily-activity', label: '6. Daily Activity', icon: FiActivity, group: 'Activity & Targets' },
-          { path: '/sales/planner', label: '7. Sales Planner', icon: FiTrendingUp, group: 'Activity & Targets' },
-          { path: '/sales/leads/tracking', label: '8. Lead Tracking', icon: FiTrendingUp, group: 'Activity & Targets' },
+          ...(canDo('sales', 'view', 'power_dialer') ? [{ path: '/sales/power-dialer', label: 'Power Dialer', icon: FiActivity, group: 'Activity & Targets' }] : []),
+          ...(canDo('sales', 'view', 'daily_activity') ? [{ path: '/sales/daily-activity', label: '6. Daily Activity', icon: FiActivity, group: 'Activity & Targets' }] : []),
+          ...(canDo('sales', 'view', 'sales_planner') ? [{ path: '/sales/planner', label: '7. Sales Planner', icon: FiTrendingUp, group: 'Activity & Targets' }] : []),
+          ...(canDo('sales', 'view', 'lead_tracking') ? [{ path: '/sales/leads/tracking', label: '8. Lead Tracking', icon: FiTrendingUp, group: 'Activity & Targets' }] : []),
           { path: '/sales/field-visits', label: 'Field Visits GPS', icon: FiMapPin, group: 'Activity & Targets' },
           { path: '/sales/targets', label: 'Targets & Briefing', icon: FiTarget, group: 'Activity & Targets' },
           { path: '/calendar', label: 'Calendar', icon: FiCalendar, group: 'Activity & Targets' },
@@ -565,7 +565,7 @@ const Sidebar = ({ shortcutSlot }) => {
         ],
       },
     ];
-  }, [isAllSuites, activeSuiteId, currentSuite, availableSuites, activeModule, hasModuleAccess, isAdmin, isSuperAdmin, roleSlug]);
+  }, [isAllSuites, activeSuiteId, currentSuite, availableSuites, activeModule, hasModuleAccess, canDo, isAdmin, isSuperAdmin, roleSlug]);
 
   const primaryModules = navigation.map(group => ({
     ...group, label: t(group.label), english: group.label,

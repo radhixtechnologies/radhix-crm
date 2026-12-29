@@ -2,6 +2,7 @@ const crypto = require('crypto');
 const mongoose = require('mongoose');
 const Lead = require('../models/Lead');
 const WebhookLog = require('../models/WebhookLog');
+const { parseMetaFormFields } = require('../utils/metaFormParser');
 
 const FIELD_ALIASES = {
   email: ['email', 'e-mail', 'email_address', 'work_email'],
@@ -170,15 +171,50 @@ const resolveTenantCompanyId = async (preferredCompanyId = null) => {
   return firstCompany._id;
 };
 
+const buildMetaMissingFieldsPatch = (existingLead, parsedForm, notes) => {
+  const patch = {};
+  if (parsedForm.service && !existingLead.service) patch.service = parsedForm.service;
+  if (parsedForm.budgetRange && !existingLead.budgetRange) patch.budgetRange = parsedForm.budgetRange;
+  if (parsedForm.timeline && !existingLead.timeline) patch.timeline = parsedForm.timeline;
+  if (parsedForm.projectDetails && !existingLead.projectDetails) patch.projectDetails = parsedForm.projectDetails;
+  if (parsedForm.projectDetails && !existingLead.description) patch.description = parsedForm.projectDetails;
+  if (parsedForm.formAnswers?.length && (!Array.isArray(existingLead.formAnswers) || existingLead.formAnswers.length === 0)) {
+    patch.formAnswers = parsedForm.formAnswers;
+  }
+  if (parsedForm.value > 0 && (!existingLead.value || existingLead.value === 0)) patch.value = parsedForm.value;
+  if (parsedForm.leadTemperature === 'hot' && existingLead.leadTemperature !== 'hot') {
+    patch.leadTemperature = 'hot';
+  }
+  if (notes.length > 0 && (!Array.isArray(existingLead.notes) || existingLead.notes.length === 0)) {
+    patch.notes = notes;
+  }
+  return patch;
+};
+
 const ingestMetaLeadObject = async ({ metaLead, event = {}, pageId = '', tenantCompany = null }) => {
   const effectiveLeadId = String(metaLead?.id || event?.leadgen_id || '').trim();
   if (!effectiveLeadId) return { status: 'ignored', lead: null };
-  if (await Lead.exists({ metaLeadId: effectiveLeadId })) {
+
+  const fields = Array.isArray(metaLead?.field_data) ? metaLead.field_data : [];
+  const parsedForm = parseMetaFormFields(fields);
+  const notes = buildMetaFormNotes(fields);
+
+  const existingLead = await Lead.findOne({ metaLeadId: effectiveLeadId }).select(
+    '_id tenantCompany service budgetRange timeline projectDetails description formAnswers value leadTemperature notes'
+  );
+  if (existingLead) {
+    if (tenantCompany && existingLead.tenantCompany && String(existingLead.tenantCompany) !== String(tenantCompany)) {
+      return { status: 'duplicate_meta_id', lead: null };
+    }
+    const patch = buildMetaMissingFieldsPatch(existingLead, parsedForm, notes);
+    if (Object.keys(patch).length > 0) {
+      await Lead.updateOne({ _id: existingLead._id }, { $set: patch });
+      return { status: 'enriched', lead: existingLead };
+    }
     return { status: 'duplicate_meta_id', lead: null };
   }
 
   const companyId = await resolveTenantCompanyId(tenantCompany);
-  const fields = Array.isArray(metaLead?.field_data) ? metaLead.field_data : [];
   const email = getFieldValue(fields, FIELD_ALIASES.email).toLowerCase();
   const firstName = getFieldValue(fields, FIELD_ALIASES.firstName);
   const lastName = getFieldValue(fields, FIELD_ALIASES.lastName);
@@ -186,7 +222,6 @@ const ingestMetaLeadObject = async ({ metaLead, event = {}, pageId = '', tenantC
   const phone = cleanMetaPhone(getFieldValue(fields, FIELD_ALIASES.phone));
   const company = getFieldValue(fields, FIELD_ALIASES.company);
   const industry = getFieldValue(fields, FIELD_ALIASES.industry);
-  const notes = buildMetaFormNotes(fields);
   const { intakeLeadWithRouting } = require('../utils/leadIntake');
 
   let intakeResult;
@@ -198,9 +233,18 @@ const ingestMetaLeadObject = async ({ metaLead, event = {}, pageId = '', tenantC
         phone: phone || '',
         company: company || '',
         industry: industry || '',
+        service: parsedForm.service || '',
+        budgetRange: parsedForm.budgetRange || '',
+        timeline: parsedForm.timeline || '',
+        projectDetails: parsedForm.projectDetails || '',
+        formAnswers: parsedForm.formAnswers || [],
+        description: parsedForm.projectDetails || '',
+        ...(parsedForm.value > 0 ? { value: parsedForm.value } : {}),
+        ...(parsedForm.leadTemperature ? { leadTemperature: parsedForm.leadTemperature } : {}),
         source: 'meta',
         tenantCompany: companyId,
         metaLeadId: effectiveLeadId,
+        assignedTo: null,
         metaAttribution: {
           pageId: String(pageId || event.page_id || ''),
           formId: metaLead.form_id || event.form_id,
@@ -217,6 +261,7 @@ const ingestMetaLeadObject = async ({ metaLead, event = {}, pageId = '', tenantC
       companyId,
       sourceLabel: 'Meta Ads',
       summaryNote: notes.map((n) => n.content).join(' | '),
+      skipRoundRobin: true,
     });
   } catch (err) {
     if (err?.code === 11000) {

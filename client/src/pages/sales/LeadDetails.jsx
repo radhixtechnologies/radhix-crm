@@ -853,6 +853,38 @@ const LeadDetails = () => {
                     <span className="info-value" style={{ fontFamily: 'monospace', fontSize: '11.5px', color: '#64748b' }}>{lead.metaLeadId}</span>
                   </div>
                 )}
+                {lead.service && (
+                  <div className="info-item-compact">
+                    <span className="info-label">Service</span>
+                    <span className="info-value" style={{ fontWeight: 700, color: '#3730a3' }}>{lead.service}</span>
+                  </div>
+                )}
+                {lead.budgetRange && (
+                  <div className="info-item-compact">
+                    <span className="info-label">Estimated Budget</span>
+                    <span className="info-value" style={{ fontWeight: 700, color: '#047857' }}>{lead.budgetRange}</span>
+                  </div>
+                )}
+                {lead.timeline && (
+                  <div className="info-item-compact">
+                    <span className="info-label">Start Timeline</span>
+                    <span className="info-value" style={{ fontWeight: 700, color: /immediate|urgent/i.test(lead.timeline) ? '#dc2626' : '#b45309' }}>{lead.timeline}</span>
+                  </div>
+                )}
+                {lead.projectDetails && (
+                  <div className="info-item-compact" style={{ flexDirection: 'column', alignItems: 'flex-start', gap: '3px' }}>
+                    <span className="info-label">Project Details</span>
+                    <span className="info-value" style={{ textAlign: 'left', lineHeight: 1.45 }}>{lead.projectDetails}</span>
+                  </div>
+                )}
+                {Array.isArray(lead.formAnswers) && lead.formAnswers
+                  .filter((a) => !/service|budget|when\s*do\s*you|start|timeline|tell\s*us\s*about|project/i.test(a.key || a.label || ''))
+                  .map((a, idx) => (
+                    <div key={`${a.key}-${idx}`} className="info-item-compact">
+                      <span className="info-label">{a.label}</span>
+                      <span className="info-value">{a.value}</span>
+                    </div>
+                  ))}
               </div>
             </div>
           )}

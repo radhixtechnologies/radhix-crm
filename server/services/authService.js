@@ -98,6 +98,7 @@ class AuthService {
       avatar: user.avatar,
       isActive: user.isActive,
       modulesAccess: user.modulesAccess || {},
+      permissionOverrides: user.permissionOverrides || { permissions: {}, functions: {} },
       employeeId: employee?._id || null,
       company: companyObj,
     };

@@ -250,7 +250,7 @@ const intakeLeadWithRouting = async ({
   }
 
   let roundRobinAssigned = false;
-  if (!leadFields.assignedTo && effectiveCompanyId) {
+  if (!leadFields.assignedTo && !skipRoundRobin && effectiveCompanyId) {
     const rawPin = leadFields.pincode || leadFields.zipCode || leadFields.address?.zipCode || '';
     const territory = rawPin ? await resolveTerritoryRule({ companyId: effectiveCompanyId, pincode: rawPin }).catch(() => null) : null;
     if (territory?.assignedTo) {

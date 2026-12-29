@@ -7,6 +7,10 @@ const userSchema = new mongoose.Schema({
   password: { type: String, required: true, minlength: 6, select: false },
   role: { type: String, default: 'employee' },
   modulesAccess: { type: mongoose.Schema.Types.Mixed, default: {} },
+  permissionOverrides: {
+    permissions: { type: mongoose.Schema.Types.Mixed, default: {} },
+    functions: { type: mongoose.Schema.Types.Mixed, default: {} },
+  },
   department: { type: String, default: '' },
   company: { type: mongoose.Schema.Types.ObjectId, ref: 'Company' },
   avatar: { type: String, default: '' },

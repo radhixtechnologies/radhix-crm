@@ -26,7 +26,13 @@ import '../../styles/employee/timesheets.css';
 
 const LeadList = () => {
   const navigate = useNavigate();
-  const { user, roleSlug, isAdmin } = useAuth();
+  const { user, roleSlug, isAdmin, canDo } = useAuth();
+  const canCreateLead = canDo('sales', 'create');
+  const canImportLeads = canDo('sales', 'create', 'leads_import');
+  const canExportLeads = canDo('sales', 'export', 'leads_export');
+  const canMetaSync = canDo('sales', 'view', 'meta_sync');
+  const canPowerDialer = canDo('sales', 'view', 'power_dialer');
+  const canDailyActivity = canDo('sales', 'view', 'daily_activity');
   const isSalesRep = roleSlug === 'sales_employee' ||
     (roleSlug === 'employee' && user?.department?.toLowerCase() === 'sales');
   const [board, setBoard] = useState(false);
@@ -428,12 +434,16 @@ const LeadList = () => {
           >
             Tools {toolsMenuOpen ? <FiChevronUp /> : <FiChevronDown />}
           </button>
-          <button className="btn btn-outline" onClick={() => setShowImportModal(true)} title="Import leads from Excel, CSV, or Paste Notes">
-            <FiUpload /> Import
-          </button>
-          <button className="btn btn-primary" onClick={() => navigate('/sales/leads/new')}>
-            <FiPlus /> Add Lead
-          </button>
+          {canImportLeads && (
+            <button className="btn btn-outline" onClick={() => setShowImportModal(true)} title="Import leads from Excel, CSV, or Paste Notes">
+              <FiUpload /> Import
+            </button>
+          )}
+          {canCreateLead && (
+            <button className="btn btn-primary" onClick={() => navigate('/sales/leads/new')}>
+              <FiPlus /> Add Lead
+            </button>
+          )}
           {toolsMenuOpen && (
             <>
               <div
@@ -459,14 +469,14 @@ const LeadList = () => {
                 }}
               >
                 {[
-                  { label: 'Go to Follow-ups', icon: <FiClock />, onClick: () => navigate('/sales/followups') },
-                  { label: 'Open Power Dialer', icon: <FiActivity />, onClick: () => navigate('/sales/power-dialer') },
-                  { label: 'Daily Activity Log', icon: <FiActivity />, onClick: () => navigate('/sales/daily-activity') },
-                  { label: 'Sales Flow Guide', icon: <FiTarget />, onClick: () => navigate('/sales/workflow') },
-                  { label: 'Meta Ads Sync', icon: <FaFacebook color="#1877f2" />, onClick: () => setShowMetaModal(true) },
-                  { label: 'Justdial Sync', icon: <FiUsers color="#d97706" />, onClick: () => setShowJustdialModal(true) },
-                  { label: exporting ? 'Exporting CSV...' : 'Export Leads CSV', icon: <FiDownload />, onClick: handleExportCsv, disabled: exporting },
-                ].map((item) => (
+                  { label: 'Go to Follow-ups', icon: <FiClock />, onClick: () => navigate('/sales/followups'), show: true },
+                  { label: 'Open Power Dialer', icon: <FiActivity />, onClick: () => navigate('/sales/power-dialer'), show: canPowerDialer },
+                  { label: 'Daily Activity Log', icon: <FiActivity />, onClick: () => navigate('/sales/daily-activity'), show: canDailyActivity },
+                  { label: 'Sales Flow Guide', icon: <FiTarget />, onClick: () => navigate('/sales/workflow'), show: true },
+                  { label: 'Meta Ads Sync', icon: <FaFacebook color="#1877f2" />, onClick: () => setShowMetaModal(true), show: canMetaSync },
+                  { label: 'Justdial Sync', icon: <FiUsers color="#d97706" />, onClick: () => setShowJustdialModal(true), show: canMetaSync },
+                  { label: exporting ? 'Exporting CSV...' : 'Export Leads CSV', icon: <FiDownload />, onClick: handleExportCsv, disabled: exporting, show: canExportLeads },
+                ].filter((item) => item.show).map((item) => (
                   <button
                     key={item.label}
                     type="button"

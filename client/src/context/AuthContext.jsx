@@ -354,6 +354,30 @@ export const AuthProvider = ({ children }) => {
     return canAccessModule(module);
   };
 
+  // Granular Action & Sub-Function Permission Check (matches backend resolveEffectivePermission)
+  const canDo = (moduleName, action, fnKey = null) => {
+    if (!user) return false;
+    if (getUserRoleSlug() === 'super_admin') return true;
+    if (moduleName && !canAccessModule(moduleName)) return false;
+
+    const overrides = user.permissionOverrides || {};
+    const rolePerms = (user.role && typeof user.role === 'object' && user.role.permissions) || {};
+
+    if (fnKey && typeof overrides?.functions?.[fnKey] === 'boolean') {
+      return overrides.functions[fnKey];
+    }
+    if (moduleName && action && typeof overrides?.permissions?.[moduleName]?.[action] === 'boolean') {
+      return overrides.permissions[moduleName][action];
+    }
+    if (fnKey && typeof rolePerms?._functions?.[fnKey] === 'boolean') {
+      return rolePerms._functions[fnKey];
+    }
+    if (moduleName && action && typeof rolePerms?.[moduleName]?.[action] === 'boolean') {
+      return rolePerms[moduleName][action];
+    }
+    return true;
+  };
+
   return (
     <AuthContext.Provider
       value={{
@@ -375,6 +399,7 @@ export const AuthProvider = ({ children }) => {
         canAccessModule,
         hasFullModuleAccess,
         hasModuleAccess, // Legacy support
+        canDo,
       }}
     >
       {children}
