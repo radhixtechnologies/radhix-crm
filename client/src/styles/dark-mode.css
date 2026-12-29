@@ -1,0 +1,1303 @@
+/* ============================================================================
+   GLOBAL DARK MODE CONTRAST & READABILITY FIX
+   Imported after workspace.css so dark mode keeps crisp contrast across all
+   legacy CSS modules, lazy-loaded pages, React inline styles, charts, and
+   form controls without altering light mode or print/receipt documents.
+   ============================================================================ */
+
+/* 1. Define missing CSS custom properties (prevents light fallbacks in dark mode) */
+:root {
+  --bg: #f8fafc;
+  --bg-primary: #ffffff;
+  --bg-secondary: #f8fafc;
+  --bg-tertiary: #f1f5f9;
+  --bg-subtle: #f1f5f9;
+  --bg-hover: #f1f5f9;
+  --bg-input: #ffffff;
+  --card-bg: #ffffff;
+  --input-bg: #ffffff;
+  --primary-color-dark: #4338ca;
+  --danger-color: #dc2626;
+  --ws-shadow: 0 2px 10px rgba(15, 23, 42, 0.06);
+  --success-dark: #047857;
+  --success-light: #ecfdf5;
+  --warning-light: #fffbeb;
+  --warning-text: #92400e;
+  --info-light: #eff6ff;
+  --info-text: #1d4ed8;
+  --error-light: #fef2f2;
+  --error-text: #991b1b;
+  --evt-default-bg: #f1f5f9;
+  --evt-call-bg: #ecfdf5;
+  --evt-email-bg: #eff6ff;
+  --evt-meeting-bg: #f5f3ff;
+  --evt-followup-bg: #fffbeb;
+}
+
+:root[data-theme='dark'],
+:root.dark,
+[data-theme='dark'],
+.dark {
+  color-scheme: dark;
+  --bg: #0b1120;
+  --bg-primary: #0f172a;
+  --bg-secondary: #111c33;
+  --bg-tertiary: #17233b;
+  --bg-subtle: #18233a;
+  --bg-hover: #1e293b;
+  --bg-input: #162033;
+  --card-bg: #111c33;
+  --input-bg: #162033;
+  --primary-color-dark: #6366f1;
+  --danger-color: #f87171;
+  --ws-shadow: 0 4px 16px rgba(2, 6, 23, 0.45);
+  --success-dark: #34d399;
+  --success-light: rgba(16, 185, 129, 0.16);
+  --warning-light: rgba(245, 158, 11, 0.16);
+  --warning-text: #fcd34d;
+  --info-light: rgba(59, 130, 246, 0.16);
+  --info-text: #93c5fd;
+  --error-light: rgba(239, 68, 68, 0.16);
+  --error-text: #fca5a5;
+  --evt-default-bg: #1e293b;
+  --evt-call-bg: rgba(16, 185, 129, 0.18);
+  --evt-email-bg: rgba(59, 130, 246, 0.18);
+  --evt-meeting-bg: rgba(139, 92, 246, 0.2);
+  --evt-followup-bg: rgba(245, 158, 11, 0.18);
+  --text-primary: #f8fafc;
+  --text-secondary: #cbd5e1;
+  --text-muted: #94a3b8;
+  --text-tertiary: #94a3b8;
+  --border: #243249;
+  --border-light: rgba(255, 255, 255, 0.09);
+  --border-heavy: rgba(255, 255, 255, 0.18);
+  --surface: #111c33;
+  --surface-hover: #1a2742;
+}
+
+@media screen {
+  /* 2. Base text & headings legibility inside dashboard AND portaled modals/drawers */
+  [data-theme='dark'] :is(.main-content, .modal-overlay, .modal-content, .pro-modal, [role='dialog'], .drawer) :is(h1, h2, h3, h4, h5, h6):not(.thermal-receipt *, .invoice-paper *, .quotation-paper *, .proposal-paper *, [data-keep-light] *),
+  .dark :is(.main-content, .modal-overlay, .modal-content, .pro-modal, [role='dialog'], .drawer) :is(h1, h2, h3, h4, h5, h6):not(.thermal-receipt *, .invoice-paper *, .quotation-paper *, .proposal-paper *, [data-keep-light] *) {
+    color: #f8fafc;
+  }
+
+  [data-theme='dark'] :is(.main-content, .modal-overlay, .modal-content, .pro-modal, [role='dialog'], .drawer) :is(label, th, strong, dt):not(.thermal-receipt *, .invoice-paper *, .quotation-paper *, .proposal-paper *, [data-keep-light] *),
+  .dark :is(.main-content, .modal-overlay, .modal-content, .pro-modal, [role='dialog'], .drawer) :is(label, th, strong, dt):not(.thermal-receipt *, .invoice-paper *, .quotation-paper *, .proposal-paper *, [data-keep-light] *) {
+    color: #e2e8f0;
+  }
+
+  [data-theme='dark'] :is(.main-content, .modal-overlay, .modal-content, .pro-modal, [role='dialog'], .drawer) :is(p, li):not(.thermal-receipt *, .invoice-paper *, .quotation-paper *, .proposal-paper *, [data-keep-light] *),
+  .dark :is(.main-content, .modal-overlay, .modal-content, .pro-modal, [role='dialog'], .drawer) :is(p, li):not(.thermal-receipt *, .invoice-paper *, .quotation-paper *, .proposal-paper *, [data-keep-light] *) {
+    color: #cbd5e1;
+  }
+
+  [data-theme='dark'] :is(.main-content, .modal-overlay, .modal-content, .pro-modal, [role='dialog'], .drawer) td:not(.thermal-receipt *, .invoice-paper *, .quotation-paper *, .proposal-paper *, [data-keep-light] *),
+  .dark :is(.main-content, .modal-overlay, .modal-content, .pro-modal, [role='dialog'], .drawer) td:not(.thermal-receipt *, .invoice-paper *, .quotation-paper *, .proposal-paper *, [data-keep-light] *) {
+    color: #e2e8f0;
+    border-color: #23324d;
+  }
+
+  /* 3. Native form controls, dropdowns, date pickers & placeholders (!important beats inline white) */
+  [data-theme='dark'] :is(input, select, textarea):not([type='checkbox'], [type='radio'], [type='range'], [type='color'], .thermal-receipt *, .invoice-paper *, .quotation-paper *, .proposal-paper *, [data-keep-light] *),
+  .dark :is(input, select, textarea):not([type='checkbox'], [type='radio'], [type='range'], [type='color'], .thermal-receipt *, .invoice-paper *, .quotation-paper *, .proposal-paper *, [data-keep-light] *) {
+    background-color: #162033 !important;
+    background-image: none !important;
+    color: #f8fafc !important;
+    border-color: #334155 !important;
+    color-scheme: dark;
+  }
+
+  [data-theme='dark'] :is(input, textarea)::placeholder,
+  .dark :is(input, textarea)::placeholder {
+    color: #94a3b8 !important;
+    opacity: 1;
+  }
+
+  [data-theme='dark'] select option,
+  [data-theme='dark'] select optgroup,
+  .dark select option,
+  .dark select optgroup {
+    background-color: #111c33 !important;
+    color: #f8fafc !important;
+  }
+
+  /* 4. Tailwind-style utility classes used in a handful of shared components */
+  [data-theme='dark'] .bg-white, .dark .bg-white { background-color: #111c33 !important; }
+  [data-theme='dark'] .bg-slate-50, [data-theme='dark'] .bg-gray-50, .dark .bg-slate-50, .dark .bg-gray-50 { background-color: #162033 !important; }
+  [data-theme='dark'] .bg-slate-100, [data-theme='dark'] .bg-gray-100, .dark .bg-slate-100, .dark .bg-gray-100 { background-color: #1e293b !important; }
+  [data-theme='dark'] :is(.text-slate-900, .text-gray-900, .text-slate-800, .text-gray-800),
+  .dark :is(.text-slate-900, .text-gray-900, .text-slate-800, .text-gray-800) { color: #f8fafc !important; }
+  [data-theme='dark'] :is(.text-slate-700, .text-gray-700, .text-slate-600, .text-gray-600),
+  .dark :is(.text-slate-700, .text-gray-700, .text-slate-600, .text-gray-600) { color: #cbd5e1 !important; }
+  [data-theme='dark'] :is(.text-slate-500, .text-gray-500),
+  .dark :is(.text-slate-500, .text-gray-500) { color: #94a3b8 !important; }
+
+  /* 5. Feature CSS classes lacking dark-mode text color */
+[data-theme='dark'] .view-option:not(.active):hover, .dark .view-option:not(.active):hover,
+[data-theme='dark'] .cell-date, .dark .cell-date,
+[data-theme='dark'] .day-number-large, .dark .day-number-large,
+[data-theme='dark'] .event-name, .dark .event-name,
+[data-theme='dark'] .event-detail, .dark .event-detail,
+[data-theme='dark'] .tab-item:hover, .dark .tab-item:hover,
+[data-theme='dark'] .contact-form-page-wrapper .btn-back, .dark .contact-form-page-wrapper .btn-back,
+[data-theme='dark'] .contact-form-page-wrapper .btn-back svg, .dark .contact-form-page-wrapper .btn-back svg,
+[data-theme='dark'] .contact-form .section-title, .dark .contact-form .section-title,
+[data-theme='dark'] .contact-form label, .dark .contact-form label,
+[data-theme='dark'] .contact-form .form-input, .dark .contact-form .form-input,
+[data-theme='dark'] .contact-form .form-select, .dark .contact-form .form-select,
+[data-theme='dark'] .contact-form .form-select option, .dark .contact-form .form-select option,
+[data-theme='dark'] .chart-title, .dark .chart-title,
+[data-theme='dark'] .section-header, .dark .section-header,
+[data-theme='dark'] .employee-card .btn-secondary:hover, .dark .employee-card .btn-secondary:hover,
+[data-theme='dark'] .invoice-status-badge.badge-secondary, .dark .invoice-status-badge.badge-secondary,
+[data-theme='dark'] .header-left h1, .dark .header-left h1,
+[data-theme='dark'] .info-card h3, .dark .info-card h3,
+[data-theme='dark'] .info-row .value, .dark .info-row .value,
+[data-theme='dark'] .transaction-details h3, .dark .transaction-details h3,
+[data-theme='dark'] .detail-value, .dark .detail-value,
+[data-theme='dark'] .notes-section h3, .dark .notes-section h3,
+[data-theme='dark'] .refund-info h3, .dark .refund-info h3,
+[data-theme='dark'] .modal-header h2, .dark .modal-header h2,
+[data-theme='dark'] .modal-close:hover, .dark .modal-close:hover,
+[data-theme='dark'] .form-group label, .dark .form-group label,
+[data-theme='dark'] .stat-content h3, .dark .stat-content h3,
+[data-theme='dark'] .payments-table td, .dark .payments-table td,
+[data-theme='dark'] .timeline-label, .dark .timeline-label,
+[data-theme='dark'] .line-items-section h3, .dark .line-items-section h3,
+[data-theme='dark'] .line-items-table td, .dark .line-items-table td,
+[data-theme='dark'] .info-section h3, .dark .info-section h3,
+[data-theme='dark'] .address-card h3, .dark .address-card h3,
+[data-theme='dark'] .quotes-table td, .dark .quotes-table td,
+[data-theme='dark'] .page-header h1, .dark .page-header h1,
+[data-theme='dark'] .form-section h3, .dark .form-section h3,
+[data-theme='dark'] .detail-row .value, .dark .detail-row .value,
+[data-theme='dark'] .section-title, .dark .section-title,
+[data-theme='dark'] .subsection-header h3, .dark .subsection-header h3,
+[data-theme='dark'] .btn-sm, .dark .btn-sm,
+[data-theme='dark'] .summary-section .section-title, .dark .summary-section .section-title,
+[data-theme='dark'] .summary-value, .dark .summary-value,
+[data-theme='dark'] .btn-back, .dark .btn-back,
+[data-theme='dark'] .page-title, .dark .page-title,
+[data-theme='dark'] .search-bar input, .dark .search-bar input,
+[data-theme='dark'] .form-select, .dark .form-select,
+[data-theme='dark'] .empty-state h3, .dark .empty-state h3,
+[data-theme='dark'] .employee-info h3, .dark .employee-info h3,
+[data-theme='dark'] .form-label, .dark .form-label,
+[data-theme='dark'] .form-input-modern, .dark .form-input-modern,
+[data-theme='dark'] .form-select-modern, .dark .form-select-modern,
+[data-theme='dark'] .btn-secondary, .dark .btn-secondary,
+[data-theme='dark'] .btn-cancel, .dark .btn-cancel,
+[data-theme='dark'] .card-title, .dark .card-title,
+[data-theme='dark'] .info-value, .dark .info-value,
+[data-theme='dark'] .component-value, .dark .component-value,
+[data-theme='dark'] .item-name, .dark .item-name,
+[data-theme='dark'] .item-amount, .dark .item-amount,
+[data-theme='dark'] .employee-info-box .info-value, .dark .employee-info-box .info-value,
+[data-theme='dark'] .preview-value, .dark .preview-value,
+[data-theme='dark'] .section-subheader h3, .dark .section-subheader h3,
+[data-theme='dark'] .tax-header-content h1, .dark .tax-header-content h1,
+[data-theme='dark'] .search-input, .dark .search-input,
+[data-theme='dark'] .btn-filter-toggle, .dark .btn-filter-toggle,
+[data-theme='dark'] .filter-select, .dark .filter-select,
+[data-theme='dark'] .employee-name, .dark .employee-name,
+[data-theme='dark'] .employee-table th, .dark .employee-table th,
+[data-theme='dark'] .employee-table td, .dark .employee-table td,
+[data-theme='dark'] .employee-info-cell .employee-name, .dark .employee-info-cell .employee-name,
+[data-theme='dark'] .contact-text, .dark .contact-text,
+[data-theme='dark'] .table-actions .btn-sm.btn-secondary, .dark .table-actions .btn-sm.btn-secondary,
+[data-theme='dark'] .modal-content h3, .dark .modal-content h3,
+[data-theme='dark'] .modal-content p, .dark .modal-content p,
+[data-theme='dark'] .modal-content p strong, .dark .modal-content p strong,
+[data-theme='dark'] .policy-list-header h1, .dark .policy-list-header h1,
+[data-theme='dark'] .stat-value, .dark .stat-value,
+[data-theme='dark'] .toolbar-search input, .dark .toolbar-search input,
+[data-theme='dark'] .filter-toggle-btn, .dark .filter-toggle-btn,
+[data-theme='dark'] .btn-sm-secondary, .dark .btn-sm-secondary,
+[data-theme='dark'] .policy-card-header h3, .dark .policy-card-header h3,
+[data-theme='dark'] .btn-back-clean:hover, .dark .btn-back-clean:hover,
+[data-theme='dark'] .header-title-row h1, .dark .header-title-row h1,
+[data-theme='dark'] .tab-btn-clean:hover, .dark .tab-btn-clean:hover,
+[data-theme='dark'] .policy-intro h3, .dark .policy-intro h3,
+[data-theme='dark'] .policy-intro p, .dark .policy-intro p,
+[data-theme='dark'] .policy-body-html, .dark .policy-body-html,
+[data-theme='dark'] .policy-body-html h2, .dark .policy-body-html h2,
+[data-theme='dark'] .tag-clean, .dark .tag-clean,
+[data-theme='dark'] .sidebar-card h3, .dark .sidebar-card h3,
+[data-theme='dark'] .file-info .name, .dark .file-info .name,
+[data-theme='dark'] .stat-number, .dark .stat-number,
+[data-theme='dark'] .stat-label, .dark .stat-label,
+[data-theme='dark'] .filter-select:focus, .dark .filter-select:focus,
+[data-theme='dark'] .filter-select:hover, .dark .filter-select:hover,
+[data-theme='dark'] .search-input:focus, .dark .search-input:focus,
+[data-theme='dark'] .search-input:hover, .dark .search-input:hover,
+[data-theme='dark'] .filter-group .form-select, .dark .filter-group .form-select,
+[data-theme='dark'] .btn-clear-filters:hover, .dark .btn-clear-filters:hover,
+[data-theme='dark'] .job-title, .dark .job-title,
+[data-theme='dark'] .job-info-row strong, .dark .job-info-row strong,
+[data-theme='dark'] .job-description, .dark .job-description,
+[data-theme='dark'] .btn-sm.btn-secondary, .dark .btn-sm.btn-secondary,
+[data-theme='dark'] .applicants-table th, .dark .applicants-table th,
+[data-theme='dark'] .applicants-table td, .dark .applicants-table td,
+[data-theme='dark'] .job-info-card h3, .dark .job-info-card h3,
+[data-theme='dark'] .job-description-card h3, .dark .job-description-card h3,
+[data-theme='dark'] .applicant-info-card h3, .dark .applicant-info-card h3,
+[data-theme='dark'] .applicant-actions-card h3, .dark .applicant-actions-card h3,
+[data-theme='dark'] .cover-letter-card h3, .dark .cover-letter-card h3,
+[data-theme='dark'] .interviews-section h3, .dark .interviews-section h3,
+[data-theme='dark'] .info-item strong, .dark .info-item strong,
+[data-theme='dark'] .status-select, .dark .status-select,
+[data-theme='dark'] .section-header h2, .dark .section-header h2,
+[data-theme='dark'] .job-title-large, .dark .job-title-large,
+[data-theme='dark'] .meta-card-value, .dark .meta-card-value,
+[data-theme='dark'] .section-heading, .dark .section-heading,
+[data-theme='dark'] .description-content, .dark .description-content,
+[data-theme='dark'] .description-content h4, .dark .description-content h4,
+[data-theme='dark'] .tab-btn:hover, .dark .tab-btn:hover,
+[data-theme='dark'] .compact-title, .dark .compact-title,
+[data-theme='dark'] .filter-btn, .dark .filter-btn,
+[data-theme='dark'] .filter-btn:hover, .dark .filter-btn:hover,
+[data-theme='dark'] .sidebar-card-title, .dark .sidebar-card-title,
+[data-theme='dark'] .info-list-item, .dark .info-list-item,
+[data-theme='dark'] .sidebar-action-btn, .dark .sidebar-action-btn,
+[data-theme='dark'] .sidebar-action-btn:hover, .dark .sidebar-action-btn:hover,
+[data-theme='dark'] .score-value, .dark .score-value,
+[data-theme='dark'] .employee-details h1, .dark .employee-details h1,
+[data-theme='dark'] .employee-secondary strong, .dark .employee-secondary strong,
+[data-theme='dark'] .skill-name-section h3, .dark .skill-name-section h3,
+[data-theme='dark'] .icon-btn:hover, .dark .icon-btn:hover,
+[data-theme='dark'] .gap-levels strong, .dark .gap-levels strong,
+[data-theme='dark'] .cert-info strong, .dark .cert-info strong,
+[data-theme='dark'] .skill-card-header h3, .dark .skill-card-header h3,
+[data-theme='dark'] .metric-value, .dark .metric-value,
+[data-theme='dark'] .skill-matrix-header h1, .dark .skill-matrix-header h1,
+[data-theme='dark'] .skill-matrix-card-header h3, .dark .skill-matrix-card-header h3,
+[data-theme='dark'] .btn-skill-secondary, .dark .btn-skill-secondary,
+[data-theme='dark'] .login-card-header h2, .dark .login-card-header h2,
+[data-theme='dark'] .login-field label, .dark .login-field label,
+[data-theme='dark'] .login-input-wrap input, .dark .login-input-wrap input,
+[data-theme='dark'] .login-eye-btn:hover, .dark .login-eye-btn:hover,
+[data-theme='dark'] .login-remember-label, .dark .login-remember-label,
+[data-theme='dark'] .login-2fa-box input, .dark .login-2fa-box input,
+[data-theme='dark'] .login-card-footer, .dark .login-card-footer,
+[data-theme='dark'] .segment-list-page .segment-type-filter, .dark .segment-list-page .segment-type-filter,
+[data-theme='dark'] .segment-list-page .segment-type-filter option, .dark .segment-list-page .segment-type-filter option,
+[data-theme='dark'] .filter-panel-overlay label, .dark .filter-panel-overlay label,
+[data-theme='dark'] .filter-panel-overlay select, .dark .filter-panel-overlay select,
+[data-theme='dark'] .filter-panel-overlay input[type="text"], .dark .filter-panel-overlay input[type="text"],
+[data-theme='dark'] .filter-panel-overlay input[type="date"], .dark .filter-panel-overlay input[type="date"],
+[data-theme='dark'] .filter-panel-overlay input[type="number"], .dark .filter-panel-overlay input[type="number"],
+[data-theme='dark'] .pro-hero-title, .dark .pro-hero-title,
+[data-theme='dark'] .pro-btn-ghost, .dark .pro-btn-ghost,
+[data-theme='dark'] .pro-kpi-val, .dark .pro-kpi-val,
+[data-theme='dark'] .pro-kpi-value, .dark .pro-kpi-value,
+[data-theme='dark'] .pro-tab, .dark .pro-tab,
+[data-theme='dark'] .pro-tab:hover, .dark .pro-tab:hover,
+[data-theme='dark'] .pro-table td, .dark .pro-table td,
+[data-theme='dark'] .pro-input, .dark .pro-input,
+[data-theme='dark'] .pro-select, .dark .pro-select,
+[data-theme='dark'] .pro-textarea, .dark .pro-textarea,
+[data-theme='dark'] .pro-field label, .dark .pro-field label,
+[data-theme='dark'] .pro-modal-head h3, .dark .pro-modal-head h3,
+[data-theme='dark'] .re-floor-label, .dark .re-floor-label,
+[data-theme='dark'] .quotation-form-header h2, .dark .quotation-form-header h2,
+[data-theme='dark'] .quotation-section h3, .dark .quotation-section h3,
+[data-theme='dark'] .line-items-table th, .dark .line-items-table th,
+[data-theme='dark'] .line-total, .dark .line-total,
+[data-theme='dark'] .summary-row, .dark .summary-row,
+[data-theme='dark'] .summary-row span:last-child, .dark .summary-row span:last-child,
+[data-theme='dark'] .btn-secondary:hover:not(:disabled), .dark .btn-secondary:hover:not(:disabled),
+[data-theme='dark'] .quotation-table th, .dark .quotation-table th,
+[data-theme='dark'] .modal-title, .dark .modal-title,
+[data-theme='dark'] .modal-close-btn:hover, .dark .modal-close-btn:hover,
+[data-theme='dark'] .call-idle-state h3, .dark .call-idle-state h3,
+[data-theme='dark'] .call-calling-state h3, .dark .call-calling-state h3,
+[data-theme='dark'] .call-active-state h3, .dark .call-active-state h3,
+[data-theme='dark'] .btn-call-cancel, .dark .btn-call-cancel,
+[data-theme='dark'] .call-ended-state h3, .dark .call-ended-state h3,
+[data-theme='dark'] .form-group-checkbox label, .dark .form-group-checkbox label,
+[data-theme='dark'] .message-other .message-bubble, .dark .message-other .message-bubble,
+[data-theme='dark'] .chat-input, .dark .chat-input,
+[data-theme='dark'] .chat-empty-state svg, .dark .chat-empty-state svg,
+[data-theme='dark'] .chat-input-container, .dark .chat-input-container,
+[data-theme='dark'] .clm-mode-section h3, .dark .clm-mode-section h3,
+[data-theme='dark'] .clm-mode-card, .dark .clm-mode-card,
+[data-theme='dark'] .clm-field input, .dark .clm-field input,
+[data-theme='dark'] .clm-field select, .dark .clm-field select,
+[data-theme='dark'] .clm-field textarea, .dark .clm-field textarea,
+[data-theme='dark'] .header-text h2, .dark .header-text h2,
+[data-theme='dark'] .btn-close:hover, .dark .btn-close:hover,
+[data-theme='dark'] .lead-summary-card h3, .dark .lead-summary-card h3,
+[data-theme='dark'] .summary-item .value, .dark .summary-item .value,
+[data-theme='dark'] .conversion-process h3, .dark .conversion-process h3,
+[data-theme='dark'] .step-content h4, .dark .step-content h4,
+[data-theme='dark'] .deals-table td, .dark .deals-table td,
+[data-theme='dark'] .deal-name, .dark .deal-name,
+[data-theme='dark'] .document-title-input, .dark .document-title-input,
+[data-theme='dark'] .card-header h3, .dark .card-header h3,
+[data-theme='dark'] .form-input, .dark .form-input,
+[data-theme='dark'] .form-textarea, .dark .form-textarea,
+[data-theme='dark'] .grand-total, .dark .grand-total,
+[data-theme='dark'] .btn-icon-text, .dark .btn-icon-text,
+[data-theme='dark'] .email-actions-bar, .dark .email-actions-bar,
+[data-theme='dark'] .modal-footer, .dark .modal-footer,
+[data-theme='dark'] .pulse-copy h2, .dark .pulse-copy h2,
+[data-theme='dark'] .pulse-meta-item, .dark .pulse-meta-item,
+[data-theme='dark'] .employee-tracker-title, .dark .employee-tracker-title,
+[data-theme='dark'] .employee-tracker-pill, .dark .employee-tracker-pill,
+[data-theme='dark'] .column-title, .dark .column-title,
+[data-theme='dark'] .header-tab-btn:hover, .dark .header-tab-btn:hover,
+[data-theme='dark'] .step-heading, .dark .step-heading,
+[data-theme='dark'] .form-group input, .dark .form-group input,
+[data-theme='dark'] .form-group select, .dark .form-group select,
+[data-theme='dark'] .form-group textarea, .dark .form-group textarea,
+[data-theme='dark'] .checkbox-label, .dark .checkbox-label,
+[data-theme='dark'] .proposal-pricing-section .section-title, .dark .proposal-pricing-section .section-title,
+[data-theme='dark'] .form-label-primary, .dark .form-label-primary,
+[data-theme='dark'] .line-items-table th.col-amount, .dark .line-items-table th.col-amount,
+[data-theme='dark'] .line-items-table td.col-amount, .dark .line-items-table td.col-amount,
+[data-theme='dark'] .form-group-inline .form-label, .dark .form-group-inline .form-label,
+[data-theme='dark'] .form-input-small, .dark .form-input-small,
+[data-theme='dark'] .summary-row.summary-total .summary-label, .dark .summary-row.summary-total .summary-label,
+[data-theme='dark'] .file-upload-label, .dark .file-upload-label,
+[data-theme='dark'] .file-name, .dark .file-name,
+[data-theme='dark'] .pricing-card h4, .dark .pricing-card h4,
+[data-theme='dark'] .payment-card h4, .dark .payment-card h4,
+[data-theme='dark'] .pricing-row, .dark .pricing-row,
+[data-theme='dark'] .pricing-row.grand-total, .dark .pricing-row.grand-total,
+[data-theme='dark'] .form-group-inline label, .dark .form-group-inline label,
+[data-theme='dark'] .milestones-section h5, .dark .milestones-section h5,
+[data-theme='dark'] .header-content h1, .dark .header-content h1,
+[data-theme='dark'] .product-number, .dark .product-number,
+[data-theme='dark'] .summary-row.total-row .summary-label, .dark .summary-row.total-row .summary-label {
+    color: #eef4ff;
+  }
+
+  /* Explicit high-contrast badge & ghost button states */
+  [data-theme='dark'] :is(.tax-btn-white, .report-btn-white, .btn-outline, .btn-secondary, .btn-cancel, .btn-back, .btn-sm-secondary, .btn-skill-secondary, .ms-btn-secondary),
+  .dark :is(.tax-btn-white, .report-btn-white, .btn-outline, .btn-secondary, .btn-cancel, .btn-back, .btn-sm-secondary, .btn-skill-secondary, .ms-btn-secondary) {
+    background-color: #1a2742;
+    background-image: none !important;
+    color: #e2e8f0;
+    border-color: #334155;
+  }
+
+  [data-theme='dark'] :is(.status-draft, .status-superseded, .status-closed, .pro-badge.slate, .pro-badge-neutral),
+  .dark :is(.status-draft, .status-superseded, .status-closed, .pro-badge.slate, .pro-badge-neutral) {
+    background-color: #1e293b;
+    color: #e2e8f0;
+    border-color: #334155;
+  }
+
+  /* 6. Feature CSS classes lacking dark-mode light backgrounds */
+[data-theme='dark'] .calendar-container, .dark .calendar-container,
+[data-theme='dark'] .nav-arrow, .dark .nav-arrow,
+[data-theme='dark'] .nav-arrow:hover, .dark .nav-arrow:hover,
+[data-theme='dark'] .view-switcher, .dark .view-switcher,
+[data-theme='dark'] .month-weekdays, .dark .month-weekdays,
+[data-theme='dark'] .weekday-label, .dark .weekday-label,
+[data-theme='dark'] .month-cell, .dark .month-cell,
+[data-theme='dark'] .month-cell:hover, .dark .month-cell:hover,
+[data-theme='dark'] .month-cell.is-today, .dark .month-cell.is-today,
+[data-theme='dark'] .time-header-cell, .dark .time-header-cell,
+[data-theme='dark'] .day-header-cell, .dark .day-header-cell,
+[data-theme='dark'] .day-header-cell:hover, .dark .day-header-cell:hover,
+[data-theme='dark'] .day-header-cell.is-today, .dark .day-header-cell.is-today,
+[data-theme='dark'] .time-column-modern, .dark .time-column-modern,
+[data-theme='dark'] .day-column-modern, .dark .day-column-modern,
+[data-theme='dark'] .day-view-modern, .dark .day-view-modern,
+[data-theme='dark'] .day-view-grid, .dark .day-view-grid,
+[data-theme='dark'] .time-sidebar, .dark .time-sidebar,
+[data-theme='dark'] .hour-label, .dark .hour-label,
+[data-theme='dark'] .day-schedule, .dark .day-schedule,
+[data-theme='dark'] .btn-filter, .dark .btn-filter,
+[data-theme='dark'] .filter-panel-content, .dark .filter-panel-content,
+[data-theme='dark'] .filter-input-date, .dark .filter-input-date,
+[data-theme='dark'] .filter-select, .dark .filter-select,
+[data-theme='dark'] .toggle-button, .dark .toggle-button,
+[data-theme='dark'] .calendar-card-container, .dark .calendar-card-container,
+[data-theme='dark'] .filter-dropdown:hover, .dark .filter-dropdown:hover,
+[data-theme='dark'] .contact-form-page-wrapper .btn-back, .dark .contact-form-page-wrapper .btn-back,
+[data-theme='dark'] .contact-form-page-wrapper .btn-back:hover, .dark .contact-form-page-wrapper .btn-back:hover,
+[data-theme='dark'] .contact-form, .dark .contact-form,
+[data-theme='dark'] .contact-form .form-input, .dark .contact-form .form-input,
+[data-theme='dark'] .contact-form .form-select, .dark .contact-form .form-select,
+[data-theme='dark'] .contact-form .form-input:focus, .dark .contact-form .form-input:focus,
+[data-theme='dark'] .contact-form .form-select:focus, .dark .contact-form .form-select:focus,
+[data-theme='dark'] .contact-form .form-select option, .dark .contact-form .form-select option,
+[data-theme='dark'] .contact-form .btn-secondary, .dark .contact-form .btn-secondary,
+[data-theme='dark'] .contact-form .btn-secondary:hover, .dark .contact-form .btn-secondary:hover,
+[data-theme='dark'] .chart-wrapper, .dark .chart-wrapper,
+[data-theme='dark'] .sa-btn-xs:hover, .dark .sa-btn-xs:hover,
+[data-theme='dark'] .sa-preset-btn:hover, .dark .sa-preset-btn:hover,
+[data-theme='dark'] .kpi-card, .dark .kpi-card,
+[data-theme='dark'] .ep-table th, .dark .ep-table th,
+[data-theme='dark'] .attendance-list-page, .dark .attendance-list-page,
+[data-theme='dark'] .status-badge-lg.inactive, .dark .status-badge-lg.inactive,
+[data-theme='dark'] .btn-action-lg, .dark .btn-action-lg,
+[data-theme='dark'] .btn-action-lg:disabled, .dark .btn-action-lg:disabled,
+[data-theme='dark'] .date-range-picker, .dark .date-range-picker,
+[data-theme='dark'] .modern-table th, .dark .modern-table th,
+[data-theme='dark'] .modern-table tr:hover, .dark .modern-table tr:hover,
+[data-theme='dark'] .employee-card .btn-secondary:hover, .dark .employee-card .btn-secondary:hover,
+[data-theme='dark'] .status-inactive, .dark .status-inactive,
+[data-theme='dark'] .btn-outline-sm, .dark .btn-outline-sm,
+[data-theme='dark'] .import-export-section, .dark .import-export-section,
+[data-theme='dark'] .failed-item, .dark .failed-item,
+[data-theme='dark'] .success-item, .dark .success-item,
+[data-theme='dark'] .instructions-section, .dark .instructions-section,
+[data-theme='dark'] .preview-table, .dark .preview-table,
+[data-theme='dark'] .import-logs-table table, .dark .import-logs-table table,
+[data-theme='dark'] .leavebalance-list-page, .dark .leavebalance-list-page,
+[data-theme='dark'] .toolbar-search input, .dark .toolbar-search input,
+[data-theme='dark'] .toolbar-search input:focus, .dark .toolbar-search input:focus,
+[data-theme='dark'] .toolbar-select select, .dark .toolbar-select select,
+[data-theme='dark'] .filter-panel-overlay, .dark .filter-panel-overlay,
+[data-theme='dark'] .leaves-list-page, .dark .leaves-list-page,
+[data-theme='dark'] .toolbar-date-compact, .dark .toolbar-date-compact,
+[data-theme='dark'] .btn-outline:hover, .dark .btn-outline:hover,
+[data-theme='dark'] .reimbursements-list-page, .dark .reimbursements-list-page,
+[data-theme='dark'] .salary-slips-list-page, .dark .salary-slips-list-page,
+[data-theme='dark'] .salary-slip-card .card-header, .dark .salary-slip-card .card-header,
+[data-theme='dark'] .statistics-filters, .dark .statistics-filters,
+[data-theme='dark'] .filter-group select, .dark .filter-group select,
+[data-theme='dark'] .stat-card, .dark .stat-card,
+[data-theme='dark'] .statistics-section, .dark .statistics-section,
+[data-theme='dark'] .tasks-list-page, .dark .tasks-list-page,
+[data-theme='dark'] .timesheets-list-page, .dark .timesheets-list-page,
+[data-theme='dark'] .btn-outline, .dark .btn-outline,
+[data-theme='dark'] .form-section, .dark .form-section,
+[data-theme='dark'] .form-input-modern, .dark .form-input-modern,
+[data-theme='dark'] .form-select-modern, .dark .form-select-modern,
+[data-theme='dark'] .form-textarea-modern, .dark .form-textarea-modern,
+[data-theme='dark'] .summary-row.summary-total, .dark .summary-row.summary-total,
+[data-theme='dark'] .file-upload-area-modern:hover, .dark .file-upload-area-modern:hover,
+[data-theme='dark'] .btn-action, .dark .btn-action,
+[data-theme='dark'] .btn-cancel, .dark .btn-cancel,
+[data-theme='dark'] .btn-secondary, .dark .btn-secondary,
+[data-theme='dark'] .btn-icon-danger, .dark .btn-icon-danger,
+[data-theme='dark'] .details-card, .dark .details-card,
+[data-theme='dark'] .financial-row.total-row, .dark .financial-row.total-row,
+[data-theme='dark'] .sidebar-card, .dark .sidebar-card,
+[data-theme='dark'] .report-btn-white, .dark .report-btn-white,
+[data-theme='dark'] .report-btn-white:hover, .dark .report-btn-white:hover,
+[data-theme='dark'] .filter-panel, .dark .filter-panel,
+[data-theme='dark'] .filter-date-row, .dark .filter-date-row,
+[data-theme='dark'] .filter-btn-reset:hover, .dark .filter-btn-reset:hover,
+[data-theme='dark'] .primary-actions .btn-sm, .dark .primary-actions .btn-sm,
+[data-theme='dark'] .table-responsive, .dark .table-responsive,
+[data-theme='dark'] .btn-row-action, .dark .btn-row-action,
+[data-theme='dark'] .summary-card-modern, .dark .summary-card-modern,
+[data-theme='dark'] .btn-modern-secondary, .dark .btn-modern-secondary,
+[data-theme='dark'] .invoice-status-badge.badge-secondary, .dark .invoice-status-badge.badge-secondary,
+[data-theme='dark'] .kpi-card-modern, .dark .kpi-card-modern,
+[data-theme='dark'] .info-card, .dark .info-card,
+[data-theme='dark'] .transaction-details, .dark .transaction-details,
+[data-theme='dark'] .notes-section, .dark .notes-section,
+[data-theme='dark'] .refund-info, .dark .refund-info,
+[data-theme='dark'] .modal-content, .dark .modal-content,
+[data-theme='dark'] .filter-input, .dark .filter-input,
+[data-theme='dark'] .table-container-responsive, .dark .table-container-responsive,
+[data-theme='dark'] .status-refunded, .dark .status-refunded,
+[data-theme='dark'] .btn-icon, .dark .btn-icon,
+[data-theme='dark'] .filter-tab, .dark .filter-tab,
+[data-theme='dark'] .payments-table-container, .dark .payments-table-container,
+[data-theme='dark'] .structure-card, .dark .structure-card,
+[data-theme='dark'] .payroll-summary-clean, .dark .payroll-summary-clean,
+[data-theme='dark'] .btn-icon:hover, .dark .btn-icon:hover,
+[data-theme='dark'] .table thead, .dark .table thead,
+[data-theme='dark'] .table tbody tr:hover, .dark .table tbody tr:hover,
+[data-theme='dark'] .line-items-section, .dark .line-items-section,
+[data-theme='dark'] .totals-card, .dark .totals-card,
+[data-theme='dark'] .info-section, .dark .info-section,
+[data-theme='dark'] .address-card, .dark .address-card,
+[data-theme='dark'] .quotes-table-container, .dark .quotes-table-container,
+[data-theme='dark'] .detail-row.highlight, .dark .detail-row.highlight,
+[data-theme='dark'] .form-group input, .dark .form-group input,
+[data-theme='dark'] .form-group select, .dark .form-group select,
+[data-theme='dark'] .form-group textarea, .dark .form-group textarea,
+[data-theme='dark'] .payment-form, .dark .payment-form,
+[data-theme='dark'] .earnings-section, .dark .earnings-section,
+[data-theme='dark'] .deductions-section, .dark .deductions-section,
+[data-theme='dark'] .btn-sm, .dark .btn-sm,
+[data-theme='dark'] .btn-sm:hover, .dark .btn-sm:hover,
+[data-theme='dark'] .summary-section, .dark .summary-section,
+[data-theme='dark'] .salary-summary-card, .dark .salary-summary-card,
+[data-theme='dark'] .salary-structure-card, .dark .salary-structure-card,
+[data-theme='dark'] .salary-structure-card .card-header, .dark .salary-structure-card .card-header,
+[data-theme='dark'] .salary-structure-card .summary-item.total, .dark .salary-structure-card .summary-item.total,
+[data-theme='dark'] .salary-structure-card .card-actions, .dark .salary-structure-card .card-actions,
+[data-theme='dark'] .salary-structure-card .btn-icon, .dark .salary-structure-card .btn-icon,
+[data-theme='dark'] .btn-back, .dark .btn-back,
+[data-theme='dark'] .btn-back:hover, .dark .btn-back:hover,
+[data-theme='dark'] .search-bar input, .dark .search-bar input,
+[data-theme='dark'] .form-select, .dark .form-select,
+[data-theme='dark'] .page-content, .dark .page-content,
+[data-theme='dark'] .card-header, .dark .card-header,
+[data-theme='dark'] .summary-item, .dark .summary-item,
+[data-theme='dark'] .card-actions, .dark .card-actions,
+[data-theme='dark'] .form-input-modern:focus, .dark .form-input-modern:focus,
+[data-theme='dark'] .form-select-modern:focus, .dark .form-select-modern:focus,
+[data-theme='dark'] .dynamic-item, .dark .dynamic-item,
+[data-theme='dark'] .btn-secondary:hover, .dark .btn-secondary:hover,
+[data-theme='dark'] .btn-cancel:hover, .dark .btn-cancel:hover,
+[data-theme='dark'] .detail-card, .dark .detail-card,
+[data-theme='dark'] .component-item, .dark .component-item,
+[data-theme='dark'] .list-item, .dark .list-item,
+[data-theme='dark'] .employee-info-box, .dark .employee-info-box,
+[data-theme='dark'] .salary-structure-preview, .dark .salary-structure-preview,
+[data-theme='dark'] .preview-row, .dark .preview-row,
+[data-theme='dark'] .tax-btn-white, .dark .tax-btn-white,
+[data-theme='dark'] .tax-btn-white:hover, .dark .tax-btn-white:hover,
+[data-theme='dark'] .tax-search-input, .dark .tax-search-input,
+[data-theme='dark'] .tax-btn-icon:hover, .dark .tax-btn-icon:hover,
+[data-theme='dark'] .tax-table th, .dark .tax-table th,
+[data-theme='dark'] .tax-table tr:hover td, .dark .tax-table tr:hover td,
+[data-theme='dark'] .tax-rate-pill, .dark .tax-rate-pill,
+[data-theme='dark'] .tax-checkbox-group, .dark .tax-checkbox-group,
+[data-theme='dark'] .tax-btn-secondary, .dark .tax-btn-secondary,
+[data-theme='dark'] .tax-btn-secondary:hover, .dark .tax-btn-secondary:hover,
+[data-theme='dark'] .tax-input-suffix, .dark .tax-input-suffix,
+[data-theme='dark'] .modal-header, .dark .modal-header,
+[data-theme='dark'] .modal-close:hover, .dark .modal-close:hover,
+[data-theme='dark'] .search-input, .dark .search-input,
+[data-theme='dark'] .policy-list-container, .dark .policy-list-container,
+[data-theme='dark'] .filter-toggle-btn, .dark .filter-toggle-btn,
+[data-theme='dark'] .filter-toggle-btn:hover, .dark .filter-toggle-btn:hover,
+[data-theme='dark'] .btn-sm-secondary, .dark .btn-sm-secondary,
+[data-theme='dark'] .btn-sm-secondary:hover, .dark .btn-sm-secondary:hover,
+[data-theme='dark'] .policy-card, .dark .policy-card,
+[data-theme='dark'] .status-superseded, .dark .status-superseded,
+[data-theme='dark'] .policy-details-header, .dark .policy-details-header,
+[data-theme='dark'] .policy-intro, .dark .policy-intro,
+[data-theme='dark'] .tag-clean, .dark .tag-clean,
+[data-theme='dark'] .progress-track-clean, .dark .progress-track-clean,
+[data-theme='dark'] .attachment-link:hover, .dark .attachment-link:hover,
+[data-theme='dark'] .search-input:focus, .dark .search-input:focus,
+[data-theme='dark'] .btn-clear-filters, .dark .btn-clear-filters,
+[data-theme='dark'] .filter-group .form-select, .dark .filter-group .form-select,
+[data-theme='dark'] .job-card, .dark .job-card,
+[data-theme='dark'] .empty-state, .dark .empty-state,
+[data-theme='dark'] .applicants-table-container, .dark .applicants-table-container,
+[data-theme='dark'] .job-info-card, .dark .job-info-card,
+[data-theme='dark'] .job-description-card, .dark .job-description-card,
+[data-theme='dark'] .applicant-info-card, .dark .applicant-info-card,
+[data-theme='dark'] .applicant-actions-card, .dark .applicant-actions-card,
+[data-theme='dark'] .cover-letter-card, .dark .cover-letter-card,
+[data-theme='dark'] .interviews-section, .dark .interviews-section,
+[data-theme='dark'] .status-select, .dark .status-select,
+[data-theme='dark'] .pagination, .dark .pagination,
+[data-theme='dark'] .job-form, .dark .job-form,
+[data-theme='dark'] .page-header-modern, .dark .page-header-modern,
+[data-theme='dark'] .job-overview-section, .dark .job-overview-section,
+[data-theme='dark'] .meta-card, .dark .meta-card,
+[data-theme='dark'] .job-description-full, .dark .job-description-full,
+[data-theme='dark'] .applicants-count, .dark .applicants-count,
+[data-theme='dark'] .compact-page-header, .dark .compact-page-header,
+[data-theme='dark'] .applicant-count-badge, .dark .applicant-count-badge,
+[data-theme='dark'] .compact-search, .dark .compact-search,
+[data-theme='dark'] .filter-btn, .dark .filter-btn,
+[data-theme='dark'] .filter-btn:hover, .dark .filter-btn:hover,
+[data-theme='dark'] .filter-btn.active, .dark .filter-btn.active,
+[data-theme='dark'] .applicants-table-wrapper, .dark .applicants-table-wrapper,
+[data-theme='dark'] .applicants-table th, .dark .applicants-table th,
+[data-theme='dark'] .applicants-table tr:hover td, .dark .applicants-table tr:hover td,
+[data-theme='dark'] .empty-state-modern, .dark .empty-state-modern,
+[data-theme='dark'] .sidebar-action-btn, .dark .sidebar-action-btn,
+[data-theme='dark'] .sidebar-action-btn:hover, .dark .sidebar-action-btn:hover,
+[data-theme='dark'] .details-main, .dark .details-main,
+[data-theme='dark'] .details-tabs, .dark .details-tabs,
+[data-theme='dark'] .score-box, .dark .score-box,
+[data-theme='dark'] .employee-info-card, .dark .employee-info-card,
+[data-theme='dark'] .tab-btn, .dark .tab-btn,
+[data-theme='dark'] .tab-btn:hover, .dark .tab-btn:hover,
+[data-theme='dark'] .skill-card, .dark .skill-card,
+[data-theme='dark'] .icon-btn, .dark .icon-btn,
+[data-theme='dark'] .icon-btn:hover, .dark .icon-btn:hover,
+[data-theme='dark'] .proficiency-bar, .dark .proficiency-bar,
+[data-theme='dark'] .certification-item, .dark .certification-item,
+[data-theme='dark'] .category-tab, .dark .category-tab,
+[data-theme='dark'] .category-tab:hover, .dark .category-tab:hover,
+[data-theme='dark'] .skill-category, .dark .skill-category,
+[data-theme='dark'] .skill-matrix-container, .dark .skill-matrix-container,
+[data-theme='dark'] .skill-matrix-stat-card, .dark .skill-matrix-stat-card,
+[data-theme='dark'] .skill-matrix-card, .dark .skill-matrix-card,
+[data-theme='dark'] .btn-skill-secondary, .dark .btn-skill-secondary,
+[data-theme='dark'] .btn-skill-secondary:hover, .dark .btn-skill-secondary:hover,
+[data-theme='dark'] .login-auth-card, .dark .login-auth-card,
+[data-theme='dark'] .login-input-wrap input, .dark .login-input-wrap input,
+[data-theme='dark'] .login-input-wrap input:focus, .dark .login-input-wrap input:focus,
+[data-theme='dark'] .login-2fa-box, .dark .login-2fa-box,
+[data-theme='dark'] .login-2fa-box input, .dark .login-2fa-box input,
+[data-theme='dark'] .status-draft, .dark .status-draft,
+[data-theme='dark'] .form-card, .dark .form-card,
+[data-theme='dark'] .form-input, .dark .form-input,
+[data-theme='dark'] .form-textarea, .dark .form-textarea,
+[data-theme='dark'] .mock-window, .dark .mock-window,
+[data-theme='dark'] .mock-header, .dark .mock-header,
+[data-theme='dark'] .segment-list-page .segment-type-filter, .dark .segment-list-page .segment-type-filter,
+[data-theme='dark'] .segment-list-page .segment-type-filter option, .dark .segment-list-page .segment-type-filter option,
+[data-theme='dark'] .rule-value, .dark .rule-value,
+[data-theme='dark'] .filter-panel-overlay select, .dark .filter-panel-overlay select,
+[data-theme='dark'] .filter-panel-overlay input[type="text"], .dark .filter-panel-overlay input[type="text"],
+[data-theme='dark'] .filter-panel-overlay input[type="date"], .dark .filter-panel-overlay input[type="date"],
+[data-theme='dark'] .filter-panel-overlay input[type="number"], .dark .filter-panel-overlay input[type="number"],
+[data-theme='dark'] .filter-actions-container, .dark .filter-actions-container,
+[data-theme='dark'] .pro-btn-ghost, .dark .pro-btn-ghost,
+[data-theme='dark'] .pro-btn-ghost:hover:not(:disabled), .dark .pro-btn-ghost:hover:not(:disabled),
+[data-theme='dark'] .pro-kpi, .dark .pro-kpi,
+[data-theme='dark'] .pro-kpi-card, .dark .pro-kpi-card,
+[data-theme='dark'] .pro-tab:hover, .dark .pro-tab:hover,
+[data-theme='dark'] .pro-card, .dark .pro-card,
+[data-theme='dark'] .pro-table tbody tr:hover, .dark .pro-table tbody tr:hover,
+[data-theme='dark'] .pro-badge.slate, .dark .pro-badge.slate,
+[data-theme='dark'] .pro-badge-neutral, .dark .pro-badge-neutral,
+[data-theme='dark'] .pro-input, .dark .pro-input,
+[data-theme='dark'] .pro-select, .dark .pro-select,
+[data-theme='dark'] .pro-textarea, .dark .pro-textarea,
+[data-theme='dark'] .pro-modal, .dark .pro-modal,
+[data-theme='dark'] .re-floor-label, .dark .re-floor-label,
+[data-theme='dark'] .re-unit-tile.rented, .dark .re-unit-tile.rented,
+[data-theme='dark'] .pos-item-card, .dark .pos-item-card,
+[data-theme='dark'] .quotation-form-content, .dark .quotation-form-content,
+[data-theme='dark'] .form-control:disabled, .dark .form-control:disabled,
+[data-theme='dark'] .line-items-table thead, .dark .line-items-table thead,
+[data-theme='dark'] .line-items-table tbody tr:hover, .dark .line-items-table tbody tr:hover,
+[data-theme='dark'] .price-summary, .dark .price-summary,
+[data-theme='dark'] .btn-outline:hover:not(:disabled), .dark .btn-outline:hover:not(:disabled),
+[data-theme='dark'] .quotation-table-container, .dark .quotation-table-container,
+[data-theme='dark'] .quotation-table thead, .dark .quotation-table thead,
+[data-theme='dark'] .quotation-table tbody tr:hover, .dark .quotation-table tbody tr:hover,
+[data-theme='dark'] .status-badge-draft, .dark .status-badge-draft,
+[data-theme='dark'] .modal-close-btn:hover, .dark .modal-close-btn:hover,
+[data-theme='dark'] .btn-call-cancel, .dark .btn-call-cancel,
+[data-theme='dark'] .messages-container, .dark .messages-container,
+[data-theme='dark'] .message-other .message-bubble, .dark .message-other .message-bubble,
+[data-theme='dark'] .chat-input-container, .dark .chat-input-container,
+[data-theme='dark'] .clm-mode-card, .dark .clm-mode-card,
+[data-theme='dark'] .clm-field input, .dark .clm-field input,
+[data-theme='dark'] .clm-field select, .dark .clm-field select,
+[data-theme='dark'] .clm-field textarea, .dark .clm-field textarea,
+[data-theme='dark'] .convert-modal, .dark .convert-modal,
+[data-theme='dark'] .btn-close:hover, .dark .btn-close:hover,
+[data-theme='dark'] .lead-summary-card, .dark .lead-summary-card,
+[data-theme='dark'] .process-step, .dark .process-step,
+[data-theme='dark'] .info-box, .dark .info-box,
+[data-theme='dark'] .modal-footer, .dark .modal-footer,
+[data-theme='dark'] .btn-secondary:hover:not(:disabled), .dark .btn-secondary:hover:not(:disabled),
+[data-theme='dark'] .deal-card, .dark .deal-card,
+[data-theme='dark'] .deals-list-page, .dark .deals-list-page,
+[data-theme='dark'] .deals-filters, .dark .deals-filters,
+[data-theme='dark'] .deals-table-container, .dark .deals-table-container,
+[data-theme='dark'] .deals-table thead, .dark .deals-table thead,
+[data-theme='dark'] .deals-table tbody tr:hover, .dark .deals-table tbody tr:hover,
+[data-theme='dark'] .document-editor-container, .dark .document-editor-container,
+[data-theme='dark'] .document-editor-header, .dark .document-editor-header,
+[data-theme='dark'] .editor-sidebar, .dark .editor-sidebar,
+[data-theme='dark'] .editor-card, .dark .editor-card,
+[data-theme='dark'] .items-table th, .dark .items-table th,
+[data-theme='dark'] .item-row:hover td, .dark .item-row:hover td,
+[data-theme='dark'] .btn-icon-text, .dark .btn-icon-text,
+[data-theme='dark'] .form-input:disabled, .dark .form-input:disabled,
+[data-theme='dark'] .followup-table thead, .dark .followup-table thead,
+[data-theme='dark'] .followup-form input:disabled, .dark .followup-form input:disabled,
+[data-theme='dark'] .followup-form select:disabled, .dark .followup-form select:disabled,
+[data-theme='dark'] .followup-form textarea:disabled, .dark .followup-form textarea:disabled,
+[data-theme='dark'] .employee-tracker-bar, .dark .employee-tracker-bar,
+[data-theme='dark'] .employee-tracker-pill, .dark .employee-tracker-pill,
+[data-theme='dark'] .employee-tracker-pill:hover, .dark .employee-tracker-pill:hover,
+[data-theme='dark'] .kanban-page, .dark .kanban-page,
+[data-theme='dark'] .kanban-filters, .dark .kanban-filters,
+[data-theme='dark'] .kanban-column, .dark .kanban-column,
+[data-theme='dark'] .column-count, .dark .column-count,
+[data-theme='dark'] .kanban-card, .dark .kanban-card,
+[data-theme='dark'] .header-tabs, .dark .header-tabs,
+[data-theme='dark'] .add-lead-page .form-input, .dark .add-lead-page .form-input,
+[data-theme='dark'] .add-lead-page .form-select, .dark .add-lead-page .form-select,
+[data-theme='dark'] .slider:before, .dark .slider:before,
+[data-theme='dark'] .ms-close-btn:hover, .dark .ms-close-btn:hover,
+[data-theme='dark'] .ms-step-item, .dark .ms-step-item,
+[data-theme='dark'] .ms-step-circle, .dark .ms-step-circle,
+[data-theme='dark'] .ms-card, .dark .ms-card,
+[data-theme='dark'] .ms-card-footer, .dark .ms-card-footer,
+[data-theme='dark'] .ms-input, .dark .ms-input,
+[data-theme='dark'] .ms-premium-table th, .dark .ms-premium-table th,
+[data-theme='dark'] .ms-premium-table td, .dark .ms-premium-table td,
+[data-theme='dark'] .ms-btn-secondary, .dark .ms-btn-secondary,
+[data-theme='dark'] .ms-btn-secondary:hover, .dark .ms-btn-secondary:hover,
+[data-theme='dark'] .ms-summary-box, .dark .ms-summary-box,
+[data-theme='dark'] .ms-premium-table tr, .dark .ms-premium-table tr,
+[data-theme='dark'] .pipeline-container, .dark .pipeline-container,
+[data-theme='dark'] .column-header, .dark .column-header,
+[data-theme='dark'] .proposal-details-container, .dark .proposal-details-container,
+[data-theme='dark'] .action-bar-left .btn-back, .dark .action-bar-left .btn-back,
+[data-theme='dark'] .action-bar-left .btn-back:hover svg, .dark .action-bar-left .btn-back:hover svg,
+[data-theme='dark'] .proposal-document, .dark .proposal-document,
+[data-theme='dark'] .meta-item:hover, .dark .meta-item:hover,
+[data-theme='dark'] .deliverable-item, .dark .deliverable-item,
+[data-theme='dark'] .proposal-items-table, .dark .proposal-items-table,
+[data-theme='dark'] .proposal-form-container, .dark .proposal-form-container,
+[data-theme='dark'] .step-indicator, .dark .step-indicator,
+[data-theme='dark'] .step-number, .dark .step-number,
+[data-theme='dark'] .checkbox-group, .dark .checkbox-group,
+[data-theme='dark'] .btn-add:hover, .dark .btn-add:hover,
+[data-theme='dark'] .proposal-form-enterprise, .dark .proposal-form-enterprise,
+[data-theme='dark'] .proposal-pricing-section, .dark .proposal-pricing-section,
+[data-theme='dark'] .form-select:disabled, .dark .form-select:disabled,
+[data-theme='dark'] .line-items-table-wrapper, .dark .line-items-table-wrapper,
+[data-theme='dark'] .form-input-small, .dark .form-input-small,
+[data-theme='dark'] .file-upload-label, .dark .file-upload-label,
+[data-theme='dark'] .file-upload-label:hover, .dark .file-upload-label:hover,
+[data-theme='dark'] .file-selected, .dark .file-selected,
+[data-theme='dark'] .pricing-summary-box, .dark .pricing-summary-box,
+[data-theme='dark'] .quotation-form-container, .dark .quotation-form-container,
+[data-theme='dark'] .line-item-card, .dark .line-item-card,
+[data-theme='dark'] .line-item-grid .form-group.line-total, .dark .line-item-grid .form-group.line-total,
+[data-theme='dark'] .input-group .input-addon, .dark .input-group .input-addon,
+[data-theme='dark'] .pricing-card, .dark .pricing-card,
+[data-theme='dark'] .payment-card, .dark .payment-card,
+[data-theme='dark'] .charges-section, .dark .charges-section,
+[data-theme='dark'] .milestone-item, .dark .milestone-item,
+[data-theme='dark'] .btn-add-small:hover, .dark .btn-add-small:hover,
+[data-theme='dark'] .stage-badge, .dark .stage-badge,
+[data-theme='dark'] .status-badge, .dark .status-badge,
+[data-theme='dark'] .source-badge, .dark .source-badge,
+[data-theme='dark'] .card, .dark .card,
+[data-theme='dark'] .product-item, .dark .product-item,
+[data-theme='dark'] .btn-remove-product, .dark .btn-remove-product,
+[data-theme='dark'] .readonly-input, .dark .readonly-input,
+[data-theme='dark'] .action-buttons, .dark .action-buttons,
+[data-theme='dark'] .status-closed, .dark .status-closed {
+    background-color: #111c33;
+    border-color: #23324d;
+  }
+
+  /* 6b. Feature CSS classes using light linear-gradients (background-color alone won't hide gradients!) */
+[data-theme='dark'] .employee-details-card, .dark .employee-details-card,
+[data-theme='dark'] .detail-card.summary-card, .dark .detail-card.summary-card,
+[data-theme='dark'] .payroll-summary-card, .dark .payroll-summary-card,
+[data-theme='dark'] .employee-directory-page, .dark .employee-directory-page,
+[data-theme='dark'] .page-header, .dark .page-header,
+[data-theme='dark'] .btn-icon, .dark .btn-icon,
+[data-theme='dark'] .filters-card, .dark .filters-card,
+[data-theme='dark'] .btn-filter-toggle, .dark .btn-filter-toggle,
+[data-theme='dark'] .btn-filter-toggle:hover, .dark .btn-filter-toggle:hover,
+[data-theme='dark'] .btn-secondary, .dark .btn-secondary,
+[data-theme='dark'] .btn-secondary:hover, .dark .btn-secondary:hover,
+[data-theme='dark'] .empty-state, .dark .empty-state,
+[data-theme='dark'] .employee-card, .dark .employee-card,
+[data-theme='dark'] .employee-table-wrapper, .dark .employee-table-wrapper,
+[data-theme='dark'] .employee-table thead, .dark .employee-table thead,
+[data-theme='dark'] .employee-table th, .dark .employee-table th,
+[data-theme='dark'] .employee-table th.sortable:hover, .dark .employee-table th.sortable:hover,
+[data-theme='dark'] .employee-table tbody tr:hover, .dark .employee-table tbody tr:hover,
+[data-theme='dark'] .table-actions .btn-sm, .dark .table-actions .btn-sm,
+[data-theme='dark'] .table-actions .btn-sm.btn-secondary, .dark .table-actions .btn-sm.btn-secondary,
+[data-theme='dark'] .table-actions .btn-sm.btn-secondary:hover, .dark .table-actions .btn-sm.btn-secondary:hover,
+[data-theme='dark'] .pagination, .dark .pagination,
+[data-theme='dark'] .job-list-page, .dark .job-list-page,
+[data-theme='dark'] .add-job-page, .dark .add-job-page,
+[data-theme='dark'] .job-details-page, .dark .job-details-page,
+[data-theme='dark'] .applicants-list-page, .dark .applicants-list-page,
+[data-theme='dark'] .applicant-details-page, .dark .applicant-details-page,
+[data-theme='dark'] .filter-tag, .dark .filter-tag,
+[data-theme='dark'] .btn-clear-filters, .dark .btn-clear-filters,
+[data-theme='dark'] .btn-clear-filters:hover, .dark .btn-clear-filters:hover,
+[data-theme='dark'] .status-badge.status-archived, .dark .status-badge.status-archived,
+[data-theme='dark'] .btn-sm.btn-secondary, .dark .btn-sm.btn-secondary,
+[data-theme='dark'] .btn-sm.btn-secondary:hover, .dark .btn-sm.btn-secondary:hover,
+[data-theme='dark'] .applicants-table thead, .dark .applicants-table thead,
+[data-theme='dark'] .applicants-table tbody tr:hover, .dark .applicants-table tbody tr:hover,
+[data-theme='dark'] .interview-item, .dark .interview-item,
+[data-theme='dark'] .modal-header, .dark .modal-header,
+[data-theme='dark'] .proposal-action-bar, .dark .proposal-action-bar,
+[data-theme='dark'] .proposal-doc-header, .dark .proposal-doc-header,
+[data-theme='dark'] .meta-item, .dark .meta-item,
+[data-theme='dark'] .party-box, .dark .party-box,
+[data-theme='dark'] .approval-section, .dark .approval-section,
+[data-theme='dark'] .line-items-table thead, .dark .line-items-table thead,
+[data-theme='dark'] .pricing-summary-box, .dark .pricing-summary-box {
+    background-image: none !important;
+    background-color: #111c33 !important;
+    border-color: #243249 !important;
+  }
+
+  /* Preserve readable dark ink inside explicitly white print/receipt containers */
+  [data-theme='dark'] :is(.thermal-receipt, .invoice-paper, .quotation-paper, .proposal-paper, .offer-paper, [data-keep-light]),
+  .dark :is(.thermal-receipt, .invoice-paper, .quotation-paper, .proposal-paper, .offer-paper, [data-keep-light]) {
+    background-color: #ffffff;
+    color: #0f172a;
+  }
+
+  /* 7. Recharts (charts, axes, legends & tooltips) */
+  [data-theme='dark'] .recharts-text,
+  [data-theme='dark'] .recharts-cartesian-axis-tick-value,
+  [data-theme='dark'] .recharts-legend-item-text,
+  .dark .recharts-text,
+  .dark .recharts-cartesian-axis-tick-value,
+  .dark .recharts-legend-item-text {
+    fill: #cbd5e1 !important;
+    color: #cbd5e1 !important;
+  }
+  [data-theme='dark'] .recharts-cartesian-grid line,
+  .dark .recharts-cartesian-grid line {
+    stroke: rgba(148, 163, 184, 0.16) !important;
+  }
+  [data-theme='dark'] .recharts-default-tooltip,
+  .dark .recharts-default-tooltip {
+    background-color: #0f172a !important;
+    border-color: #334155 !important;
+    color: #f8fafc !important;
+  }
+  [data-theme='dark'] .recharts-tooltip-label,
+  [data-theme='dark'] .recharts-tooltip-item,
+  .dark .recharts-tooltip-label,
+  .dark .recharts-tooltip-item {
+    color: #f1f5f9 !important;
+  }
+
+  /* 8. React Big Calendar */
+  [data-theme='dark'] .rbc-calendar,
+  [data-theme='dark'] .rbc-month-view,
+  [data-theme='dark'] .rbc-time-view,
+  [data-theme='dark'] .rbc-agenda-view,
+  [data-theme='dark'] .rbc-day-bg,
+  .dark .rbc-calendar,
+  .dark .rbc-month-view,
+  .dark .rbc-time-view,
+  .dark .rbc-agenda-view,
+  .dark .rbc-day-bg {
+    background-color: #111c33;
+    color: #e2e8f0;
+    border-color: #23324d;
+  }
+  [data-theme='dark'] .rbc-off-range-bg,
+  .dark .rbc-off-range-bg {
+    background-color: #0c1424;
+  }
+  [data-theme='dark'] .rbc-today,
+  .dark .rbc-today {
+    background-color: rgba(99, 102, 241, 0.16);
+  }
+  [data-theme='dark'] .rbc-header,
+  [data-theme='dark'] .rbc-toolbar-label,
+  [data-theme='dark'] .rbc-date-cell,
+  [data-theme='dark'] .rbc-toolbar button,
+  .dark .rbc-header,
+  .dark .rbc-toolbar-label,
+  .dark .rbc-date-cell,
+  .dark .rbc-toolbar button {
+    color: #e2e8f0;
+    border-color: #23324d;
+  }
+  [data-theme='dark'] .rbc-toolbar button:hover,
+  [data-theme='dark'] .rbc-toolbar button.rbc-active,
+  .dark .rbc-toolbar button:hover,
+  .dark .rbc-toolbar button.rbc-active {
+    background-color: #1e293b;
+    color: #ffffff;
+  }
+
+  /* 9. React Inline Style Neutral Dark-Text Remaps (browser serializes hex -> rgb) */
+  [data-theme='dark'] [style^="color: rgb(15, 23, 42)"],
+[data-theme='dark'] [style*="; color: rgb(15, 23, 42)"],
+[data-theme='dark'] [style*=";color:rgb(15, 23, 42)"],
+.dark [style^="color: rgb(15, 23, 42)"],
+.dark [style*="; color: rgb(15, 23, 42)"] { color: #f8fafc !important; }
+  [data-theme='dark'] [style^="color: rgb(17, 24, 39)"],
+[data-theme='dark'] [style*="; color: rgb(17, 24, 39)"],
+[data-theme='dark'] [style*=";color:rgb(17, 24, 39)"],
+.dark [style^="color: rgb(17, 24, 39)"],
+.dark [style*="; color: rgb(17, 24, 39)"] { color: #f8fafc !important; }
+  [data-theme='dark'] [style^="color: rgb(30, 41, 59)"],
+[data-theme='dark'] [style*="; color: rgb(30, 41, 59)"],
+[data-theme='dark'] [style*=";color:rgb(30, 41, 59)"],
+.dark [style^="color: rgb(30, 41, 59)"],
+.dark [style*="; color: rgb(30, 41, 59)"] { color: #f1f5f9 !important; }
+  [data-theme='dark'] [style^="color: rgb(31, 41, 55)"],
+[data-theme='dark'] [style*="; color: rgb(31, 41, 55)"],
+[data-theme='dark'] [style*=";color:rgb(31, 41, 55)"],
+.dark [style^="color: rgb(31, 41, 55)"],
+.dark [style*="; color: rgb(31, 41, 55)"] { color: #f1f5f9 !important; }
+  [data-theme='dark'] [style^="color: rgb(51, 65, 85)"],
+[data-theme='dark'] [style*="; color: rgb(51, 65, 85)"],
+[data-theme='dark'] [style*=";color:rgb(51, 65, 85)"],
+.dark [style^="color: rgb(51, 65, 85)"],
+.dark [style*="; color: rgb(51, 65, 85)"] { color: #e2e8f0 !important; }
+  [data-theme='dark'] [style^="color: rgb(55, 65, 81)"],
+[data-theme='dark'] [style*="; color: rgb(55, 65, 81)"],
+[data-theme='dark'] [style*=";color:rgb(55, 65, 81)"],
+.dark [style^="color: rgb(55, 65, 81)"],
+.dark [style*="; color: rgb(55, 65, 81)"] { color: #e2e8f0 !important; }
+  [data-theme='dark'] [style^="color: rgb(71, 85, 105)"],
+[data-theme='dark'] [style*="; color: rgb(71, 85, 105)"],
+[data-theme='dark'] [style*=";color:rgb(71, 85, 105)"],
+.dark [style^="color: rgb(71, 85, 105)"],
+.dark [style*="; color: rgb(71, 85, 105)"] { color: #cbd5e1 !important; }
+  [data-theme='dark'] [style^="color: rgb(75, 85, 99)"],
+[data-theme='dark'] [style*="; color: rgb(75, 85, 99)"],
+[data-theme='dark'] [style*=";color:rgb(75, 85, 99)"],
+.dark [style^="color: rgb(75, 85, 99)"],
+.dark [style*="; color: rgb(75, 85, 99)"] { color: #cbd5e1 !important; }
+  [data-theme='dark'] [style^="color: rgb(100, 116, 139)"],
+[data-theme='dark'] [style*="; color: rgb(100, 116, 139)"],
+[data-theme='dark'] [style*=";color:rgb(100, 116, 139)"],
+.dark [style^="color: rgb(100, 116, 139)"],
+.dark [style*="; color: rgb(100, 116, 139)"] { color: #94a3b8 !important; }
+  [data-theme='dark'] [style^="color: rgb(107, 114, 128)"],
+[data-theme='dark'] [style*="; color: rgb(107, 114, 128)"],
+[data-theme='dark'] [style*=";color:rgb(107, 114, 128)"],
+.dark [style^="color: rgb(107, 114, 128)"],
+.dark [style*="; color: rgb(107, 114, 128)"] { color: #94a3b8 !important; }
+  [data-theme='dark'] [style^="color: rgb(17, 17, 17)"],
+[data-theme='dark'] [style*="; color: rgb(17, 17, 17)"],
+[data-theme='dark'] [style*=";color:rgb(17, 17, 17)"],
+.dark [style^="color: rgb(17, 17, 17)"],
+.dark [style*="; color: rgb(17, 17, 17)"] { color: #f8fafc !important; }
+  [data-theme='dark'] [style^="color: rgb(34, 34, 34)"],
+[data-theme='dark'] [style*="; color: rgb(34, 34, 34)"],
+[data-theme='dark'] [style*=";color:rgb(34, 34, 34)"],
+.dark [style^="color: rgb(34, 34, 34)"],
+.dark [style*="; color: rgb(34, 34, 34)"] { color: #f1f5f9 !important; }
+  [data-theme='dark'] [style^="color: rgb(51, 51, 51)"],
+[data-theme='dark'] [style*="; color: rgb(51, 51, 51)"],
+[data-theme='dark'] [style*=";color:rgb(51, 51, 51)"],
+.dark [style^="color: rgb(51, 51, 51)"],
+.dark [style*="; color: rgb(51, 51, 51)"] { color: #e2e8f0 !important; }
+
+  /* Paired Semantic Badge Text Colors (contrast on darkened pastel pills) */
+  [data-theme='dark'] [style^="color: rgb(153, 27, 27)"],
+[data-theme='dark'] [style*="; color: rgb(153, 27, 27)"],
+[data-theme='dark'] [style*=";color:rgb(153, 27, 27)"],
+.dark [style^="color: rgb(153, 27, 27)"],
+.dark [style*="; color: rgb(153, 27, 27)"] { color: #fca5a5 !important; }
+  [data-theme='dark'] [style^="color: rgb(185, 28, 28)"],
+[data-theme='dark'] [style*="; color: rgb(185, 28, 28)"],
+[data-theme='dark'] [style*=";color:rgb(185, 28, 28)"],
+.dark [style^="color: rgb(185, 28, 28)"],
+.dark [style*="; color: rgb(185, 28, 28)"] { color: #fca5a5 !important; }
+  [data-theme='dark'] [style^="color: rgb(220, 38, 38)"],
+[data-theme='dark'] [style*="; color: rgb(220, 38, 38)"],
+[data-theme='dark'] [style*=";color:rgb(220, 38, 38)"],
+.dark [style^="color: rgb(220, 38, 38)"],
+.dark [style*="; color: rgb(220, 38, 38)"] { color: #f87171 !important; }
+  [data-theme='dark'] [style^="color: rgb(6, 95, 70)"],
+[data-theme='dark'] [style*="; color: rgb(6, 95, 70)"],
+[data-theme='dark'] [style*=";color:rgb(6, 95, 70)"],
+.dark [style^="color: rgb(6, 95, 70)"],
+.dark [style*="; color: rgb(6, 95, 70)"] { color: #6ee7b7 !important; }
+  [data-theme='dark'] [style^="color: rgb(4, 120, 87)"],
+[data-theme='dark'] [style*="; color: rgb(4, 120, 87)"],
+[data-theme='dark'] [style*=";color:rgb(4, 120, 87)"],
+.dark [style^="color: rgb(4, 120, 87)"],
+.dark [style*="; color: rgb(4, 120, 87)"] { color: #6ee7b7 !important; }
+  [data-theme='dark'] [style^="color: rgb(5, 150, 105)"],
+[data-theme='dark'] [style*="; color: rgb(5, 150, 105)"],
+[data-theme='dark'] [style*=";color:rgb(5, 150, 105)"],
+.dark [style^="color: rgb(5, 150, 105)"],
+.dark [style*="; color: rgb(5, 150, 105)"] { color: #34d399 !important; }
+  [data-theme='dark'] [style^="color: rgb(21, 128, 61)"],
+[data-theme='dark'] [style*="; color: rgb(21, 128, 61)"],
+[data-theme='dark'] [style*=";color:rgb(21, 128, 61)"],
+.dark [style^="color: rgb(21, 128, 61)"],
+.dark [style*="; color: rgb(21, 128, 61)"] { color: #86efac !important; }
+  [data-theme='dark'] [style^="color: rgb(22, 101, 52)"],
+[data-theme='dark'] [style*="; color: rgb(22, 101, 52)"],
+[data-theme='dark'] [style*=";color:rgb(22, 101, 52)"],
+.dark [style^="color: rgb(22, 101, 52)"],
+.dark [style*="; color: rgb(22, 101, 52)"] { color: #86efac !important; }
+  [data-theme='dark'] [style^="color: rgb(146, 64, 14)"],
+[data-theme='dark'] [style*="; color: rgb(146, 64, 14)"],
+[data-theme='dark'] [style*=";color:rgb(146, 64, 14)"],
+.dark [style^="color: rgb(146, 64, 14)"],
+.dark [style*="; color: rgb(146, 64, 14)"] { color: #fcd34d !important; }
+  [data-theme='dark'] [style^="color: rgb(180, 83, 9)"],
+[data-theme='dark'] [style*="; color: rgb(180, 83, 9)"],
+[data-theme='dark'] [style*=";color:rgb(180, 83, 9)"],
+.dark [style^="color: rgb(180, 83, 9)"],
+.dark [style*="; color: rgb(180, 83, 9)"] { color: #fcd34d !important; }
+  [data-theme='dark'] [style^="color: rgb(217, 119, 6)"],
+[data-theme='dark'] [style*="; color: rgb(217, 119, 6)"],
+[data-theme='dark'] [style*=";color:rgb(217, 119, 6)"],
+.dark [style^="color: rgb(217, 119, 6)"],
+.dark [style*="; color: rgb(217, 119, 6)"] { color: #fbbf24 !important; }
+  [data-theme='dark'] [style^="color: rgb(29, 78, 216)"],
+[data-theme='dark'] [style*="; color: rgb(29, 78, 216)"],
+[data-theme='dark'] [style*=";color:rgb(29, 78, 216)"],
+.dark [style^="color: rgb(29, 78, 216)"],
+.dark [style*="; color: rgb(29, 78, 216)"] { color: #93c5fd !important; }
+  [data-theme='dark'] [style^="color: rgb(30, 64, 175)"],
+[data-theme='dark'] [style*="; color: rgb(30, 64, 175)"],
+[data-theme='dark'] [style*=";color:rgb(30, 64, 175)"],
+.dark [style^="color: rgb(30, 64, 175)"],
+.dark [style*="; color: rgb(30, 64, 175)"] { color: #93c5fd !important; }
+  [data-theme='dark'] [style^="color: rgb(37, 99, 235)"],
+[data-theme='dark'] [style*="; color: rgb(37, 99, 235)"],
+[data-theme='dark'] [style*=";color:rgb(37, 99, 235)"],
+.dark [style^="color: rgb(37, 99, 235)"],
+.dark [style*="; color: rgb(37, 99, 235)"] { color: #60a5fa !important; }
+  [data-theme='dark'] [style^="color: rgb(67, 56, 202)"],
+[data-theme='dark'] [style*="; color: rgb(67, 56, 202)"],
+[data-theme='dark'] [style*=";color:rgb(67, 56, 202)"],
+.dark [style^="color: rgb(67, 56, 202)"],
+.dark [style*="; color: rgb(67, 56, 202)"] { color: #a5b4fc !important; }
+  [data-theme='dark'] [style^="color: rgb(79, 70, 229)"],
+[data-theme='dark'] [style*="; color: rgb(79, 70, 229)"],
+[data-theme='dark'] [style*=";color:rgb(79, 70, 229)"],
+.dark [style^="color: rgb(79, 70, 229)"],
+.dark [style*="; color: rgb(79, 70, 229)"] { color: #a5b4fc !important; }
+  [data-theme='dark'] [style^="color: rgb(109, 40, 217)"],
+[data-theme='dark'] [style*="; color: rgb(109, 40, 217)"],
+[data-theme='dark'] [style*=";color:rgb(109, 40, 217)"],
+.dark [style^="color: rgb(109, 40, 217)"],
+.dark [style*="; color: rgb(109, 40, 217)"] { color: #c4b5fd !important; }
+  [data-theme='dark'] [style^="color: rgb(126, 34, 206)"],
+[data-theme='dark'] [style*="; color: rgb(126, 34, 206)"],
+[data-theme='dark'] [style*=";color:rgb(126, 34, 206)"],
+.dark [style^="color: rgb(126, 34, 206)"],
+.dark [style*="; color: rgb(126, 34, 206)"] { color: #d8b4fe !important; }
+  [data-theme='dark'] [style^="color: rgb(91, 33, 182)"],
+[data-theme='dark'] [style*="; color: rgb(91, 33, 182)"],
+[data-theme='dark'] [style*=";color:rgb(91, 33, 182)"],
+.dark [style^="color: rgb(91, 33, 182)"],
+.dark [style*="; color: rgb(91, 33, 182)"] { color: #c4b5fd !important; }
+
+  /* 10. React Inline Style Light Neutral & Pastel Background Remaps */
+  [data-theme='dark'] [style^="background: white"],
+[data-theme='dark'] [style*="; background: white"],
+[data-theme='dark'] [style^="background-color: white"],
+[data-theme='dark'] [style*="; background-color: white"],
+.dark [style^="background: white"],
+.dark [style*="; background: white"],
+.dark [style^="background-color: white"],
+.dark [style*="; background-color: white"] { background-color: #111c33 !important; background-image: none !important; }
+  [data-theme='dark'] [style^="background: rgb(255, 255, 255)"],
+[data-theme='dark'] [style*="; background: rgb(255, 255, 255)"],
+[data-theme='dark'] [style^="background-color: rgb(255, 255, 255)"],
+[data-theme='dark'] [style*="; background-color: rgb(255, 255, 255)"],
+.dark [style^="background: rgb(255, 255, 255)"],
+.dark [style*="; background: rgb(255, 255, 255)"],
+.dark [style^="background-color: rgb(255, 255, 255)"],
+.dark [style*="; background-color: rgb(255, 255, 255)"] { background-color: #111c33 !important; background-image: none !important; }
+  [data-theme='dark'] [style^="background: rgb(248, 250, 252)"],
+[data-theme='dark'] [style*="; background: rgb(248, 250, 252)"],
+[data-theme='dark'] [style^="background-color: rgb(248, 250, 252)"],
+[data-theme='dark'] [style*="; background-color: rgb(248, 250, 252)"],
+.dark [style^="background: rgb(248, 250, 252)"],
+.dark [style*="; background: rgb(248, 250, 252)"],
+.dark [style^="background-color: rgb(248, 250, 252)"],
+.dark [style*="; background-color: rgb(248, 250, 252)"] { background-color: #162033 !important; background-image: none !important; }
+  [data-theme='dark'] [style^="background: rgb(249, 250, 251)"],
+[data-theme='dark'] [style*="; background: rgb(249, 250, 251)"],
+[data-theme='dark'] [style^="background-color: rgb(249, 250, 251)"],
+[data-theme='dark'] [style*="; background-color: rgb(249, 250, 251)"],
+.dark [style^="background: rgb(249, 250, 251)"],
+.dark [style*="; background: rgb(249, 250, 251)"],
+.dark [style^="background-color: rgb(249, 250, 251)"],
+.dark [style*="; background-color: rgb(249, 250, 251)"] { background-color: #162033 !important; background-image: none !important; }
+  [data-theme='dark'] [style^="background: rgb(241, 245, 249)"],
+[data-theme='dark'] [style*="; background: rgb(241, 245, 249)"],
+[data-theme='dark'] [style^="background-color: rgb(241, 245, 249)"],
+[data-theme='dark'] [style*="; background-color: rgb(241, 245, 249)"],
+.dark [style^="background: rgb(241, 245, 249)"],
+.dark [style*="; background: rgb(241, 245, 249)"],
+.dark [style^="background-color: rgb(241, 245, 249)"],
+.dark [style*="; background-color: rgb(241, 245, 249)"] { background-color: #1e293b !important; background-image: none !important; }
+  [data-theme='dark'] [style^="background: rgb(243, 244, 246)"],
+[data-theme='dark'] [style*="; background: rgb(243, 244, 246)"],
+[data-theme='dark'] [style^="background-color: rgb(243, 244, 246)"],
+[data-theme='dark'] [style*="; background-color: rgb(243, 244, 246)"],
+.dark [style^="background: rgb(243, 244, 246)"],
+.dark [style*="; background: rgb(243, 244, 246)"],
+.dark [style^="background-color: rgb(243, 244, 246)"],
+.dark [style*="; background-color: rgb(243, 244, 246)"] { background-color: #1e293b !important; background-image: none !important; }
+  [data-theme='dark'] [style^="background: rgb(229, 231, 235)"],
+[data-theme='dark'] [style*="; background: rgb(229, 231, 235)"],
+[data-theme='dark'] [style^="background-color: rgb(229, 231, 235)"],
+[data-theme='dark'] [style*="; background-color: rgb(229, 231, 235)"],
+.dark [style^="background: rgb(229, 231, 235)"],
+.dark [style*="; background: rgb(229, 231, 235)"],
+.dark [style^="background-color: rgb(229, 231, 235)"],
+.dark [style*="; background-color: rgb(229, 231, 235)"] { background-color: #263244 !important; background-image: none !important; }
+
+  [data-theme='dark'] [style^="background: rgb(254, 226, 226)"],
+[data-theme='dark'] [style*="; background: rgb(254, 226, 226)"],
+[data-theme='dark'] [style^="background-color: rgb(254, 226, 226)"],
+[data-theme='dark'] [style*="; background-color: rgb(254, 226, 226)"],
+.dark [style^="background: rgb(254, 226, 226)"],
+.dark [style*="; background: rgb(254, 226, 226)"],
+.dark [style^="background-color: rgb(254, 226, 226)"],
+.dark [style*="; background-color: rgb(254, 226, 226)"] { background-color: rgba(239, 68, 68, 0.16) !important; background-image: none !important; }
+  [data-theme='dark'] [style^="background: rgb(254, 242, 242)"],
+[data-theme='dark'] [style*="; background: rgb(254, 242, 242)"],
+[data-theme='dark'] [style^="background-color: rgb(254, 242, 242)"],
+[data-theme='dark'] [style*="; background-color: rgb(254, 242, 242)"],
+.dark [style^="background: rgb(254, 242, 242)"],
+.dark [style*="; background: rgb(254, 242, 242)"],
+.dark [style^="background-color: rgb(254, 242, 242)"],
+.dark [style*="; background-color: rgb(254, 242, 242)"] { background-color: rgba(239, 68, 68, 0.14) !important; background-image: none !important; }
+  [data-theme='dark'] [style^="background: rgb(236, 253, 245)"],
+[data-theme='dark'] [style*="; background: rgb(236, 253, 245)"],
+[data-theme='dark'] [style^="background-color: rgb(236, 253, 245)"],
+[data-theme='dark'] [style*="; background-color: rgb(236, 253, 245)"],
+.dark [style^="background: rgb(236, 253, 245)"],
+.dark [style*="; background: rgb(236, 253, 245)"],
+.dark [style^="background-color: rgb(236, 253, 245)"],
+.dark [style*="; background-color: rgb(236, 253, 245)"] { background-color: rgba(16, 185, 129, 0.15) !important; background-image: none !important; }
+  [data-theme='dark'] [style^="background: rgb(240, 253, 244)"],
+[data-theme='dark'] [style*="; background: rgb(240, 253, 244)"],
+[data-theme='dark'] [style^="background-color: rgb(240, 253, 244)"],
+[data-theme='dark'] [style*="; background-color: rgb(240, 253, 244)"],
+.dark [style^="background: rgb(240, 253, 244)"],
+.dark [style*="; background: rgb(240, 253, 244)"],
+.dark [style^="background-color: rgb(240, 253, 244)"],
+.dark [style*="; background-color: rgb(240, 253, 244)"] { background-color: rgba(16, 185, 129, 0.15) !important; background-image: none !important; }
+  [data-theme='dark'] [style^="background: rgb(220, 252, 231)"],
+[data-theme='dark'] [style*="; background: rgb(220, 252, 231)"],
+[data-theme='dark'] [style^="background-color: rgb(220, 252, 231)"],
+[data-theme='dark'] [style*="; background-color: rgb(220, 252, 231)"],
+.dark [style^="background: rgb(220, 252, 231)"],
+.dark [style*="; background: rgb(220, 252, 231)"],
+.dark [style^="background-color: rgb(220, 252, 231)"],
+.dark [style*="; background-color: rgb(220, 252, 231)"] { background-color: rgba(16, 185, 129, 0.18) !important; background-image: none !important; }
+  [data-theme='dark'] [style^="background: rgb(209, 250, 229)"],
+[data-theme='dark'] [style*="; background: rgb(209, 250, 229)"],
+[data-theme='dark'] [style^="background-color: rgb(209, 250, 229)"],
+[data-theme='dark'] [style*="; background-color: rgb(209, 250, 229)"],
+.dark [style^="background: rgb(209, 250, 229)"],
+.dark [style*="; background: rgb(209, 250, 229)"],
+.dark [style^="background-color: rgb(209, 250, 229)"],
+.dark [style*="; background-color: rgb(209, 250, 229)"] { background-color: rgba(16, 185, 129, 0.18) !important; background-image: none !important; }
+  [data-theme='dark'] [style^="background: rgb(254, 243, 199)"],
+[data-theme='dark'] [style*="; background: rgb(254, 243, 199)"],
+[data-theme='dark'] [style^="background-color: rgb(254, 243, 199)"],
+[data-theme='dark'] [style*="; background-color: rgb(254, 243, 199)"],
+.dark [style^="background: rgb(254, 243, 199)"],
+.dark [style*="; background: rgb(254, 243, 199)"],
+.dark [style^="background-color: rgb(254, 243, 199)"],
+.dark [style*="; background-color: rgb(254, 243, 199)"] { background-color: rgba(245, 158, 11, 0.16) !important; background-image: none !important; }
+  [data-theme='dark'] [style^="background: rgb(255, 251, 235)"],
+[data-theme='dark'] [style*="; background: rgb(255, 251, 235)"],
+[data-theme='dark'] [style^="background-color: rgb(255, 251, 235)"],
+[data-theme='dark'] [style*="; background-color: rgb(255, 251, 235)"],
+.dark [style^="background: rgb(255, 251, 235)"],
+.dark [style*="; background: rgb(255, 251, 235)"],
+.dark [style^="background-color: rgb(255, 251, 235)"],
+.dark [style*="; background-color: rgb(255, 251, 235)"] { background-color: rgba(245, 158, 11, 0.14) !important; background-image: none !important; }
+  [data-theme='dark'] [style^="background: rgb(239, 246, 255)"],
+[data-theme='dark'] [style*="; background: rgb(239, 246, 255)"],
+[data-theme='dark'] [style^="background-color: rgb(239, 246, 255)"],
+[data-theme='dark'] [style*="; background-color: rgb(239, 246, 255)"],
+.dark [style^="background: rgb(239, 246, 255)"],
+.dark [style*="; background: rgb(239, 246, 255)"],
+.dark [style^="background-color: rgb(239, 246, 255)"],
+.dark [style*="; background-color: rgb(239, 246, 255)"] { background-color: rgba(59, 130, 246, 0.15) !important; background-image: none !important; }
+  [data-theme='dark'] [style^="background: rgb(219, 234, 254)"],
+[data-theme='dark'] [style*="; background: rgb(219, 234, 254)"],
+[data-theme='dark'] [style^="background-color: rgb(219, 234, 254)"],
+[data-theme='dark'] [style*="; background-color: rgb(219, 234, 254)"],
+.dark [style^="background: rgb(219, 234, 254)"],
+.dark [style*="; background: rgb(219, 234, 254)"],
+.dark [style^="background-color: rgb(219, 234, 254)"],
+.dark [style*="; background-color: rgb(219, 234, 254)"] { background-color: rgba(59, 130, 246, 0.18) !important; background-image: none !important; }
+  [data-theme='dark'] [style^="background: rgb(238, 242, 255)"],
+[data-theme='dark'] [style*="; background: rgb(238, 242, 255)"],
+[data-theme='dark'] [style^="background-color: rgb(238, 242, 255)"],
+[data-theme='dark'] [style*="; background-color: rgb(238, 242, 255)"],
+.dark [style^="background: rgb(238, 242, 255)"],
+.dark [style*="; background: rgb(238, 242, 255)"],
+.dark [style^="background-color: rgb(238, 242, 255)"],
+.dark [style*="; background-color: rgb(238, 242, 255)"] { background-color: rgba(99, 102, 241, 0.16) !important; background-image: none !important; }
+  [data-theme='dark'] [style^="background: rgb(224, 231, 255)"],
+[data-theme='dark'] [style*="; background: rgb(224, 231, 255)"],
+[data-theme='dark'] [style^="background-color: rgb(224, 231, 255)"],
+[data-theme='dark'] [style*="; background-color: rgb(224, 231, 255)"],
+.dark [style^="background: rgb(224, 231, 255)"],
+.dark [style*="; background: rgb(224, 231, 255)"],
+.dark [style^="background-color: rgb(224, 231, 255)"],
+.dark [style*="; background-color: rgb(224, 231, 255)"] { background-color: rgba(99, 102, 241, 0.2) !important; background-image: none !important; }
+  [data-theme='dark'] [style^="background: rgb(245, 243, 255)"],
+[data-theme='dark'] [style*="; background: rgb(245, 243, 255)"],
+[data-theme='dark'] [style^="background-color: rgb(245, 243, 255)"],
+[data-theme='dark'] [style*="; background-color: rgb(245, 243, 255)"],
+.dark [style^="background: rgb(245, 243, 255)"],
+.dark [style*="; background: rgb(245, 243, 255)"],
+.dark [style^="background-color: rgb(245, 243, 255)"],
+.dark [style*="; background-color: rgb(245, 243, 255)"] { background-color: rgba(139, 92, 246, 0.16) !important; background-image: none !important; }
+  [data-theme='dark'] [style^="background: rgb(243, 232, 255)"],
+[data-theme='dark'] [style*="; background: rgb(243, 232, 255)"],
+[data-theme='dark'] [style^="background-color: rgb(243, 232, 255)"],
+[data-theme='dark'] [style*="; background-color: rgb(243, 232, 255)"],
+.dark [style^="background: rgb(243, 232, 255)"],
+.dark [style*="; background: rgb(243, 232, 255)"],
+.dark [style^="background-color: rgb(243, 232, 255)"],
+.dark [style*="; background-color: rgb(243, 232, 255)"] { background-color: rgba(139, 92, 246, 0.18) !important; background-image: none !important; }
+  [data-theme='dark'] [style^="background: rgb(237, 233, 254)"],
+[data-theme='dark'] [style*="; background: rgb(237, 233, 254)"],
+[data-theme='dark'] [style^="background-color: rgb(237, 233, 254)"],
+[data-theme='dark'] [style*="; background-color: rgb(237, 233, 254)"],
+.dark [style^="background: rgb(237, 233, 254)"],
+.dark [style*="; background: rgb(237, 233, 254)"],
+.dark [style^="background-color: rgb(237, 233, 254)"],
+.dark [style*="; background-color: rgb(237, 233, 254)"] { background-color: rgba(139, 92, 246, 0.18) !important; background-image: none !important; }
+
+  /* Subtle dark borders for inline light borders */
+  [data-theme='dark'] [style*="border"][style*="rgb(226, 232, 240)"],
+.dark [style*="border"][style*="rgb(226, 232, 240)"] { border-color: #243249 !important; }
+  [data-theme='dark'] [style*="border"][style*="rgb(229, 231, 235)"],
+.dark [style*="border"][style*="rgb(229, 231, 235)"] { border-color: #243249 !important; }
+  [data-theme='dark'] [style*="border"][style*="rgb(203, 213, 225)"],
+.dark [style*="border"][style*="rgb(203, 213, 225)"] { border-color: #334155 !important; }
+  [data-theme='dark'] [style*="border"][style*="rgb(241, 245, 249)"],
+.dark [style*="border"][style*="rgb(241, 245, 249)"] { border-color: #1e293b !important; }
+  [data-theme='dark'] [style*="border"][style*="rgb(254, 202, 202)"],
+.dark [style*="border"][style*="rgb(254, 202, 202)"] { border-color: rgba(239, 68, 68, 0.35) !important; }
+  [data-theme='dark'] [style*="border"][style*="rgb(167, 243, 208)"],
+.dark [style*="border"][style*="rgb(167, 243, 208)"] { border-color: rgba(16, 185, 129, 0.35) !important; }
+  [data-theme='dark'] [style*="border"][style*="rgb(253, 230, 138)"],
+.dark [style*="border"][style*="rgb(253, 230, 138)"] { border-color: rgba(245, 158, 11, 0.35) !important; }
+  [data-theme='dark'] [style*="border"][style*="rgb(191, 219, 254)"],
+.dark [style*="border"][style*="rgb(191, 219, 254)"] { border-color: rgba(59, 130, 246, 0.35) !important; }
+
+  /* Restore print/paper containers from inline overrides if nested inside dark mode */
+  [data-theme='dark'] :is(.thermal-receipt, .invoice-paper, .quotation-paper, .proposal-paper, .offer-paper, [data-keep-light]) *,
+  .dark :is(.thermal-receipt, .invoice-paper, .quotation-paper, .proposal-paper, .offer-paper, [data-keep-light]) * {
+    color: inherit;
+  }
+
+  /* 11. Subtle fix for RolePermissionsPage & LeadTable pill borders & neutral states */
+  [data-theme='dark'] .pro-badge.indigo, .dark .pro-badge.indigo { background: rgba(99, 102, 241, 0.2); color: #a5b4fc; }
+  [data-theme='dark'] .pro-badge.green, .dark .pro-badge.green { background: rgba(16, 185, 129, 0.18); color: #6ee7b7; }
+  [data-theme='dark'] .pro-badge.red, .dark .pro-badge.red { background: rgba(239, 68, 68, 0.18); color: #fca5a5; }
+  [data-theme='dark'] .pro-badge.amber, .dark .pro-badge.amber { background: rgba(245, 158, 11, 0.18); color: #fcd34d; }
+  [data-theme='dark'] .pro-badge.blue, .dark .pro-badge.blue { background: rgba(59, 130, 246, 0.18); color: #93c5fd; }
+
+  /* 12. Ensure login card & input focus remain ultra legible in dark mode */
+  [data-theme='dark'] .login-auth-card, .dark .login-auth-card {
+    background-color: #111c33;
+    border-color: #243249;
+  }
+  [data-theme='dark'] .login-input-wrap input,
+  [data-theme='dark'] .login-2fa-box input,
+  .dark .login-input-wrap input,
+  .dark .login-2fa-box input {
+    background-color: #162033;
+    color: #f8fafc;
+    border-color: #334155;
+  }
+
+  /* 13. Ensure dropdown menus, popovers, notifications & modal bodies never show blank white-on-white */
+  [data-theme='dark'] :is(.modal-content, .modal-body, .modal-header, .modal-footer, .dropdown-menu, .notification-dropdown, .user-dropdown, .industry-switcher-dropdown),
+  .dark :is(.modal-content, .modal-body, .modal-header, .modal-footer, .dropdown-menu, .notification-dropdown, .user-dropdown, .industry-switcher-dropdown) {
+    background-color: #111c33 !important;
+    background-image: none !important;
+    color: #f1f5f9 !important;
+    border-color: #243249 !important;
+  }
+  [data-theme='dark'] .modal-title,
+  [data-theme='dark'] .modal-close,
+  .dark .modal-title,
+  .dark .modal-close {
+    color: #f1f5f9 !important;
+  }
+}

@@ -321,6 +321,7 @@ import './styles/animations.css';
 import './styles/infinity-edition.css';
 import './styles/responsive.css';
 import './styles/workspace.css';
+import './styles/dark-mode.css';
 
 const Layout = ({ children }) => {
   const { isOpen, openSidebar } = useSidebar();

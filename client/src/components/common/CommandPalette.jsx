@@ -214,6 +214,9 @@ const CommandPalette = () => {
         const current = document.documentElement.getAttribute('data-theme') || 'light';
         const next = current === 'dark' ? 'light' : 'dark';
         document.documentElement.setAttribute('data-theme', next);
+        document.documentElement.classList.toggle('dark', next === 'dark');
+        document.documentElement.style.colorScheme = next;
+        try { localStorage.setItem('theme', next); } catch { /* Storage optional */ }
         window.dispatchEvent(new CustomEvent('workspace-theme', { detail: next }));
       },
     },

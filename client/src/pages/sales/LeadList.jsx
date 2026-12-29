@@ -1130,12 +1130,12 @@ const LeadList = () => {
           title={`Assign ${selectedLeads.length} Lead(s) to Sales Representative`}
         >
           <div style={{ padding: '8px 0' }}>
-            <p style={{ fontSize: '14px', color: '#4b5563', marginBottom: '16px' }}>
+            <p style={{ fontSize: '14px', color: 'var(--text-secondary, #4b5563)', marginBottom: '16px' }}>
               Select a team member. Once assigned, these leads will strictly appear in their <strong>"My Leads"</strong> panel and will not be visible to other sales reps.
             </p>
 
             <div style={{ marginBottom: '20px' }}>
-              <label style={{ display: 'block', fontSize: '13px', fontWeight: 600, color: '#374151', marginBottom: '6px' }}>
+              <label style={{ display: 'block', fontSize: '13px', fontWeight: 600, color: 'var(--text-primary, #374151)', marginBottom: '6px' }}>
                 Select Sales Representative:
               </label>
               <select
@@ -1145,10 +1145,11 @@ const LeadList = () => {
                   width: '100%',
                   padding: '10px 12px',
                   borderRadius: '8px',
-                  border: '1px solid #d1d5db',
+                  border: '1px solid var(--border, #d1d5db)',
                   fontSize: '14px',
                   fontWeight: 500,
-                  background: 'white'
+                  background: 'var(--bg-input, #ffffff)',
+                  color: 'var(--text-primary, #0f172a)',
                 }}
               >
                 <option value="">-- Choose Employee (e.g. Prasant) --</option>

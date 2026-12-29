@@ -18,9 +18,9 @@ function triLabel(val) {
 }
 
 function triStyle(val) {
-  if (val === true) return { background: '#ecfdf5', color: '#047857', borderColor: '#6ee7b7' };
-  if (val === false) return { background: '#fef2f2', color: '#b91c1c', borderColor: '#fca5a5' };
-  return { background: 'var(--bg-subtle, #f1f5f9)', color: '#475569', borderColor: '#cbd5e1' };
+  if (val === true) return { background: 'var(--success-light, #ecfdf5)', color: 'var(--success-dark, #047857)', borderColor: '#6ee7b7' };
+  if (val === false) return { background: 'var(--error-light, #fef2f2)', color: 'var(--error-text, #b91c1c)', borderColor: '#fca5a5' };
+  return { background: 'var(--bg-subtle, #f1f5f9)', color: 'var(--text-secondary, #475569)', borderColor: 'var(--border, #cbd5e1)' };
 }
 
 export default function RolePermissionsPage() {
