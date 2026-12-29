@@ -126,7 +126,14 @@ const syncLeadNextFollowUpDate = async (leadId) => {
   });
 };
 
+const syncInFlight = new Map();
+
 const syncMissingLeadFollowUps = async (user, relatedId = null) => {
+  const lockKey = `${user?._id || 'anon'}:${relatedId || 'all'}`;
+  if (syncInFlight.has(lockKey)) {
+    return syncInFlight.get(lockKey);
+  }
+  const job = (async () => {
   try {
     if (typeof Lead.find !== 'function' || typeof FollowUp.create !== 'function') return;
     let leadFilter = {
@@ -185,6 +192,13 @@ const syncMissingLeadFollowUps = async (user, relatedId = null) => {
     );
   } catch {
     // Non-blocking sync safeguard
+  }
+  })();
+  syncInFlight.set(lockKey, job);
+  try {
+    await job;
+  } finally {
+    syncInFlight.delete(lockKey);
   }
 };
 
@@ -343,7 +357,7 @@ exports.getFollowUps = async (req, res) => {
 
 exports.getFollowUpsSummary = async (req, res) => {
   try {
-    const { start, next, following } = getIstDayRange();
+    const { start, next } = getIstDayRange();
     if (!req.query.type || req.query.type === 'lead') {
       await syncMissingLeadFollowUps(req.user, null);
     }
@@ -362,7 +376,9 @@ exports.getFollowUpsSummary = async (req, res) => {
         baseQuery.assignedTo = { $in: ownScope };
       }
     } else if (req.query.assignedTo && req.query.assignedTo !== 'all') {
-      baseQuery.assignedTo = req.query.assignedTo;
+      baseQuery.assignedTo = mongoose.isValidObjectId(req.query.assignedTo)
+        ? new mongoose.Types.ObjectId(req.query.assignedTo)
+        : req.query.assignedTo;
     }
 
     if (req.user && typeof applyTenantScope === 'function') {
@@ -384,7 +400,7 @@ exports.getFollowUpsSummary = async (req, res) => {
         ],
       })),
       FollowUp.countDocuments(withBase({ status: 'pending', scheduledDate: { $gte: start, $lt: next } })),
-      FollowUp.countDocuments(withBase({ status: 'pending', scheduledDate: { $gte: next, $lt: following } })),
+      FollowUp.countDocuments(withBase({ status: 'pending', scheduledDate: { $gte: next } })),
       FollowUp.distinct('assignedTo', withBase({ status: { $in: ['pending', 'overdue'] } })),
       FollowUp.aggregate([
         { $match: baseQuery },
@@ -569,18 +585,35 @@ exports.scheduleFollowUp = async (req, res) => {
       return res.status(400).json({ success: false, message: 'Assigned employee record not found' });
     }
 
-    const created = await FollowUp.create({
-      company: linkedLead?.tenantCompany || companyId || null,
+    const cleanTime = String(scheduledTime || '').trim();
+    const { start: dayStart, end: dayEnd } = getIstDayRange(parsedDate);
+    let created = await FollowUp.findOne({
       type,
       relatedId,
-      title: String(title || '').trim() || `Follow-up${linkedLead ? `: ${linkedLead.name}` : ''}`,
-      description: String(description || '').trim(),
-      scheduledDate: parsedDate,
-      scheduledTime: String(scheduledTime || '').trim(),
-      typeOfFollowUp: typeOfFollowUp || 'call',
-      assignedTo: assignee?._id || linkedLead?.assignedTo || null,
-      createdBy: req.user?._id || null,
+      status: { $in: ['pending', 'overdue'] },
+      scheduledDate: { $gte: dayStart, $lt: dayEnd },
+      scheduledTime: cleanTime,
     });
+    if (created) {
+      if (description && String(description).trim()) created.description = String(description).trim();
+      if (title && String(title).trim()) created.title = String(title).trim();
+      if (assignee?._id) created.assignedTo = assignee._id;
+      created.updatedAt = new Date();
+      await created.save();
+    } else {
+      created = await FollowUp.create({
+        company: linkedLead?.tenantCompany || companyId || null,
+        type,
+        relatedId,
+        title: String(title || '').trim() || `Follow-up${linkedLead ? `: ${linkedLead.name}` : ''}`,
+        description: String(description || '').trim(),
+        scheduledDate: parsedDate,
+        scheduledTime: cleanTime,
+        typeOfFollowUp: typeOfFollowUp || 'call',
+        assignedTo: assignee?._id || linkedLead?.assignedTo || null,
+        createdBy: req.user?._id || null,
+      });
+    }
 
     if (linkedLead) {
       const remarkText = String(description || '').trim();

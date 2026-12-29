@@ -5,7 +5,7 @@ import { employeeService } from '../../../services/employeeService';
 import { formatDate } from '../../../utils/format';
 import AttendanceCalendar from '../../../components/Employees/AttendanceCalendar';
 import AddOldAttendanceModal from '../../../components/Employees/AddOldAttendanceModal';
-import '../../../styles/attendance.css';
+import '../../../styles/employee/attendance.css';
 
 const AttendanceTab = ({ employeeId }) => {
   const { isAdmin, isSuperAdmin, roleSlug } = useAuth();

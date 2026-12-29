@@ -27,6 +27,7 @@ import Loader from '../../components/common/Loader';
 import Modal from '../../components/common/Modal';
 import { toast } from '../../utils/toast';
 import { formatCurrency, formatDate } from '../../utils/format';
+import { calculateLeadScore } from '../../utils/aiCopilot';
 import '../../styles/sales/lead-details.css';
 import '../../styles/sales/followups.css';
 
@@ -486,22 +487,29 @@ const LeadDetails = () => {
             <FiActivity size={16} />
           </div>
           <div className="metric-content">
-            <span className="metric-label">Score</span>
-            <div className="metric-value">{lead.qualificationScore || 0}/100</div>
-            <div className="progress-bar-bg">
-              <div
-                className="progress-bar-fill"
-                style={{
-                  width: `${lead.qualificationScore || 0}%`,
-                  background: lead.qualificationScore > 60 ? 'var(--success)' : 'var(--warning)'
-                }}
-                role="progressbar"
-                aria-valuenow={lead.qualificationScore || 0}
-                aria-valuemin="0"
-                aria-valuemax="100"
-                aria-label={`Qualification score: ${lead.qualificationScore || 0} out of 100`}
-              ></div>
-            </div>
+            {(() => {
+              const unifiedScore = calculateLeadScore(lead).score;
+              return (
+                <>
+                  <span className="metric-label">Score</span>
+                  <div className="metric-value">{unifiedScore}/100</div>
+                  <div className="progress-bar-bg">
+                    <div
+                      className="progress-bar-fill"
+                      style={{
+                        width: `${unifiedScore}%`,
+                        background: unifiedScore >= 70 ? 'var(--success)' : unifiedScore >= 45 ? 'var(--warning)' : '#94a3b8'
+                      }}
+                      role="progressbar"
+                      aria-valuenow={unifiedScore}
+                      aria-valuemin="0"
+                      aria-valuemax="100"
+                      aria-label={`Lead score: ${unifiedScore} out of 100`}
+                    ></div>
+                  </div>
+                </>
+              );
+            })()}
           </div>
         </div>
 
@@ -853,6 +861,38 @@ const LeadDetails = () => {
                     <span className="info-value" style={{ fontFamily: 'monospace', fontSize: '11.5px', color: '#64748b' }}>{lead.metaLeadId}</span>
                   </div>
                 )}
+                {lead.service && (
+                  <div className="info-item-compact">
+                    <span className="info-label">Service</span>
+                    <span className="info-value" style={{ fontWeight: 700, color: '#3730a3' }}>{lead.service}</span>
+                  </div>
+                )}
+                {lead.budgetRange && (
+                  <div className="info-item-compact">
+                    <span className="info-label">Estimated Budget</span>
+                    <span className="info-value" style={{ fontWeight: 700, color: '#047857' }}>{lead.budgetRange}</span>
+                  </div>
+                )}
+                {lead.timeline && (
+                  <div className="info-item-compact">
+                    <span className="info-label">Start Timeline</span>
+                    <span className="info-value" style={{ fontWeight: 700, color: /immediate|urgent/i.test(lead.timeline) ? '#dc2626' : '#b45309' }}>{lead.timeline}</span>
+                  </div>
+                )}
+                {lead.projectDetails && (
+                  <div className="info-item-compact" style={{ flexDirection: 'column', alignItems: 'flex-start', gap: '3px' }}>
+                    <span className="info-label">Project Details</span>
+                    <span className="info-value" style={{ textAlign: 'left', lineHeight: 1.45 }}>{lead.projectDetails}</span>
+                  </div>
+                )}
+                {Array.isArray(lead.formAnswers) && lead.formAnswers
+                  .filter((a) => !/service|budget|when\s*do\s*you|start|timeline|tell\s*us\s*about|project/i.test(a.key || a.label || ''))
+                  .map((a, idx) => (
+                    <div key={`${a.key}-${idx}`} className="info-item-compact">
+                      <span className="info-label">{a.label}</span>
+                      <span className="info-value">{a.value}</span>
+                    </div>
+                  ))}
               </div>
             </div>
           )}

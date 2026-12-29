@@ -1,4 +1,5 @@
 import { createContext, useContext, useState, useEffect } from 'react';
+import { useLocation } from 'react-router-dom';
 
 const QuickActionsContext = createContext();
 
@@ -11,20 +12,14 @@ export const useQuickActions = () => {
 };
 
 export const QuickActionsProvider = ({ children }) => {
-  // Quick Actions should be open by default
-  const [isOpen, setIsOpen] = useState(() => {
-    if (typeof window !== 'undefined') {
-      // Check localStorage for saved preference, default to true
-      const saved = localStorage.getItem('quickActionsOpen');
-      return saved !== null ? saved === 'true' : true;
-    }
-    return true;
-  });
+  const { pathname } = useLocation();
+  // Default closed so Quick Links never cover dashboards or mobile views unexpectedly
+  const [isOpen, setIsOpen] = useState(false);
 
-  // Save preference to localStorage
+  // Auto-close overlay on navigation so it never blocks the new screen
   useEffect(() => {
-    localStorage.setItem('quickActionsOpen', isOpen.toString());
-  }, [isOpen]);
+    setIsOpen(false);
+  }, [pathname]);
 
   const toggleQuickActions = () => {
     setIsOpen((prev) => !prev);

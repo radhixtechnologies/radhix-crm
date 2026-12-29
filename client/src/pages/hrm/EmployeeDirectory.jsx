@@ -35,6 +35,7 @@ import useBulkSelect from '../../hooks/useBulkSelect';
 import { runBulkSettled } from '../../utils/bulkActions';
 import Loader from '../../components/common/Loader';
 import { formatDate } from '../../utils/format';
+import HrmWorkflowStepper from '../../components/hrm/HrmWorkflowStepper';
 import '../../styles/employee/employees.css';
 
 const EmployeeDirectory = () => {
@@ -305,6 +306,7 @@ const EmployeeDirectory = () => {
 
   return (
     <div className="employee-list-page">
+      <HrmWorkflowStepper active="employees" />
       {/* Header Row */}
       <div className="employee-page-header">
         <div className="header-title-group">
@@ -446,7 +448,7 @@ const EmployeeDirectory = () => {
               {employees.filter(e => e.status === 'active').length}
             </div>
             <div style={{ fontSize: '13px', color: '#6b7280', fontWeight: '500' }}>
-              Active
+              Active (this page)
             </div>
           </div>
         </div>
@@ -479,7 +481,7 @@ const EmployeeDirectory = () => {
               {employees.filter(e => e.status === 'inactive' || e.status === 'onboarding').length}
             </div>
             <div style={{ fontSize: '13px', color: '#6b7280', fontWeight: '500' }}>
-              Inactive / Onboarding
+              Inactive / Onboarding (this page)
             </div>
           </div>
         </div>
@@ -512,7 +514,7 @@ const EmployeeDirectory = () => {
               {[...new Set(employees.map(e => e.department).filter(Boolean))].length}
             </div>
             <div style={{ fontSize: '13px', color: '#6b7280', fontWeight: '500' }}>
-              Departments
+              Departments (this page)
             </div>
           </div>
         </div>

@@ -231,14 +231,34 @@ exports.processApproval = async (req, res) => {
     if (type === 'leave') {
       const leave = await Leave.findOne(await applyTenantScope({ _id: id }, req.user, 'leave'));
       if (!leave) throw fail('Leave request not found', 404);
+      const prevStatus = leave.status;
+      const nextStatus = action === 'approve' ? 'approved' : 'rejected';
 
-      leave.status = action === 'approve' ? 'approved' : 'rejected';
+      leave.status = nextStatus;
       leave.approvedBy = req.user._id;
       leave.approvedAt = new Date();
       if (action === 'reject') {
         leave.rejectionReason = remarks || 'Rejected by manager';
       }
       await leave.save();
+
+      // Sync leave balance ledger so Used / Available never stay stale at 0
+      try {
+        const leaveBalanceService = require('../services/leaveBalanceService');
+        const empId = leave.employee?._id || leave.employee;
+        const leaveYear = leave.startDate ? new Date(leave.startDate).getFullYear() : new Date().getFullYear();
+        const days = Number(leave.days || leave.totalDays || 0);
+        if (empId && days > 0 && leave.leaveType && prevStatus !== nextStatus) {
+          if (nextStatus === 'approved') {
+            await leaveBalanceService.deductLeave(empId, leave.leaveType, days, leaveYear);
+          } else if (nextStatus === 'rejected') {
+            await leaveBalanceService.restoreLeave(empId, leave.leaveType, days, prevStatus, leaveYear);
+          }
+        }
+      } catch (balErr) {
+        console.warn('[Approval] Leave balance sync warning:', balErr.message);
+      }
+
       updatedRecord = leave;
       successMessage = `Leave application ${action === 'approve' ? 'approved' : 'rejected'} successfully`;
     } else if (type === 'expense') {

@@ -1,5 +1,5 @@
 import { FiEdit, FiKey, FiTrash2 } from 'react-icons/fi';
-import '../../styles/tables.css';
+import '../../styles/employees.css';
 
 const EmployeeTable = ({
   employees,

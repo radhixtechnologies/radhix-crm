@@ -1,16 +1,21 @@
-import { useCallback, useEffect, useState } from 'react';
-import { FiPlus, FiCheck, FiX, FiRefreshCw } from 'react-icons/fi';
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import { FiPlus, FiCheck, FiX, FiRefreshCw, FiSearch } from 'react-icons/fi';
 import api from '../../services/api';
 import { toast } from '../../utils/toast';
 import { formatDate } from '../../utils/format';
 import { useAuth } from '../../context/AuthContext';
 import Modal from '../../components/common/Modal';
+import HrmWorkflowStepper from '../../components/hrm/HrmWorkflowStepper';
+import PaginationBar from '../../components/common/PaginationBar';
+import useClientPagination from '../../hooks/useClientPagination';
 import '../../styles/pro-suite.css';
 
 export default function AttendanceRegularizationsPage() {
   const { isAdmin, isSuperAdmin } = useAuth();
   const isMgr = isAdmin || isSuperAdmin;
   const [rows, setRows] = useState([]);
+  const [search, setSearch] = useState('');
+  const [statusFilter, setStatusFilter] = useState('');
   const [loading, setLoading] = useState(true);
   const [open, setOpen] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -69,8 +74,22 @@ export default function AttendanceRegularizationsPage() {
     }
   };
 
+  const filteredRows = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    return rows.filter((r) => {
+      if (statusFilter && r.status !== statusFilter) return false;
+      if (!q) return true;
+      return `${r.employee?.user?.name || ''} ${r.employee?.employeeId || ''} ${r.employee?.department || ''} ${r.reason || ''}`
+        .toLowerCase()
+        .includes(q);
+    });
+  }, [rows, search, statusFilter]);
+
+  const pager = useClientPagination(filteredRows, 10);
+
   return (
     <div className="pro-page">
+      <HrmWorkflowStepper active="attendance" />
       <div className="pro-hero">
         <div>
           <h1 className="pro-hero-title">Attendance Regularisation</h1>
@@ -82,12 +101,31 @@ export default function AttendanceRegularizationsPage() {
         </div>
       </div>
 
+      <div className="pro-card" style={{ marginBottom: 14, display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap' }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 8, flex: '1 1 220px', minWidth: 180 }}>
+          <FiSearch style={{ color: '#64748b', flexShrink: 0 }} />
+          <input className="pro-input" placeholder="Search employee or reason..." value={search} onChange={(e) => setSearch(e.target.value)} style={{ flex: 1 }} />
+        </div>
+        <select className="pro-select" value={statusFilter} onChange={(e) => setStatusFilter(e.target.value)} style={{ minWidth: 140 }}>
+          <option value="">All Statuses</option>
+          <option value="pending">Pending</option>
+          <option value="approved">Approved</option>
+          <option value="rejected">Rejected</option>
+        </select>
+        {(search || statusFilter) && (
+          <button type="button" className="pro-btn pro-btn-ghost" onClick={() => { setSearch(''); setStatusFilter(''); }}>
+            <FiX /> Clear
+          </button>
+        )}
+      </div>
+
       <div className="pro-card">
         {loading ? (
           <div className="pro-empty">Loading requests...</div>
-        ) : rows.length === 0 ? (
-          <div className="pro-empty">No attendance regularisation requests yet.</div>
+        ) : filteredRows.length === 0 ? (
+          <div className="pro-empty">No attendance regularisation requests match your filter.</div>
         ) : (
+          <>
           <div className="pro-table-wrap">
             <table className="pro-table">
               <thead>
@@ -100,7 +138,7 @@ export default function AttendanceRegularizationsPage() {
                 </tr>
               </thead>
               <tbody>
-                {rows.map((r) => (
+                {pager.pageItems.map((r) => (
                   <tr key={r._id}>
                     <td>
                       <div style={{ fontWeight: 700 }}>{r.employee?.user?.name || r.employee?.employeeId || 'Employee'}</div>
@@ -124,6 +162,16 @@ export default function AttendanceRegularizationsPage() {
               </tbody>
             </table>
           </div>
+          <PaginationBar
+            page={pager.page}
+            limit={pager.limit}
+            total={pager.total}
+            totalPages={pager.totalPages}
+            onPageChange={pager.setPage}
+            onLimitChange={pager.setLimit}
+            itemLabel="requests"
+          />
+          </>
         )}
       </div>
 

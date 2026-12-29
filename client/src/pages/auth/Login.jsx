@@ -50,7 +50,11 @@ const Login = () => {
       if (response && response.success) {
         const loggedRole = typeof response.data?.role === 'string' ? response.data.role : response.data?.role?.slug;
         setTimeout(() => {
-          navigate(loggedRole === 'freelancer' ? "/freelancer" : "/dashboard");
+          if (response.data?.mustChangePassword) {
+            navigate('/change-password');
+          } else {
+            navigate(loggedRole === 'freelancer' ? "/freelancer" : "/dashboard");
+          }
         }, 100);
       } else {
         setError(

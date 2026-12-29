@@ -9,11 +9,15 @@ import { runBulkSettled } from '../../utils/bulkActions';
 import Loader from '../../components/common/Loader';
 import { formatDate } from '../../utils/format';
 import 'dayjs';
+import HrmWorkflowStepper from '../../components/hrm/HrmWorkflowStepper';
+import PaginationBar from '../../components/common/PaginationBar';
+import useClientPagination from '../../hooks/useClientPagination';
 import '../../styles/employee/leaves.css';
 
 const HRMLeaves = () => {
 
     const [leaves, setLeaves] = useState([]);
+    const leavesPager = useClientPagination(leaves, 10);
     const [initialLoading, setInitialLoading] = useState(true);
     const [loading, setLoading] = useState(false);
     const [showApprovalModal, setShowApprovalModal] = useState(false);
@@ -216,6 +220,7 @@ const HRMLeaves = () => {
 
     return (
         <div className="leaves-list-page">
+            <HrmWorkflowStepper active="leaves" />
             {notice && <p className="hr-feedback" role="status">{notice}</p>}
             <div className="leaves-page-header">
                 <div className="header-title-group">
@@ -534,7 +539,7 @@ const HRMLeaves = () => {
                                 {loading ? (
                                     <tr><td colSpan="9" style={{ textAlign: 'center' }}><Loader /></td></tr>
                                 ) : leaves.length > 0 ? (
-                                    leaves.map((leave) => (
+                                    leavesPager.pageItems.map((leave) => (
                                         <tr
                                             key={leave._id}
                                             style={{
@@ -582,6 +587,15 @@ const HRMLeaves = () => {
                         </table>
                     </div>
                 )}
+                <PaginationBar
+                    page={leavesPager.page}
+                    limit={leavesPager.limit}
+                    total={leavesPager.total}
+                    totalPages={leavesPager.totalPages}
+                    onPageChange={leavesPager.setPage}
+                    onLimitChange={leavesPager.setLimit}
+                    itemLabel="leave requests"
+                />
             </div>
 
             {/* Approval Modal */}

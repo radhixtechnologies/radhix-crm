@@ -9,7 +9,7 @@ const ConvertLeadModal = ({ lead, onClose, onConvert }) => {
         return d.toISOString().split('T')[0];
     })();
 
-    const [conversionMode, setConversionMode] = useState('both');
+    const [conversionMode, setConversionMode] = useState('deal');
     const [accountName, setAccountName] = useState(lead.company || lead.name || '');
     const [dealTitle, setDealTitle] = useState(`${lead.company || lead.name || 'Lead'} — Sales Opportunity`);
     const [dealValue, setDealValue] = useState(lead.value || 0);
@@ -21,6 +21,10 @@ const ConvertLeadModal = ({ lead, onClose, onConvert }) => {
 
     const handleConvert = async () => {
         setErrorMsg('');
+        if ((conversionMode === 'both' || conversionMode === 'deal') && Number(dealValue) < 0) {
+            setErrorMsg('Deal value cannot be negative.');
+            return;
+        }
         try {
             setConverting(true);
 
@@ -114,7 +118,7 @@ const ConvertLeadModal = ({ lead, onClose, onConvert }) => {
                             >
                                 <div className="clm-mode-icons"><FiUserCheck /> <FiArrowRight size={12} /> <FiBriefcase /></div>
                                 <strong>Client + Deal</strong>
-                                <span>Recommended: Creates Client profile &amp; active Pipeline Deal</span>
+                                <span>Creates Prospect Client &amp; active Pipeline Deal</span>
                             </button>
                             <button
                                 type="button"
@@ -123,7 +127,7 @@ const ConvertLeadModal = ({ lead, onClose, onConvert }) => {
                             >
                                 <div className="clm-mode-icons"><FiBriefcase /></div>
                                 <strong>Deal Only</strong>
-                                <span>Track negotiation first; Client auto-creates when Deal is Won</span>
+                                <span>Recommended: Client auto-creates when Deal is Won</span>
                             </button>
                             <button
                                 type="button"

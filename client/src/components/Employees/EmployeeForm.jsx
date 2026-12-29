@@ -2,6 +2,7 @@ import { useState, useEffect } from 'react';
 import { useAuth } from '../../context/AuthContext';
 import { userService } from '../../services/userService';
 import { FiUser, FiBriefcase, FiEye, FiEyeOff } from 'react-icons/fi';
+import { getPhoneError, getAmountError } from '../../utils/validation';
 import '../../styles/forms.css';
 
 const EmployeeForm = ({ onSubmit, initialData = null, loading = false }) => {
@@ -21,6 +22,7 @@ const EmployeeForm = ({ onSubmit, initialData = null, loading = false }) => {
     idDeptCode: '',
   });
   const [showPassword, setShowPassword] = useState(false);
+  const [fieldErrors, setFieldErrors] = useState({});
 
   useEffect(() => {
     if (initialData) {
@@ -61,6 +63,13 @@ const EmployeeForm = ({ onSubmit, initialData = null, loading = false }) => {
 
   const handleSubmit = (e) => {
     e.preventDefault();
+    const nextErrors = {};
+    const phoneErr = getPhoneError(formData.phone, { label: 'Phone number' });
+    if (phoneErr) nextErrors.phone = phoneErr;
+    const salErr = getAmountError(formData.salary, 'Salary', { allowZero: true });
+    if (salErr) nextErrors.salary = salErr;
+    setFieldErrors(nextErrors);
+    if (Object.keys(nextErrors).length > 0) return;
     onSubmit(formData);
   };
 
@@ -101,14 +110,21 @@ const EmployeeForm = ({ onSubmit, initialData = null, loading = false }) => {
           <div className="form-group">
             <label className="form-label">Phone</label>
             <input
-              type="text"
+              type="tel"
               name="phone"
               autoComplete="off"
               className="form-input"
               value={formData.phone}
-              onChange={(e) => setFormData({ ...formData, phone: e.target.value })}
-              placeholder="+1234567890"
+              onChange={(e) => {
+                const val = e.target.value;
+                setFormData({ ...formData, phone: val });
+                setFieldErrors((prev) => ({ ...prev, phone: getPhoneError(val, { label: 'Phone number' }) }));
+              }}
+              placeholder="+91 98765 43210"
             />
+            {fieldErrors.phone && (
+              <div style={{ color: '#dc2626', fontSize: '12px', marginTop: '4px' }}>{fieldErrors.phone}</div>
+            )}
           </div>
           {!initialData && (
             <div className="form-group">

@@ -31,7 +31,16 @@ const crypto = require('crypto');
 const fs = require('fs');
 const path = require('path');
 
-const sendError = (res, error) => res.status(error.statusCode || 500).json({ success: false, message: error.message });
+const {
+  validateQuotationPayload,
+  nextAtomicPrefixedNumber,
+  friendlyDbError,
+} = require('../../utils/validators');
+
+const sendError = (res, error) => {
+  const friendly = friendlyDbError(error, 'Failed to process quotation request. Please try again.');
+  return res.status(friendly.statusCode).json({ success: false, message: friendly.message });
+};
 const escapeRegex = (val) => String(val || '').replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 const normalizeOptionalReferences = (body = {}) => {
   const normalized = { ...body };
@@ -53,13 +62,8 @@ const calculate = (body = {}) => {
   const total = body.taxInclusive ? taxable : taxable + taxAmount;
   return { subtotal, totalDiscount, taxAmount, grandTotal: total, total };
 };
-const nextPrefixedNumber = async (Model, field, prefix, scopeFilter) => {
-  const count = await Model.countDocuments(scopeFilter);
-  const latest = await Model.findOne(scopeFilter).sort({ createdAt: -1 }).select(field).lean();
-  const match = String(latest?.[field] || '').match(/(\d+)$/);
-  const nextSeq = Math.max(count + 1, match ? parseInt(match[1], 10) + 1 : 1);
-  return `${prefix}-${String(nextSeq).padStart(6, '0')}`;
-};
+const nextPrefixedNumber = async (Model, field, prefix, scopeFilter, scopeKey) =>
+  nextAtomicPrefixedNumber(Model, field, prefix, scopeFilter, scopeKey);
 const queryOptions = async (req) => {
   const { page = 1, limit = 10, status, search } = req.query;
   const query = { isDeleted: { $ne: true } };
@@ -98,7 +102,49 @@ exports.getQuotations = async (req, res) => {
   } catch (e) { sendError(res, e); }
 };
 exports.getQuotation = async (req, res) => { try { if (!mongoose.isValidObjectId(req.params.id)) return res.status(400).json({ success: false, message: 'Invalid quotation id' }); const data = await Quotation.findOne(await buildQuotationAccessQuery({ _id: req.params.id, isDeleted: { $ne: true } }, req.user)).populate('client').populate('contact').populate('deal'); if (!data) return res.status(404).json({ success: false, message: 'Quotation not found' }); res.json({ success: true, data }); } catch (e) { sendError(res, e); } };
-exports.createQuotation = async (req, res) => { try { const body = normalizeOptionalReferences(req.body); delete body._id; delete body.tenantCompany; delete body.createdBy; const companyId = await getTenantCompanyId(req.user); const quotationNumber = await nextPrefixedNumber(Quotation, 'quotationNumber', 'QUO', companyId ? { tenantCompany: companyId } : { tenantCompany: null }); const data = await Quotation.create({ ...body, quotationNumber, tenantCompany: companyId || null, createdBy: req.user._id, ...calculate(body) }); res.status(201).json({ success: true, data }); } catch (e) { sendError(res, e); } };
+exports.createQuotation = async (req, res) => {
+  try {
+    const body = normalizeOptionalReferences(req.body);
+    delete body._id;
+    delete body.tenantCompany;
+    delete body.createdBy;
+    delete body.quotationNumber;
+
+    const validationError = validateQuotationPayload(body);
+    if (validationError) {
+      return res.status(400).json({ success: false, message: validationError });
+    }
+
+    const companyId = await getTenantCompanyId(req.user);
+    const scopeFilter = companyId ? { tenantCompany: companyId } : { tenantCompany: null };
+    const scopeKey = companyId ? String(companyId) : 'global';
+    const totals = calculate(body);
+
+    let lastErr = null;
+    for (let attempt = 0; attempt < 4; attempt += 1) {
+      try {
+        const quotationNumber = await nextPrefixedNumber(Quotation, 'quotationNumber', 'QUO', scopeFilter, scopeKey);
+        const data = await Quotation.create({
+          ...body,
+          quotationNumber,
+          tenantCompany: companyId || null,
+          createdBy: req.user._id,
+          ...totals,
+        });
+        return res.status(201).json({ success: true, data });
+      } catch (err) {
+        if (err?.code === 11000 && attempt < 3) {
+          lastErr = err;
+          continue;
+        }
+        throw err;
+      }
+    }
+    throw lastErr;
+  } catch (e) {
+    return sendError(res, e);
+  }
+};
 exports.updateQuotation = async (req, res) => {
   try {
     if (!mongoose.isValidObjectId(req.params.id)) return res.status(400).json({ success: false, message: 'Invalid quotation id' });
@@ -113,7 +159,12 @@ exports.updateQuotation = async (req, res) => {
       discountValue: body.discountValue !== undefined ? body.discountValue : existing.discountValue,
       taxRate: body.taxRate !== undefined ? body.taxRate : existing.taxRate,
       taxInclusive: body.taxInclusive !== undefined ? body.taxInclusive : existing.taxInclusive,
+      customClientDetails: body.customClientDetails !== undefined ? body.customClientDetails : existing.customClientDetails,
     };
+    const validationError = validateQuotationPayload(mergedForCalc);
+    if (validationError) {
+      return res.status(400).json({ success: false, message: validationError });
+    }
     const data = await Quotation.findOneAndUpdate(accessQuery, { ...body, ...calculate(mergedForCalc) }, { new: true, runValidators: true });
     res.json({ success: true, data });
   } catch (e) { sendError(res, e); }

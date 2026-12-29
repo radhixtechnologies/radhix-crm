@@ -271,11 +271,9 @@ const FollowupList = () => {
         <div className="pulse-copy">
           <span className="pulse-kicker">Sales Follow-up Command Center</span>
           <h2>
-            {summaryStats.overdue
-              ? `${summaryStats.overdue} follow-up(s) need attention`
-              : summaryStats.dueToday
-                ? `${summaryStats.dueToday} follow-up(s) due today`
-                : 'Follow-up momentum is on track'}
+            {openQueueCount > 0
+              ? `${openQueueCount} follow-up${openQueueCount === 1 ? '' : 's'} need attention (${summaryStats.overdue || 0} overdue · ${summaryStats.dueToday || 0} today)`
+              : 'Follow-up momentum is on track'}
           </h2>
         </div>
         <div className="pulse-meta">

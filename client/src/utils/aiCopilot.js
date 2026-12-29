@@ -2,18 +2,36 @@
  * AI Sales Copilot & Algorithmic Lead Scoring Engine for Radhix CRM
  */
 
+import { isValidPhone } from './validation';
+
+const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
 export const calculateLeadScore = (lead = {}) => {
   let score = 20; // Base baseline score
   const positiveSignals = [];
   const improvementSignals = [];
 
-  // 1. Contact info completeness
-  if (lead.phone && lead.email) {
+  // 1. Real validated contact info completeness (never mark invalid "abc" as verified!)
+  const hasPhoneRaw = Boolean(String(lead.phone || '').trim());
+  const hasValidPhone = hasPhoneRaw && isValidPhone(lead.phone);
+  const hasEmailRaw = Boolean(String(lead.email || '').trim());
+  const hasValidEmail = hasEmailRaw && EMAIL_RE.test(String(lead.email).trim());
+
+  if (hasPhoneRaw && !hasValidPhone) {
+    improvementSignals.push('Invalid phone number — update a valid 10-digit number');
+  }
+  if (hasEmailRaw && !hasValidEmail) {
+    improvementSignals.push('Invalid email address format');
+  }
+
+  if (hasValidPhone && hasValidEmail) {
     score += 25;
-    positiveSignals.push('Verified multi-channel contact (Phone & Email)');
-  } else if (lead.phone || lead.email) {
+    positiveSignals.push('Verified multi-channel contact (Valid Phone & Email)');
+  } else if (hasValidPhone || hasValidEmail) {
     score += 15;
-    improvementSignals.push('Missing secondary contact channel');
+    improvementSignals.push('Missing valid secondary contact channel');
+  } else {
+    improvementSignals.push('No valid contact channel found');
   }
 
   // 2. Budget / Deal Value
@@ -37,8 +55,10 @@ export const calculateLeadScore = (lead = {}) => {
     score += 10;
   }
 
-  // 4. Requirements provided
-  if (lead.notes || lead.requirements) {
+  // 4. Requirements / actual notes provided (check array length so [] is not truthy!)
+  const hasNotes = Array.isArray(lead.notes) ? lead.notes.length > 0 : Boolean(String(lead.notes || '').trim());
+  const hasReq = Boolean(String(lead.requirements || lead.projectDetails || '').trim());
+  if (hasNotes || hasReq) {
     score += 10;
     positiveSignals.push('Explicit requirements / notes documented');
   }

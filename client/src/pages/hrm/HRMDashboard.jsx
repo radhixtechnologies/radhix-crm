@@ -1,4 +1,6 @@
 import { useCallback, useState, useEffect } from 'react';
+import { Link } from 'react-router-dom';
+import HrmWorkflowStepper from '../../components/hrm/HrmWorkflowStepper';
 
 import { useQuickActions } from '../../context/QuickActionsContext';
 import {
@@ -278,11 +280,25 @@ const HRMDashboard = () => {
             </div>
           </div>
 
-          <div style={{ display: 'flex', gap: '12px' }}>
+          <div style={{ display: 'flex', gap: '12px', flexWrap: 'wrap' }}>
+            <Link className="btn-outline-sm" to="/hrm/workflow"><FiTarget /> Flow Guide</Link>
             <button className="btn-outline-sm" onClick={() => { fetchAllData(); fetchActivityLog(); }}><FiActivity /> Refresh Insights</button>
             <button className="btn-primary-sm" onClick={toggleQuickActions}><FiZap /> HR Actions</button>
           </div>
         </header>
+
+        <HrmWorkflowStepper active="employees" />
+
+        {/* 1-Click HRM Action Dock */}
+        <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginBottom: 14 }}>
+          <Link to="/hrm/recruitment/jobs/new" className="btn btn-sm btn-secondary">+ Post Job</Link>
+          <Link to="/employees/add" className="btn btn-sm btn-secondary">+ Add Employee</Link>
+          <Link to="/hrm/onboarding" className="btn btn-sm btn-secondary">Onboarding Hub</Link>
+          <Link to="/hrm/attendance/regularizations" className="btn btn-sm btn-secondary">Regularisations</Link>
+          <Link to="/hrm/leaves" className="btn btn-sm btn-secondary">Approve Leaves</Link>
+          <Link to="/finance/payroll" className="btn btn-sm btn-secondary">Run Payroll</Link>
+          <Link to="/hrm/exit" className="btn btn-sm btn-secondary">Exit Requests</Link>
+        </div>
 
         {/* Tab Navigation */}
         <nav className="ep-tabs-container">

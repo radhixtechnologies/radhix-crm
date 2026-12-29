@@ -218,7 +218,7 @@
 }
 
 /* Header */
-.modal-header {
+.convert-modal .modal-header {
     padding: 24px 28px;
     border-bottom: 1px solid #e5e7eb;
     display: flex;

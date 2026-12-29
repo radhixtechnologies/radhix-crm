@@ -231,6 +231,9 @@ export default function SalesWorkflowHub() {
           <Link to="/sales/power-dialer" className="pro-btn pro-btn-emerald">
             <FiPhoneCall /> Start Power Dialer
           </Link>
+          <Link to="/hrm/workflow" className="pro-btn pro-btn-ghost">
+            HRM Flow <FiArrowRight />
+          </Link>
         </div>
       </div>
 

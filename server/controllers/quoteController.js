@@ -1,11 +1,52 @@
 const Quotation = require('../models/Quotation');
 const Invoice = require('../models/Invoice');
-const fail = (res, e) => res.status(500).json({ success: false, message: e.message });
-const calculate = (data) => { const items = data.items || []; const subtotal = items.reduce((sum, item) => sum + Number(item.total || item.amount || (item.quantity || 1) * (item.rate || item.unitPrice || 0)), 0); const discount = data.discountType === 'percentage' ? subtotal * Number(data.discountValue || 0) / 100 : Number(data.discountValue || 0); const taxable = Math.max(0, subtotal - discount); const taxAmount = data.taxInclusive ? 0 : taxable * Number(data.taxRate || 0) / 100; return { subtotal, totalDiscount: discount, taxAmount, grandTotal: taxable + taxAmount, total: taxable + taxAmount }; };
+const { getTenantCompanyId } = require('../utils/tenantHelper');
+const { validateQuotationPayload, nextAtomicPrefixedNumber, friendlyDbError } = require('../utils/validators');
+const fail = (res, e, fallback = 'Failed to process quotation request.') => {
+  const f = friendlyDbError(e, fallback);
+  return res.status(f.statusCode).json({ success: false, message: f.message });
+};
+const calculate = (data) => {
+  const items = Array.isArray(data.items) ? data.items : [];
+  const subtotal = items.reduce((sum, item) => sum + (Number(item.quantity) || 0) * (Number(item.rate ?? item.unitPrice) || 0), 0);
+  const lineDiscount = items.reduce((sum, item) => {
+    const amt = (Number(item.quantity) || 0) * (Number(item.rate ?? item.unitPrice) || 0);
+    return sum + (amt * (Number(item.discount) || 0)) / 100;
+  }, 0);
+  const discount = lineDiscount + (data.discountType === 'percentage' ? Math.max(0, subtotal - lineDiscount) * (Number(data.discountValue) || 0) / 100 : data.discountType === 'fixed' ? (Number(data.discountValue) || 0) : 0);
+  const taxable = Math.max(0, subtotal - discount);
+  const taxRate = Number(data.taxRate) || 0;
+  const taxAmount = data.taxInclusive ? taxable - taxable / (1 + taxRate / 100) : taxable * taxRate / 100;
+  const grandTotal = data.taxInclusive ? taxable : taxable + taxAmount;
+  return { subtotal, totalDiscount: discount, taxAmount, grandTotal, total: grandTotal };
+};
 exports.getAllQuotes = async (req, res) => { try { res.json({ success: true, data: await Quotation.find({ isDeleted: false }).populate('client contact').sort({ createdAt: -1 }) }); } catch (e) { fail(res, e); } };
 exports.getQuoteById = async (req, res) => { try { const data = await Quotation.findOne({ _id: req.params.id, isDeleted: false }).populate('client contact'); if (!data) return res.status(404).json({ success: false, message: 'Quote not found' }); res.json({ success: true, data }); } catch (e) { fail(res, e); } };
-exports.createQuote = async (req, res) => { try { const totals = calculate(req.body); const count = await Quotation.countDocuments(); res.status(201).json({ success: true, data: await Quotation.create({ ...req.body, quotationNumber: req.body.quotationNumber || `QT-${String(count + 1).padStart(6, '0')}`, ...totals }) }); } catch (e) { res.status(400).json({ success: false, message: e.message }); } };
-exports.updateQuote = async (req, res) => { try { res.json({ success: true, data: await Quotation.findByIdAndUpdate(req.params.id, { ...req.body, ...calculate(req.body) }, { new: true, runValidators: true }) }); } catch (e) { res.status(400).json({ success: false, message: e.message }); } };
+exports.createQuote = async (req, res) => {
+  try {
+    const validationError = validateQuotationPayload(req.body);
+    if (validationError) return res.status(400).json({ success: false, message: validationError });
+    const companyId = await getTenantCompanyId(req.user);
+    const scopeFilter = companyId ? { tenantCompany: companyId } : { tenantCompany: null };
+    const scopeKey = companyId ? String(companyId) : 'global';
+    const totals = calculate(req.body);
+    const body = { ...req.body };
+    delete body.quotationNumber;
+    delete body.tenantCompany;
+    const quotationNumber = await nextAtomicPrefixedNumber(Quotation, 'quotationNumber', 'QUO', scopeFilter, scopeKey);
+    res.status(201).json({ success: true, data: await Quotation.create({ ...body, quotationNumber, tenantCompany: companyId || null, createdBy: req.user?._id, ...totals }) });
+  } catch (e) { fail(res, e, 'Could not create quotation.'); }
+};
+exports.updateQuote = async (req, res) => {
+  try {
+    const validationError = validateQuotationPayload(req.body);
+    if (validationError) return res.status(400).json({ success: false, message: validationError });
+    const body = { ...req.body };
+    delete body.quotationNumber;
+    delete body.tenantCompany;
+    res.json({ success: true, data: await Quotation.findByIdAndUpdate(req.params.id, { ...body, ...calculate(body) }, { new: true, runValidators: true }) });
+  } catch (e) { fail(res, e, 'Could not update quotation.'); }
+};
 exports.deleteQuote = async (req, res) => { try { res.json({ success: true, data: await Quotation.findByIdAndUpdate(req.params.id, { isDeleted: true }, { new: true }) }); } catch (e) { fail(res, e); } };
 exports.sendQuote = async (req, res) => { try { res.json({ success: true, data: await Quotation.findByIdAndUpdate(req.params.id, { status: 'sent', emailSent: true, emailSentAt: new Date() }, { new: true }) }); } catch (e) { fail(res, e); } };
 exports.acceptQuote = async (req, res) => { try { res.json({ success: true, data: await Quotation.findByIdAndUpdate(req.params.id, { status: 'accepted' }, { new: true }) }); } catch (e) { fail(res, e); } };

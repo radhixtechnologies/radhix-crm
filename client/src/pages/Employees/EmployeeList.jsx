@@ -8,7 +8,6 @@ import Loader from '../../components/common/Loader';
 import EmployeeTable from '../../components/Employees/EmployeeTable';
 import ResetUserPasswordModal from '../../components/common/ResetUserPasswordModal';
 import '../../styles/employees.css';
-import '../../styles/tables.css';
 import '../../styles/sales/leads.css';
 
 const EmployeeList = () => {

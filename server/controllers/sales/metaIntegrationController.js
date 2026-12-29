@@ -206,28 +206,41 @@ exports.syncMetaLeadsNow = async (req, res) => {
 
     let fetched = 0;
     let imported = 0;
+    let enriched = 0;
     let duplicates = 0;
     const errors = [];
+    const MAX_PAGES_PER_FORM = 10;
 
     for (const form of forms) {
       try {
-        const leadsUrl = new URL(`https://graph.facebook.com/${version}/${encodeURIComponent(form.id)}/leads`);
-        leadsUrl.searchParams.set('fields', 'id,created_time,field_data,form_id,campaign_id,campaign_name,ad_id,ad_name,adset_id,adset_name,platform');
-        leadsUrl.searchParams.set('limit', '50');
-        leadsUrl.searchParams.set('access_token', token);
-        const leadsRes = await graphGetJson(leadsUrl);
-        const items = Array.isArray(leadsRes.data) ? leadsRes.data : [];
-        fetched += items.length;
+        const firstUrl = new URL(`https://graph.facebook.com/${version}/${encodeURIComponent(form.id)}/leads`);
+        firstUrl.searchParams.set('fields', 'id,created_time,field_data,form_id,campaign_id,campaign_name,ad_id,ad_name,adset_id,adset_name,platform');
+        firstUrl.searchParams.set('limit', '100');
+        firstUrl.searchParams.set('access_token', token);
 
-        for (const metaLead of items) {
-          const outcome = await ingestMetaLeadObject({
-            metaLead,
-            event: { form_id: form.id, page_id: pageId },
-            pageId,
-            tenantCompany,
-          });
-          if (outcome.status === 'imported') imported += 1;
-          else if (outcome.status === 'duplicate_meta_id' || outcome.status === 'duplicate_merged') duplicates += 1;
+        let nextUrl = firstUrl.toString();
+        let pageCount = 0;
+
+        while (nextUrl && pageCount < MAX_PAGES_PER_FORM) {
+          if (!nextUrl.startsWith('https://graph.facebook.com/')) break;
+          pageCount += 1;
+          const leadsRes = await graphGetJson(nextUrl);
+          const items = Array.isArray(leadsRes.data) ? leadsRes.data : [];
+          fetched += items.length;
+
+          for (const metaLead of items) {
+            const outcome = await ingestMetaLeadObject({
+              metaLead,
+              event: { form_id: form.id, page_id: pageId },
+              pageId,
+              tenantCompany,
+            });
+            if (outcome.status === 'imported') imported += 1;
+            else if (outcome.status === 'enriched') enriched += 1;
+            else if (outcome.status === 'duplicate_meta_id' || outcome.status === 'duplicate_merged') duplicates += 1;
+          }
+
+          nextUrl = typeof leadsRes?.paging?.next === 'string' ? leadsRes.paging.next : '';
         }
       } catch (formErr) {
         errors.push(`Form "${form.name || form.id}": ${formErr.message}`);
@@ -239,16 +252,16 @@ exports.syncMetaLeadsNow = async (req, res) => {
       provider: 'meta-ads',
       direction: 'inbound',
       eventType: 'manual_sync',
-      status: errors.length && imported === 0 ? 'failed' : 'success',
+      status: errors.length && imported === 0 && enriched === 0 ? 'failed' : 'success',
       statusCode: 200,
-      payloadSummary: `Manual sync: forms=${forms.length}, fetched=${fetched}, imported=${imported}, duplicates=${duplicates}`,
+      payloadSummary: `Manual sync: forms=${forms.length}, fetched=${fetched}, imported=${imported}, enriched=${enriched}, duplicates=${duplicates}`,
       errorMessage: errors.slice(0, 2).join(' | ').slice(0, 300),
     }).catch(() => {});
 
     res.json({
       success: true,
-      message: `Meta sync finished: ${imported} new lead(s) imported, ${duplicates} already existed (checked ${forms.length} forms).`,
-      data: { formsChecked: forms.length, fetched, imported, duplicates, errors },
+      message: `Meta sync finished: ${imported} new lead(s) imported, ${enriched} existing lead(s) updated with form fields, ${duplicates} already up to date (checked ${forms.length} forms, ${fetched} scanned).`,
+      data: { formsChecked: forms.length, fetched, imported, enriched, duplicates, errors },
     });
   } catch (error) {
     res.status(502).json({

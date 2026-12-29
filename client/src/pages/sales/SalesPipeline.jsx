@@ -1,11 +1,12 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
-import { FiSearch } from 'react-icons/fi';
+import { Link, useNavigate } from 'react-router-dom';
+import { FiList, FiPlus, FiSearch } from 'react-icons/fi';
 import { salesService, normalizeSalesListResponse } from '../../services/salesService';
 import Loader from '../../components/common/Loader';
 import PipelineColumn from '../../components/Sales/PipelineColumn';
 import SalesWorkflowStepper from '../../components/Sales/SalesWorkflowStepper';
 import { triggerConfetti } from '../../utils/confetti';
+import { toast } from '../../utils/toast';
 import '../../styles/sales/pipeline.css';
 
 const STAGES = [
@@ -16,6 +17,14 @@ const STAGES = [
   { id: 'closed-won', name: 'Closed Won', color: '#10b981' },
   { id: 'closed-lost', name: 'Closed Lost', color: '#ef4444' },
 ];
+
+const formatCompactINR = (num) => {
+  const n = Number(num) || 0;
+  if (n >= 10000000) return `${(n / 10000000).toFixed(1).replace(/\.0$/, '')}Cr`;
+  if (n >= 100000) return `${(n / 100000).toFixed(1).replace(/\.0$/, '')}L`;
+  if (n >= 1000) return `${(n / 1000).toFixed(1).replace(/\.0$/, '')}K`;
+  return n.toFixed(0);
+};
 
 const SalesPipeline = () => {
   const navigate = useNavigate();
@@ -29,6 +38,7 @@ const SalesPipeline = () => {
       setDeals(normalizeSalesListResponse(response).data || []);
     } catch (error) {
       console.error('Error fetching pipeline:', error);
+      toast.error('Failed to load pipeline deals.');
       setDeals([]);
     } finally {
       setLoading(false);
@@ -47,14 +57,24 @@ const SalesPipeline = () => {
     );
   }, [deals, search]);
 
-  const handleDrop = async (stageId, dealId) => {
+  const totalPipelineValue = useMemo(
+    () =>
+      filteredDeals
+        .filter((d) => d.stage !== 'closed-lost')
+        .reduce((sum, d) => sum + (Number(d.value) || 0), 0),
+    [filteredDeals]
+  );
+
+  const handleMoveStage = async (stageId, dealId) => {
     const deal = deals.find((d) => d._id === dealId);
-    if (!deal || deal.stage === stageId) return;
+    if (!deal || (deal.stage || 'new-deal') === stageId) return;
 
     const previous = deals;
     setDeals(deals.map((d) => (d._id === dealId ? { ...d, stage: stageId } : d)));
     try {
       await salesService.changeDealStage(dealId, stageId);
+      const targetName = STAGES.find((s) => s.id === stageId)?.name || stageId;
+      toast.success(`Deal moved to ${targetName}.`);
       if (stageId === 'closed-won') {
         triggerConfetti();
       }
@@ -62,7 +82,7 @@ const SalesPipeline = () => {
     } catch (error) {
       console.error('Error changing deal stage:', error);
       setDeals(previous);
-      alert(error.response?.data?.message || 'Could not move the deal. Please try again.');
+      toast.error(error.response?.data?.message || 'Could not move the deal. Please try again.');
     }
   };
 
@@ -71,13 +91,18 @@ const SalesPipeline = () => {
   return (
     <div className="sales-pipeline-page fade-in">
       <SalesWorkflowStepper active="pipeline" />
+
       <div className="page-header-compact">
         <div className="header-left">
           <div className="header-title-section">
             <h1 className="page-title-compact">Sales Pipeline</h1>
-            <p className="page-subtitle-compact">{deals.length} deals · drag a card to change its stage</p>
+            <span className="pipeline-summary-pill">
+              {filteredDeals.length} {filteredDeals.length === 1 ? 'deal' : 'deals'} · {'\u20B9'}{formatCompactINR(totalPipelineValue)} open
+            </span>
           </div>
+          <p className="page-subtitle-compact">Drag cards or use the Move selector on any card</p>
         </div>
+
         <div className="header-center">
           <div className="search-bar-compact">
             <FiSearch className="search-icon" />
@@ -90,6 +115,19 @@ const SalesPipeline = () => {
             />
           </div>
         </div>
+
+        <div className="header-right">
+          <Link to="/sales/deals" className="pipeline-action-link">
+            <FiList /> List View
+          </Link>
+          <button
+            type="button"
+            className="btn-primary-compact"
+            onClick={() => navigate('/sales/leads/new')}
+          >
+            <FiPlus /> New Lead
+          </button>
+        </div>
       </div>
 
       <div className="pipeline-container">
@@ -97,8 +135,10 @@ const SalesPipeline = () => {
           <PipelineColumn
             key={stage.id}
             stage={stage}
+            stages={STAGES}
             deals={filteredDeals.filter((d) => (d.stage || 'new-deal') === stage.id)}
-            onDrop={(e, dealId) => handleDrop(stage.id, dealId)}
+            onDrop={(e, dealId) => handleMoveStage(stage.id, dealId)}
+            onStageChange={handleMoveStage}
             onDealClick={(id) => navigate(`/sales/deals/${id}`)}
           />
         ))}

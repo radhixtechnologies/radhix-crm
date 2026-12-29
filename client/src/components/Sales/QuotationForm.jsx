@@ -15,9 +15,10 @@ import {
 import { salesService } from '../../services/salesService';
 import { formatCurrency, formatDate } from '../../utils/format';
 import { toast } from '../../utils/toast';
+import { validateQuotationForm } from '../../utils/validation';
 import './QuotationBuilder.css';
 
-const QuotationForm = ({ quotation, onSubmit, onCancel }) => {
+const QuotationForm = ({ quotation, initialClientId = '', onSubmit, onCancel }) => {
   const [loading, setLoading] = useState(false);
   const [clients, setClients] = useState([]);
   const [contacts, setContacts] = useState([]);
@@ -29,7 +30,7 @@ const QuotationForm = ({ quotation, onSubmit, onCancel }) => {
 
   const [formData, setFormData] = useState({
     quotationName: quotation?.quotationName || '',
-    client: quotation?.client?._id || quotation?.client || '',
+    client: quotation?.client?._id || quotation?.client || initialClientId || '',
     contact: quotation?.contact?._id || quotation?.contact || '',
     deal: quotation?.deal?._id || quotation?.deal || '',
     customClientDetails: {
@@ -200,16 +201,10 @@ const QuotationForm = ({ quotation, onSubmit, onCancel }) => {
 
   const handleSubmit = async () => {
     setErrorMsg('');
-    if (!formData.quotationName.trim()) {
-      setErrorMsg('Please enter a quotation title.');
-      return;
-    }
-    if (!isCustomClient && !formData.client) {
-      setErrorMsg('Please select an existing client or switch to Custom Client.');
-      return;
-    }
-    if (isCustomClient && !formData.customClientDetails.name.trim()) {
-      setErrorMsg('Please enter the custom client name.');
+    const validationError = validateQuotationForm(formData, { isCustomClient });
+    if (validationError) {
+      setErrorMsg(validationError);
+      toast.error(validationError);
       return;
     }
 

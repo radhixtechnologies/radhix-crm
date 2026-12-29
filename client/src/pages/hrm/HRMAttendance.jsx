@@ -6,6 +6,9 @@ import Loader from '../../components/common/Loader';
 import AddOldAttendanceModal from '../../components/Employees/AddOldAttendanceModal';
 import { formatDate } from '../../utils/format';
 import dayjs from 'dayjs';
+import HrmWorkflowStepper from '../../components/hrm/HrmWorkflowStepper';
+import PaginationBar from '../../components/common/PaginationBar';
+import useClientPagination from '../../hooks/useClientPagination';
 import '../../styles/employee/attendance.css';
 
 const HRMAttendance = () => {
@@ -14,6 +17,7 @@ const HRMAttendance = () => {
     const [showOldModal, setShowOldModal] = useState(false);
     const [attendance, setAttendance] = useState(null);
     const [attendanceHistory, setAttendanceHistory] = useState([]);
+    const attendancePager = useClientPagination(attendanceHistory, 15);
     const [initialLoading, setInitialLoading] = useState(true);
     const [loading, setLoading] = useState(false);
     const [checkingIn, setCheckingIn] = useState(false);
@@ -315,6 +319,7 @@ const HRMAttendance = () => {
 
     return (
         <div className="attendance-list-page">
+            <HrmWorkflowStepper active="attendance" />
             <div className="hr-period" role="group" aria-label="Attendance period">
                 {[['Today', today], ['Last 7 days', dayjs().subtract(6, 'days').format('YYYY-MM-DD')], ['This month', dayjs().startOf('month').format('YYYY-MM-DD')]].map(([label, start]) =>
                     <button key={label} type="button" aria-pressed={activeFilters.dateFrom === start && activeFilters.dateTo === today}
@@ -819,7 +824,7 @@ const HRMAttendance = () => {
                                     </tr>
                                 )}
                                 {!loading && attendanceHistory.length > 0 ? (
-                                    attendanceHistory.map((att) => (
+                                    attendancePager.pageItems.map((att) => (
                                         <tr key={att._id}>
                                             {viewMode === 'all' && (
                                                 <td>
@@ -872,6 +877,15 @@ const HRMAttendance = () => {
                         </table>
                     </div>
                 )}
+                <PaginationBar
+                    page={attendancePager.page}
+                    limit={attendancePager.limit}
+                    total={attendancePager.total}
+                    totalPages={attendancePager.totalPages}
+                    onPageChange={attendancePager.setPage}
+                    onLimitChange={attendancePager.setLimit}
+                    itemLabel="attendance records"
+                />
             </div>
 
             <AddOldAttendanceModal

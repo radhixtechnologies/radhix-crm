@@ -17,6 +17,7 @@ import {
 import dayjs from 'dayjs';
 import { formatCurrency, formatDate, formatTime12h } from '../../utils/format';
 import Modal from '../common/Modal';
+import PaginationBar from '../common/PaginationBar';
 import '../../styles/employee/employees.css';
 
 const getLeadFollowUpBadge = (dateVal, timeVal, status) => {
@@ -83,6 +84,7 @@ const LeadTable = ({
   canDelete = true,
   pagination,
   onPageChange,
+  onLimitChange,
   selectedLeads = [],
   onSelectLeads,
 }) => {
@@ -191,11 +193,11 @@ const LeadTable = ({
               />
             </th>
             <th>Lead Name</th>
-            <th>Company</th>
+            <th>Service / Project</th>
             <th>Contact Info</th>
             <th>Source</th>
             <th>Status</th>
-            <th>Value</th>
+            <th>Budget / Value</th>
             <th>Owner</th>
             <th>Follow-up &amp; Latest Remark</th>
             <th>Created</th>
@@ -308,7 +310,61 @@ const LeadTable = ({
                       </div>
                     </div>
                   </td>
-                  <td>{lead.company || 'N/A'}</td>
+                  <td style={{ minWidth: '175px', maxWidth: '230px' }}>
+                    {(lead.service || lead.timeline || lead.projectDetails) ? (
+                      <div style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
+                        {lead.service && (
+                          <span
+                            style={{
+                              alignSelf: 'flex-start',
+                              fontSize: '11.5px',
+                              fontWeight: 700,
+                              padding: '2px 8px',
+                              borderRadius: '6px',
+                              background: '#eef2ff',
+                              color: '#3730a3',
+                              border: '1px solid #c7d2fe',
+                            }}
+                          >
+                            {lead.service}
+                          </span>
+                        )}
+                        {lead.timeline && (
+                          <span
+                            style={{
+                              alignSelf: 'flex-start',
+                              fontSize: '10.5px',
+                              fontWeight: 700,
+                              padding: '1px 7px',
+                              borderRadius: '999px',
+                              background: /immediate|urgent/i.test(lead.timeline) ? '#fef2f2' : '#fffbeb',
+                              color: /immediate|urgent/i.test(lead.timeline) ? '#dc2626' : '#b45309',
+                              border: `1px solid ${/immediate|urgent/i.test(lead.timeline) ? '#fecaca' : '#fde68a'}`,
+                            }}
+                          >
+                            {lead.timeline}
+                          </span>
+                        )}
+                        {lead.projectDetails && (
+                          <span
+                            style={{
+                              fontSize: '11.5px',
+                              color: 'var(--text-muted)',
+                              display: '-webkit-box',
+                              WebkitLineClamp: 2,
+                              WebkitBoxOrient: 'vertical',
+                              overflow: 'hidden',
+                            }}
+                            title={lead.projectDetails}
+                          >
+                            {lead.projectDetails}
+                          </span>
+                        )}
+                      </div>
+                    ) : (
+                      <span>{lead.company || 'N/A'}</span>
+                    )}
+                  </td>
                   <td>
                     <div style={{ fontSize: '13px', color: 'var(--text-muted)' }}>
                       {lead.phone && !['true', 'false', 'null', 'undefined'].includes(String(lead.phone).toLowerCase()) && (
@@ -383,11 +439,24 @@ const LeadTable = ({
                     </span>
                   </td>
                   <td>
-                    <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-                      <FiDollarSign size={14} style={{ color: 'var(--text-muted)' }} />
-                      <span style={{ fontWeight: '600', color: 'var(--text-main)' }}>
-                        {formatCurrency(lead.value || 0, lead.currency || 'INR')}
-                      </span>
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: '2px' }}>
+                      {lead.budgetRange ? (
+                        <span style={{ fontWeight: 700, fontSize: '12.5px', color: 'var(--text-main)' }}>
+                          {lead.budgetRange}
+                        </span>
+                      ) : (
+                        <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+                          <FiDollarSign size={14} style={{ color: 'var(--text-muted)' }} />
+                          <span style={{ fontWeight: '600', color: 'var(--text-main)' }}>
+                            {formatCurrency(lead.value || 0, lead.currency || 'INR')}
+                          </span>
+                        </div>
+                      )}
+                      {lead.budgetRange && lead.value > 0 && (
+                        <span style={{ fontSize: '10.5px', color: 'var(--text-muted)' }}>
+                          Est. {formatCurrency(lead.value, lead.currency || 'INR')}
+                        </span>
+                      )}
                     </div>
                   </td>
                   <td>
@@ -544,26 +613,16 @@ const LeadTable = ({
         </tbody>
       </table>
 
-      {pagination && pagination.pages > 1 && (
-        <div className="pagination" style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '12px', padding: '20px', borderTop: '1px solid var(--border)' }}>
-          <button
-            className="btn btn-sm btn-secondary"
-            disabled={pagination.page === 1}
-            onClick={() => onPageChange(pagination.page - 1)}
-          >
-            Previous
-          </button>
-          <span style={{ fontSize: '14px', color: 'var(--text-muted)' }}>
-            Page {pagination.page} of {pagination.pages}
-          </span>
-          <button
-            className="btn btn-sm btn-secondary"
-            disabled={pagination.page === pagination.pages}
-            onClick={() => onPageChange(pagination.page + 1)}
-          >
-            Next
-          </button>
-        </div>
+      {pagination && pagination.total > 0 && (
+        <PaginationBar
+          page={pagination.page}
+          limit={pagination.limit || 20}
+          total={pagination.total}
+          totalPages={pagination.pages}
+          onPageChange={onPageChange}
+          onLimitChange={onLimitChange}
+          itemLabel="leads"
+        />
       )}
 
       <Modal isOpen={deleteModal.open} onClose={() => setDeleteModal({ open: false, lead: null })} title="Delete Lead">
