@@ -235,8 +235,14 @@ exports.getLeads = async (req, res) => {
     const { query, sortSpec, page, limit } = await buildLeadListQuery(req);
 
     // Compute status counts for summary widgets (matching all filters except status)
+    // Cast string ObjectIds because aggregate() $match does not auto-cast like find()
     const summaryMatch = { ...query };
     delete summaryMatch.status;
+    ['assignedTo', 'campaign', 'tenantCompany', 'createdBy'].forEach((k) => {
+      if (typeof summaryMatch[k] === 'string' && mongoose.isValidObjectId(summaryMatch[k])) {
+        summaryMatch[k] = new mongoose.Types.ObjectId(summaryMatch[k]);
+      }
+    });
 
     const [data, total, statusAgg] = await Promise.all([
       populateAssignedTo(
@@ -257,11 +263,12 @@ exports.getLeads = async (req, res) => {
       ]),
     ]);
 
-    const summary = { total, new: 0, contacted: 0, qualified: 0, converted: 0, lost: 0 };
+    const summary = { total: 0, filteredTotal: total, new: 0, contacted: 0, qualified: 0, converted: 0, lost: 0 };
     (statusAgg || []).forEach(item => {
       if (item._id && summary[item._id] !== undefined) {
         summary[item._id] = item.count;
       }
+      summary.total += item.count || 0;
     });
 
     const { applyLeadMaskingIfNeeded } = require('../../utils/privacyMask');
@@ -304,6 +311,16 @@ exports.createLead = async (req, res) => {
     delete body.tenantCompany;
     delete body.createdBy;
     delete body.isDeleted;
+    if (body.phone) {
+      const { getPhoneValidationError } = require('../../utils/validators');
+      const phoneErr = getPhoneValidationError(body.phone, { label: 'Phone number' });
+      if (phoneErr) return res.status(400).json({ success: false, message: phoneErr });
+    }
+    if (body.value !== undefined && body.value !== '') {
+      const { validateNonNegativeNumber } = require('../../utils/validators');
+      const valErr = validateNonNegativeNumber(body.value, 'Lead value', { allowZero: true });
+      if (valErr) return res.status(400).json({ success: false, message: valErr });
+    }
     if (body.customFields !== undefined) {
       body.customFields = sanitizeCustomFields(body.customFields);
     }
@@ -464,22 +481,42 @@ exports.updateLead = async (req, res) => {
         updates.assignedTo = null;
       }
     }
+    if (updates.phone) {
+      const { getPhoneValidationError } = require('../../utils/validators');
+      const phoneErr = getPhoneValidationError(updates.phone, { label: 'Phone number' });
+      if (phoneErr) return res.status(400).json({ success: false, message: phoneErr });
+    }
+    if (updates.value !== undefined && updates.value !== '') {
+      const { validateNonNegativeNumber } = require('../../utils/validators');
+      const valErr = validateNonNegativeNumber(updates.value, 'Lead value', { allowZero: true });
+      if (valErr) return res.status(400).json({ success: false, message: valErr });
+    }
+    const existingLeadDoc = await Lead.findOne(await leadAccessQuery(req, req.params.id))
+      .select('followUpDate followUpTime')
+      .lean();
+    if (!existingLeadDoc) return res.status(404).json({ success: false, message: 'Lead not found' });
+
     const data = await Lead.findOneAndUpdate(await leadAccessQuery(req, req.params.id), updates, {
       new: true,
       runValidators: true,
     });
     if (!data) return res.status(404).json({ success: false, message: 'Lead not found' });
 
-    if (updates.followUpDate || initialRemarkText) {
+    const prevDateIso = existingLeadDoc.followUpDate ? new Date(existingLeadDoc.followUpDate).toISOString().slice(0, 10) : '';
+    const nextDateIso = updates.followUpDate ? new Date(updates.followUpDate).toISOString().slice(0, 10) : prevDateIso;
+    const followUpChanged = Object.prototype.hasOwnProperty.call(updates, 'followUpDate') && Boolean(updates.followUpDate) &&
+      (nextDateIso !== prevDateIso || (updates.followUpTime !== undefined && String(updates.followUpTime || '') !== String(existingLeadDoc.followUpTime || '')));
+
+    if (initialRemarkText || followUpChanged) {
       await recordLeadRemarkAndFollowUp({
         lead: data,
         user: req.user,
-        content: initialRemarkText || (updates.followUpDate ? `Follow-up scheduled via lead update` : ''),
-        remarkType: updates.followUpDate ? 'followup' : 'remark',
-        nextFollowUpDate: updates.followUpDate || null,
-        nextFollowUpTime: data.followUpTime || '',
-        createFollowUpTask: Boolean(updates.followUpDate),
-        completePreviousPending: Boolean(updates.followUpDate),
+        content: initialRemarkText || '',
+        remarkType: followUpChanged ? 'followup' : 'remark',
+        nextFollowUpDate: followUpChanged ? updates.followUpDate : null,
+        nextFollowUpTime: followUpChanged ? (data.followUpTime || '') : '',
+        createFollowUpTask: followUpChanged,
+        completePreviousPending: false,
       }).catch(() => {});
     }
 

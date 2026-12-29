@@ -148,7 +148,10 @@ class LeaveBalanceService {
    * @returns {Promise<Object>}
    */
   async deductLeave(employeeId, leaveType, days, year = null) {
-    // Ensure employeeId is a string/ObjectId
+    // Unwrap populated Mongoose Employee documents before converting to string
+    if (employeeId && typeof employeeId === 'object' && employeeId._id) {
+      employeeId = employeeId._id;
+    }
     if (typeof employeeId !== 'string' && employeeId && employeeId.toString) {
       employeeId = employeeId.toString();
     }
@@ -209,7 +212,10 @@ class LeaveBalanceService {
    * @returns {Promise<Object>}
    */
   async restoreLeave(employeeId, leaveType, days, currentStatus, year = null) {
-    // Ensure employeeId is a string/ObjectId
+    // Unwrap populated Mongoose Employee documents before converting to string
+    if (employeeId && typeof employeeId === 'object' && employeeId._id) {
+      employeeId = employeeId._id;
+    }
     if (typeof employeeId !== 'string' && employeeId && employeeId.toString) {
       employeeId = employeeId.toString();
     }

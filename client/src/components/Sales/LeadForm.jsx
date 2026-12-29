@@ -1,6 +1,7 @@
 
 import { useState, useEffect } from 'react';
 import { employeeService } from '../../services/employeeService';
+import { getPhoneError, getAmountError } from '../../utils/validation';
 import '../../styles/sales/lead-form.css';
 
 const LeadForm = ({ lead, onSubmit, onCancel, loading = false }) => {
@@ -22,6 +23,7 @@ const LeadForm = ({ lead, onSubmit, onCancel, loading = false }) => {
   });
 
   const [employees, setEmployees] = useState([]);
+  const [fieldErrors, setFieldErrors] = useState({});
 
   useEffect(() => {
     fetchEmployees();
@@ -40,6 +42,14 @@ const LeadForm = ({ lead, onSubmit, onCancel, loading = false }) => {
 
   const handleSubmit = async (e) => {
     e.preventDefault();
+    const nextErrors = {};
+    const phoneErr = getPhoneError(formData.phone, { label: 'Phone number' });
+    if (phoneErr) nextErrors.phone = phoneErr;
+    const valErr = getAmountError(formData.value, 'Lead value', { allowZero: true });
+    if (valErr) nextErrors.value = valErr;
+    setFieldErrors(nextErrors);
+    if (Object.keys(nextErrors).length > 0) return;
+
     try {
       // Prepare data for submission
       const submitData = { ...formData };
@@ -95,8 +105,16 @@ const LeadForm = ({ lead, onSubmit, onCancel, loading = false }) => {
             autoComplete="off"
             className="form-input"
             value={formData.phone}
-            onChange={(e) => setFormData({ ...formData, phone: e.target.value })}
+            onChange={(e) => {
+              const val = e.target.value;
+              setFormData({ ...formData, phone: val });
+              setFieldErrors((prev) => ({ ...prev, phone: getPhoneError(val, { label: 'Phone number' }) }));
+            }}
+            placeholder="+91 98765 43210"
           />
+          {fieldErrors.phone && (
+            <div style={{ color: '#dc2626', fontSize: '12px', marginTop: '4px' }}>{fieldErrors.phone}</div>
+          )}
         </div>
 
         <div className="form-group">

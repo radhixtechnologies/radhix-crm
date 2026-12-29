@@ -364,7 +364,7 @@ function ClientProfile({ id }) {
             <button className="btn btn-primary btn-sm" onClick={() => { setActiveTab('payments'); setShowPaymentModal(true); }}>
               <FiDollarSign size={14} /> Record Payment
             </button>
-            <button className="btn btn-secondary btn-sm" onClick={() => navigate(`/sales/quotations/new`)}>
+            <button className="btn btn-secondary btn-sm" onClick={() => navigate(`/sales/quotations/new?clientId=${id}`, { state: { client } })}>
               <FiFileText size={14} /> New Quote
             </button>
             <button className="btn btn-secondary btn-sm" onClick={() => setShowFollowUpModal(true)}>
@@ -805,7 +805,7 @@ function ClientProfile({ id }) {
         <div className="c360-panel">
           <div className="c360-panel-head">
             <h3>Quotations ({quotations.length}) &amp; Proposals ({proposals.length})</h3>
-            <button type="button" className="btn btn-primary btn-sm" onClick={() => navigate('/sales/quotations/new')}>
+            <button type="button" className="btn btn-primary btn-sm" onClick={() => navigate(`/sales/quotations/new?clientId=${id}`, { state: { client } })}>
               <FiPlus size={14} /> Create Quotation
             </button>
           </div>

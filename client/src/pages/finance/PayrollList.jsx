@@ -7,6 +7,8 @@ import { SelectAllCheckbox, RowCheckbox } from '../../components/common/Selectio
 import useBulkSelect from '../../hooks/useBulkSelect';
 import Loader from '../../components/common/Loader';
 import { formatCurrency } from '../../utils/format';
+import PaginationBar from '../../components/common/PaginationBar';
+import useClientPagination from '../../hooks/useClientPagination';
 import '../../styles/finance/invoice-form-modern.css';
 import '../../styles/finance/payments-modern.css';
 
@@ -108,6 +110,8 @@ const PayrollList = () => {
     const status = (p.status || '').toLowerCase();
     return empName.includes(q) || status.includes(q);
   });
+
+  const payrollPager = useClientPagination(filteredPayrolls, 10);
 
   const {
     selectedIds,
@@ -427,7 +431,7 @@ const PayrollList = () => {
             </thead>
             <tbody>
               {filteredPayrolls.length > 0 ? (
-                filteredPayrolls.map((payroll) => (
+                payrollPager.pageItems.map((payroll) => (
                   <tr
                     key={payroll._id}
                     style={{
@@ -464,6 +468,15 @@ const PayrollList = () => {
               )}
             </tbody>
           </table>
+          <PaginationBar
+            page={payrollPager.page}
+            limit={payrollPager.limit}
+            total={payrollPager.total}
+            totalPages={payrollPager.totalPages}
+            onPageChange={payrollPager.setPage}
+            onLimitChange={payrollPager.setLimit}
+            itemLabel="payroll records"
+          />
         </div>
       )}
     </div>

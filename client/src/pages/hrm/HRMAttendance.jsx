@@ -7,6 +7,8 @@ import AddOldAttendanceModal from '../../components/Employees/AddOldAttendanceMo
 import { formatDate } from '../../utils/format';
 import dayjs from 'dayjs';
 import HrmWorkflowStepper from '../../components/hrm/HrmWorkflowStepper';
+import PaginationBar from '../../components/common/PaginationBar';
+import useClientPagination from '../../hooks/useClientPagination';
 import '../../styles/employee/attendance.css';
 
 const HRMAttendance = () => {
@@ -15,6 +17,7 @@ const HRMAttendance = () => {
     const [showOldModal, setShowOldModal] = useState(false);
     const [attendance, setAttendance] = useState(null);
     const [attendanceHistory, setAttendanceHistory] = useState([]);
+    const attendancePager = useClientPagination(attendanceHistory, 15);
     const [initialLoading, setInitialLoading] = useState(true);
     const [loading, setLoading] = useState(false);
     const [checkingIn, setCheckingIn] = useState(false);
@@ -821,7 +824,7 @@ const HRMAttendance = () => {
                                     </tr>
                                 )}
                                 {!loading && attendanceHistory.length > 0 ? (
-                                    attendanceHistory.map((att) => (
+                                    attendancePager.pageItems.map((att) => (
                                         <tr key={att._id}>
                                             {viewMode === 'all' && (
                                                 <td>
@@ -874,6 +877,15 @@ const HRMAttendance = () => {
                         </table>
                     </div>
                 )}
+                <PaginationBar
+                    page={attendancePager.page}
+                    limit={attendancePager.limit}
+                    total={attendancePager.total}
+                    totalPages={attendancePager.totalPages}
+                    onPageChange={attendancePager.setPage}
+                    onLimitChange={attendancePager.setLimit}
+                    itemLabel="attendance records"
+                />
             </div>
 
             <AddOldAttendanceModal

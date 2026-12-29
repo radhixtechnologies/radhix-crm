@@ -2,6 +2,7 @@ const Employee = require('../models/Employee');
 const User = require('../models/User');
 const AppError = require('../utils/AppError');
 const { resolveEmployeeRole } = require('../utils/syncEmployeeUserRole');
+const { getPhoneValidationError } = require('../utils/validators');
 
 const personal = ['phone', 'alternatePhone', 'dateOfBirth', 'gender', 'avatar'];
 const job = ['employeeId', 'department', 'designation', 'salary', 'status', 'employmentType',
@@ -49,12 +50,21 @@ module.exports = async function updateProfile(employee, account, data, actor, ro
     if (key === 'salary' && (value === '' || value == null || !Number.isFinite(Number(value)) || Number(value) < 0)) {
       throw invalid('Enter a valid annual salary');
     }
+    if ((key === 'phone' || key === 'alternatePhone') && value) {
+      const phoneErr = getPhoneValidationError(value, { label: key === 'phone' ? 'Phone number' : 'Alternate phone' });
+      if (phoneErr) throw invalid(phoneErr);
+    }
     if (key === 'dateOfBirth' && value && new Date(value) > new Date()) throw invalid('Birth date cannot be in the future');
     employee.set(key, value);
   }
   for (const [group, keys] of Object.entries(groups)) {
     for (const key of keys) {
-      if (Object.hasOwn(data[group] || {}, key)) employee.set(group + '.' + key, data[group][key]);
+      if (!Object.hasOwn(data[group] || {}, key)) continue;
+      if (group === 'emergencyContact' && key === 'phone' && data[group][key]) {
+        const phoneErr = getPhoneValidationError(data[group][key], { label: 'Emergency contact phone' });
+        if (phoneErr) throw invalid(phoneErr);
+      }
+      employee.set(group + '.' + key, data[group][key]);
     }
   }
   if (manage && (Object.hasOwn(data, 'managerCode') || Object.hasOwn(data, 'manager'))) {

@@ -234,6 +234,10 @@ router.post('/:id/skills', checkModuleAccess('employee'), addSkill);
 router.put('/:id/skills/:skillId', checkModuleAccess('employee'), updateSkill);
 router.delete('/:id/skills/:skillId', checkModuleAccess('employee'), deleteSkill);
 
+// Guard reserved paths so they never hit /:id as an invalid ObjectId
+router.get('/projects', (req, res) => res.status(404).json({ success: false, message: 'Use /api/projects for projects.' }));
+router.get('/announcements', (req, res) => res.status(404).json({ success: false, message: 'Use /api/announcements for announcements.' }));
+
 // Parameterized routes come last
 router.get('/:id', checkModuleAccess('employee'), getEmployee);
 router.put('/:id', checkModuleAccess('employee'), updateEmployee);

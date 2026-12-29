@@ -172,6 +172,31 @@ exports.getInvoice = async (req, res) => {
   }
 };
 
+const validateInvoiceAmounts = (body = {}) => {
+  const { validateNonNegativeNumber } = require('../utils/validators');
+  const items = Array.isArray(body.items) ? body.items : [];
+  for (let i = 0; i < items.length; i += 1) {
+    const it = items[i] || {};
+    const qErr = validateNonNegativeNumber(it.quantity, `Item ${i + 1} quantity`, { allowZero: false });
+    if (qErr && it.quantity !== undefined && it.quantity !== '') return qErr;
+    const rErr = validateNonNegativeNumber(it.rate ?? it.unitPrice, `Item ${i + 1} rate`, { allowZero: true });
+    if (rErr) return rErr;
+  }
+  for (const [field, label, max] of [
+    ['discount', 'Discount', null],
+    ['taxRate', 'Tax rate (%)', 100],
+    ['shipping', 'Shipping', null],
+    ['additionalCharges', 'Additional charges', null],
+    ['amountPaid', 'Amount paid', null],
+  ]) {
+    if (body[field] !== undefined && body[field] !== '') {
+      const err = validateNonNegativeNumber(body[field], label, { allowZero: true, max });
+      if (err) return err;
+    }
+  }
+  return null;
+};
+
 // @desc    Create invoice
 // @route   POST /api/finance/invoices
 // @access  Private
@@ -182,6 +207,9 @@ exports.createInvoice = async (req, res) => {
     delete safeBody._id;
     delete safeBody.company;
     delete safeBody.createdBy;
+
+    const invErr = validateInvoiceAmounts(safeBody);
+    if (invErr) return res.status(400).json({ success: false, message: invErr });
 
     const financials = computeInvoiceFinancials(safeBody);
 
@@ -310,6 +338,9 @@ exports.updateInvoice = async (req, res) => {
     delete updates._id;
     delete updates.company;
     delete updates.createdBy;
+
+    const invErr = validateInvoiceAmounts(updates);
+    if (invErr) return res.status(400).json({ success: false, message: invErr });
 
     if (updates.items || updates.gstDetails) {
       const financials = computeInvoiceFinancials({

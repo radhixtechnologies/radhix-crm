@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { employeeService } from '../../services/employeeService';
 import EmployeeForm from '../../components/Employees/EmployeeForm';
+import { toast } from '../../utils/toast';
 import '../../styles/forms.css';
 
 const AddEmployee = () => {
@@ -40,23 +41,15 @@ const AddEmployee = () => {
       }
 
       const response = await employeeService.createEmployee(submitData);
-
-      // Show success message with generated password if available
-      let successMessage = 'Employee created successfully!';
-      if (response.data.generatedPassword) {
-        successMessage = `Employee created successfully!\n\nTemporary Password: ${response.data.generatedPassword}\n\nPlease share this password with the employee securely.`;
-      }
-
-      const showPassword = window.confirm(successMessage + '\n\nDo you want to copy the password to clipboard?');
-      if (showPassword && response.data.generatedPassword) {
-        navigator.clipboard.writeText(response.data.generatedPassword).catch(console.error);
-        alert('Password copied to clipboard!');
-      }
-
+      toast.success(
+        response.data?.inviteSent
+          ? 'Employee created! A secure set-password link has been emailed to them.'
+          : response.data?.message || 'Employee created successfully! Use Invite Team to send a secure login link.'
+      );
       navigate(`/employees/${response.data.data._id}`);
     } catch (error) {
       const errorMessage = error.response?.data?.message || error.message || 'Error creating employee';
-      alert(errorMessage);
+      toast.error(errorMessage);
     } finally {
       setLoading(false);
     }

@@ -1300,6 +1300,7 @@ const LeadList = () => {
                   canDelete={isAdmin}
                   pagination={pagination}
                   onPageChange={(p) => setPagination(prev => ({ ...prev, page: p }))}
+                  onLimitChange={(nextLimit) => setPagination(prev => ({ ...prev, limit: nextLimit, page: 1 }))}
                   loading={loading}
                 />
               </div>

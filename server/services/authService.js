@@ -97,6 +97,7 @@ class AuthService {
       department: user.department,
       avatar: user.avatar,
       isActive: user.isActive,
+      mustChangePassword: Boolean(user.mustChangePassword),
       modulesAccess: user.modulesAccess || {},
       permissionOverrides: user.permissionOverrides || { permissions: {}, functions: {} },
       employeeId: employee?._id || null,
@@ -270,6 +271,7 @@ class AuthService {
 
     // Update password
     user.password = newPassword;
+    user.mustChangePassword = false;
     await user.save();
 
     await Session.updateMany({
@@ -426,6 +428,7 @@ class AuthService {
 
     // Set new password
     user.password = newPassword;
+    user.mustChangePassword = false;
     user.resetPasswordToken = undefined;
     user.resetPasswordExpire = undefined;
 
@@ -1073,6 +1076,7 @@ class AuthService {
 
     // Update password
     user.password = newPassword;
+    user.mustChangePassword = false;
     await user.save();
 
     // Invalidate all existing sessions
@@ -1111,6 +1115,7 @@ class AuthService {
 
     // Update password
     user.password = tempPassword;
+    user.mustChangePassword = true;
     await user.save();
 
     // Invalidate all existing sessions

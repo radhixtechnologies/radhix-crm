@@ -27,6 +27,7 @@ import Loader from '../../components/common/Loader';
 import Modal from '../../components/common/Modal';
 import { toast } from '../../utils/toast';
 import { formatCurrency, formatDate } from '../../utils/format';
+import { calculateLeadScore } from '../../utils/aiCopilot';
 import '../../styles/sales/lead-details.css';
 import '../../styles/sales/followups.css';
 
@@ -486,22 +487,29 @@ const LeadDetails = () => {
             <FiActivity size={16} />
           </div>
           <div className="metric-content">
-            <span className="metric-label">Score</span>
-            <div className="metric-value">{lead.qualificationScore || 0}/100</div>
-            <div className="progress-bar-bg">
-              <div
-                className="progress-bar-fill"
-                style={{
-                  width: `${lead.qualificationScore || 0}%`,
-                  background: lead.qualificationScore > 60 ? 'var(--success)' : 'var(--warning)'
-                }}
-                role="progressbar"
-                aria-valuenow={lead.qualificationScore || 0}
-                aria-valuemin="0"
-                aria-valuemax="100"
-                aria-label={`Qualification score: ${lead.qualificationScore || 0} out of 100`}
-              ></div>
-            </div>
+            {(() => {
+              const unifiedScore = calculateLeadScore(lead).score;
+              return (
+                <>
+                  <span className="metric-label">Score</span>
+                  <div className="metric-value">{unifiedScore}/100</div>
+                  <div className="progress-bar-bg">
+                    <div
+                      className="progress-bar-fill"
+                      style={{
+                        width: `${unifiedScore}%`,
+                        background: unifiedScore >= 70 ? 'var(--success)' : unifiedScore >= 45 ? 'var(--warning)' : '#94a3b8'
+                      }}
+                      role="progressbar"
+                      aria-valuenow={unifiedScore}
+                      aria-valuemin="0"
+                      aria-valuemax="100"
+                      aria-label={`Lead score: ${unifiedScore} out of 100`}
+                    ></div>
+                  </div>
+                </>
+              );
+            })()}
           </div>
         </div>
 

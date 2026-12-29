@@ -1332,8 +1332,8 @@
   }
 
   .quick-actions-overlay.overlay-open {
-    display: none !important;
-    /* Completely disabled */
+    display: block !important;
+    background-color: rgba(15, 23, 42, 0.28);
   }
 
   /* Hide open icon button on mobile */

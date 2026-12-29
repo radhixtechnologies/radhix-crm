@@ -8,6 +8,9 @@ import { SelectAllCheckbox, RowCheckbox } from '../../components/common/Selectio
 import useBulkSelect from '../../hooks/useBulkSelect';
 import { runBulkSettled } from '../../utils/bulkActions';
 import Loader from '../../components/common/Loader';
+import PaginationBar from '../../components/common/PaginationBar';
+import useClientPagination from '../../hooks/useClientPagination';
+import { toast } from '../../utils/toast';
 import '../../styles/finance/salary-slip.css';
 import '../../styles/finance/expenses.css';
 
@@ -18,6 +21,7 @@ const SalarySlipList = () => {
   const request = useRef(0);
   const [error, setError] = useState('');
   const [salarySlips, setSalarySlips] = useState([]);
+  const slipPager = useClientPagination(salarySlips, 10);
   const [initialLoading, setInitialLoading] = useState(true);
   const [loading, setLoading] = useState(false);
   const [filters, setFilters] = useState({
@@ -535,7 +539,7 @@ const SalarySlipList = () => {
                       </tr>
                     </thead>
                     <tbody>
-                      {salarySlips.map((slip) => (
+                      {slipPager.pageItems.map((slip) => (
                         <tr
                           key={slip._id}
                           style={{
@@ -640,11 +644,11 @@ const SalarySlipList = () => {
                                       try {
                                         setLoading(true);
                                         await financeService.deleteSalarySlip(slip._id);
-                                        alert('Salary slip deleted successfully');
+                                        toast.success('Salary slip deleted successfully.');
                                         fetchSalarySlips(false);
                                       } catch (error) {
                                         console.error('Error deleting salary slip:', error);
-                                        alert(error.response?.data?.message || 'Failed to delete salary slip');
+                                        toast.error(error.response?.data?.message || 'Failed to delete salary slip.');
                                       } finally {
                                         setLoading(false);
                                       }
@@ -661,6 +665,17 @@ const SalarySlipList = () => {
                       ))}
                     </tbody>
                   </table>
+                )}
+                {!loading && salarySlips.length > 0 && (
+                  <PaginationBar
+                    page={slipPager.page}
+                    limit={slipPager.limit}
+                    total={slipPager.total}
+                    totalPages={slipPager.totalPages}
+                    onPageChange={slipPager.setPage}
+                    onLimitChange={slipPager.setLimit}
+                    itemLabel="salary slips"
+                  />
                 )}
               </div>
             )}

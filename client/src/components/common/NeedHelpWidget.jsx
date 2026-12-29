@@ -57,7 +57,7 @@ export default function NeedHelpWidget() {
           position: fixed;
           right: 16px;
           bottom: 16px;
-          z-index: 885;
+          z-index: 86;
           display: inline-flex;
           align-items: center;
           gap: 6px;
@@ -78,7 +78,7 @@ export default function NeedHelpWidget() {
           background: rgba(15,23,42,0.92); color: #e2e8f0; border-color: #334155;
         }
         @media (max-width: 768px) {
-          .rx-help-float-btn { bottom: 78px; right: 12px; }
+          .rx-help-float-btn { bottom: calc(80px + env(safe-area-inset-bottom, 0px)); right: 12px; padding: 6px 10px; font-size: 11px; }
         }
       `}</style>
 

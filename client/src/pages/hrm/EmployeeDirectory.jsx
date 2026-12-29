@@ -448,7 +448,7 @@ const EmployeeDirectory = () => {
               {employees.filter(e => e.status === 'active').length}
             </div>
             <div style={{ fontSize: '13px', color: '#6b7280', fontWeight: '500' }}>
-              Active
+              Active (this page)
             </div>
           </div>
         </div>
@@ -481,7 +481,7 @@ const EmployeeDirectory = () => {
               {employees.filter(e => e.status === 'inactive' || e.status === 'onboarding').length}
             </div>
             <div style={{ fontSize: '13px', color: '#6b7280', fontWeight: '500' }}>
-              Inactive / Onboarding
+              Inactive / Onboarding (this page)
             </div>
           </div>
         </div>
@@ -514,7 +514,7 @@ const EmployeeDirectory = () => {
               {[...new Set(employees.map(e => e.department).filter(Boolean))].length}
             </div>
             <div style={{ fontSize: '13px', color: '#6b7280', fontWeight: '500' }}>
-              Departments
+              Departments (this page)
             </div>
           </div>
         </div>

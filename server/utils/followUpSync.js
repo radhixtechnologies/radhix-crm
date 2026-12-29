@@ -205,14 +205,23 @@ const recordLeadRemarkAndFollowUp = async ({
 
   let createdFollowUp = null;
   if (parsedDate && createFollowUpTask) {
+    const { end: todayEnd } = getIstDayRange(now);
+    const { start: targetDayStart, end: targetDayEnd } = getIstDayRange(parsedDate);
+
     if (completePreviousPending) {
+      // Only auto-complete past or today's open follow-ups — NEVER mark future/tomorrow follow-ups as completed
       await FollowUp.updateMany(
-        { type: 'lead', relatedId: lead._id, status: { $in: ['pending', 'overdue'] } },
+        {
+          type: 'lead',
+          relatedId: lead._id,
+          status: { $in: ['pending', 'overdue'] },
+          scheduledDate: { $lt: todayEnd },
+        },
         {
           $set: {
             status: 'completed',
             completedAt: now,
-            outcome: cleanContent || 'Rescheduled to next follow-up',
+            ...(cleanContent ? { outcome: cleanContent } : {}),
             updatedAt: now,
           },
         }
@@ -220,18 +229,37 @@ const recordLeadRemarkAndFollowUp = async ({
     }
 
     const assignee = await findEmployeeRecord(assignedTo || lead.assignedTo, user?._id);
-    createdFollowUp = await FollowUp.create({
-      company: effectiveCompanyId,
+    const existingSameSlot = await FollowUp.findOne({
       type: 'lead',
       relatedId: lead._id,
-      title: String(nextFollowUpTitle || '').trim() || `Follow-up: ${lead.name}`,
-      description: cleanContent || (outcome ? `Outcome: ${outcome}` : ''),
-      scheduledDate: parsedDate,
+      status: { $in: ['pending', 'overdue'] },
+      scheduledDate: { $gte: targetDayStart, $lt: targetDayEnd },
       scheduledTime: cleanTime,
-      typeOfFollowUp: mapFollowUpChannel(remarkType),
-      assignedTo: assignee?._id || lead.assignedTo || null,
-      createdBy: user?._id || null,
     });
+
+    if (existingSameSlot) {
+      if (cleanContent) existingSameSlot.description = cleanContent;
+      if (nextFollowUpTitle && String(nextFollowUpTitle).trim()) {
+        existingSameSlot.title = String(nextFollowUpTitle).trim();
+      }
+      if (assignee?._id) existingSameSlot.assignedTo = assignee._id;
+      existingSameSlot.updatedAt = now;
+      await existingSameSlot.save();
+      createdFollowUp = existingSameSlot;
+    } else {
+      createdFollowUp = await FollowUp.create({
+        company: effectiveCompanyId,
+        type: 'lead',
+        relatedId: lead._id,
+        title: String(nextFollowUpTitle || '').trim() || `Follow-up: ${lead.name}`,
+        description: cleanContent || (outcome ? String(outcome).trim() : ''),
+        scheduledDate: parsedDate,
+        scheduledTime: cleanTime,
+        typeOfFollowUp: mapFollowUpChannel(remarkType),
+        assignedTo: assignee?._id || lead.assignedTo || null,
+        createdBy: user?._id || null,
+      });
+    }
   }
 
   return { lead, followUp: createdFollowUp };

@@ -3,12 +3,15 @@ import { useNavigate } from 'react-router-dom';
 import { FiPlus, FiSearch, FiFilter, FiCalendar, FiDollarSign, FiChevronUp, FiChevronDown, FiTarget, FiCheckCircle, FiPause } from 'react-icons/fi';
 import { marketingService } from '../../services/marketingService'; // Make sure this service is created
 import Loader from '../../components/common/Loader';
+import PaginationBar from '../../components/common/PaginationBar';
+import useClientPagination from '../../hooks/useClientPagination';
 import '../../styles/marketing/email-marketing.css';
 import { formatCurrency, formatDate } from '../../utils/format'; // Assuming these utils exist
 
 const CampaignList = () => {
     const navigate = useNavigate();
     const [campaigns, setCampaigns] = useState([]);
+    const campaignPager = useClientPagination(campaigns, 12);
     const [loading, setLoading] = useState(true);
     const [filters, setFilters] = useState({ status: '', type: '', search: '' });
     // Buffered Filter State
@@ -417,7 +420,7 @@ const CampaignList = () => {
                 ) : (
                     <div className="emails-grid">
                         {campaigns.length > 0 ? (
-                            campaigns.map((campaign) => (
+                            campaignPager.pageItems.map((campaign) => (
                                 <div
                                     key={campaign._id}
                                     className="email-card"
@@ -473,6 +476,18 @@ const CampaignList = () => {
                             </div>
                         )}
                     </div>
+                )}
+                {!loading && campaigns.length > 0 && (
+                    <PaginationBar
+                        page={campaignPager.page}
+                        limit={campaignPager.limit}
+                        total={campaignPager.total}
+                        totalPages={campaignPager.totalPages}
+                        onPageChange={campaignPager.setPage}
+                        onLimitChange={campaignPager.setLimit}
+                        pageSizeOptions={[12, 24, 48, 96]}
+                        itemLabel="campaigns"
+                    />
                 )}
             </div>
         </div>

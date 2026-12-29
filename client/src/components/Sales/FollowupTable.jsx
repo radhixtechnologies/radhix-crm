@@ -175,9 +175,9 @@ const FollowupTable = ({
                 const ownerName = getOwnerName(followup);
                 const dueInfo = getDueLabel(followup.scheduledDate, followup.scheduledTime, followup.status);
                 const latestRemarkText =
-                  followup.outcome ||
                   related?.lastRemark?.content ||
                   followup.description ||
+                  followup.outcome ||
                   '';
 
                 return (

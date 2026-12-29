@@ -39,8 +39,10 @@ export default function QuickAccess({ shortcutSlot, modules, accountId, closeSid
   useEffect(() => {
     const show = () => {
       setOpen(true);
-      dialog.current.showModal();
-      search.current.focus();
+      if (dialog.current && !dialog.current.open) {
+        dialog.current.showModal();
+      }
+      search.current?.focus();
     };
     window.addEventListener('open-quick-access', show);
     return () => window.removeEventListener('open-quick-access', show);

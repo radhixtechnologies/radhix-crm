@@ -8,6 +8,8 @@ import useBulkSelect from '../../hooks/useBulkSelect';
 import { runBulkSettled } from '../../utils/bulkActions';
 import Loader from '../../components/common/Loader';
 import Modal from '../../components/common/Modal';
+import PaginationBar from '../../components/common/PaginationBar';
+import useClientPagination from '../../hooks/useClientPagination';
 import './ProductList.css';
 
 const ProductList = () => {
@@ -98,6 +100,8 @@ const ProductList = () => {
         const matchesCategory = !selectedCategory || product.category === selectedCategory;
         return matchesSearch && matchesCategory;
     });
+
+    const productPager = useClientPagination(filteredProducts, 10);
 
     const [bulkProcessing, setBulkProcessing] = useState(false);
     const {
@@ -356,7 +360,7 @@ const ProductList = () => {
                             </tr>
                         </thead>
                         <tbody>
-                            {filteredProducts.map(product => (
+                            {productPager.pageItems.map(product => (
                                 <tr
                                     key={product._id}
                                     className={isLowStock(product) ? 'low-stock-row' : ''}
@@ -427,6 +431,15 @@ const ProductList = () => {
                             ))}
                         </tbody>
                     </table>
+                    <PaginationBar
+                        page={productPager.page}
+                        limit={productPager.limit}
+                        total={productPager.total}
+                        totalPages={productPager.totalPages}
+                        onPageChange={productPager.setPage}
+                        onLimitChange={productPager.setLimit}
+                        itemLabel="products"
+                    />
                 </div>
             )}
 

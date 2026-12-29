@@ -15,6 +15,7 @@ const userSchema = new mongoose.Schema({
   company: { type: mongoose.Schema.Types.ObjectId, ref: 'Company' },
   avatar: { type: String, default: '' },
   isActive: { type: Boolean, default: true },
+  mustChangePassword: { type: Boolean, default: false },
   resetPasswordToken: { type: String, select: false },
   resetPasswordExpire: { type: Date, select: false },
 }, { timestamps: true });

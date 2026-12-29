@@ -17,6 +17,7 @@ import {
 import dayjs from 'dayjs';
 import { formatCurrency, formatDate, formatTime12h } from '../../utils/format';
 import Modal from '../common/Modal';
+import PaginationBar from '../common/PaginationBar';
 import '../../styles/employee/employees.css';
 
 const getLeadFollowUpBadge = (dateVal, timeVal, status) => {
@@ -83,6 +84,7 @@ const LeadTable = ({
   canDelete = true,
   pagination,
   onPageChange,
+  onLimitChange,
   selectedLeads = [],
   onSelectLeads,
 }) => {
@@ -611,26 +613,16 @@ const LeadTable = ({
         </tbody>
       </table>
 
-      {pagination && pagination.pages > 1 && (
-        <div className="pagination" style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '12px', padding: '20px', borderTop: '1px solid var(--border)' }}>
-          <button
-            className="btn btn-sm btn-secondary"
-            disabled={pagination.page === 1}
-            onClick={() => onPageChange(pagination.page - 1)}
-          >
-            Previous
-          </button>
-          <span style={{ fontSize: '14px', color: 'var(--text-muted)' }}>
-            Page {pagination.page} of {pagination.pages}
-          </span>
-          <button
-            className="btn btn-sm btn-secondary"
-            disabled={pagination.page === pagination.pages}
-            onClick={() => onPageChange(pagination.page + 1)}
-          >
-            Next
-          </button>
-        </div>
+      {pagination && pagination.total > 0 && (
+        <PaginationBar
+          page={pagination.page}
+          limit={pagination.limit || 20}
+          total={pagination.total}
+          totalPages={pagination.pages}
+          onPageChange={onPageChange}
+          onLimitChange={onLimitChange}
+          itemLabel="leads"
+        />
       )}
 
       <Modal isOpen={deleteModal.open} onClose={() => setDeleteModal({ open: false, lead: null })} title="Delete Lead">

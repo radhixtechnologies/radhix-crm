@@ -768,6 +768,14 @@ const AppRoutes = () => {
         }
       />
       <Route
+        path="/employees/projects"
+        element={<Navigate to="/projects" replace />}
+      />
+      <Route
+        path="/employees/announcements"
+        element={<Navigate to="/company/announcements" replace />}
+      />
+      <Route
         path="/employees/:id"
         element={
           <ProtectedRoute requiredModule="employee">

@@ -42,11 +42,15 @@ const scoreSingleLead = (lead) => {
   score += srcScore;
   if (srcScore >= 18) reasons.push(`High-intent source (${lead.source})`);
 
-  // 2. Contact completeness
-  if (lead.phone) score += 10;
-  if (lead.email) score += 6;
+  // 2. Contact completeness (only award points for valid phone/email!)
+  const { isValidPhone } = require('../../utils/validators');
+  const hasValidPhone = Boolean(lead.phone) && isValidPhone(lead.phone);
+  const hasValidEmail = Boolean(lead.email) && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(String(lead.email).trim());
+  if (hasValidPhone) score += 10;
+  if (hasValidEmail) score += 6;
   if (lead.company || lead.companyName) score += 4;
-  if (lead.phone && lead.email) reasons.push('Verified phone + email available');
+  if (hasValidPhone && hasValidEmail) reasons.push('Valid phone + email available');
+  else if (lead.phone && !hasValidPhone) reasons.push('Phone format invalid — needs verification');
 
   // 3. Stage momentum
   const statusKey = String(lead.status || 'new').toLowerCase();
