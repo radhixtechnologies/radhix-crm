@@ -3178,8 +3178,8 @@ function App() {
   return (
     <AuthProvider>
       <SidebarProvider>
-        <QuickActionsProvider>
-          <Router>
+        <Router>
+          <QuickActionsProvider>
             <IndustrySuiteProvider>
               <BrandingProvider>
                 <ErrorBoundary>
@@ -3188,8 +3188,8 @@ function App() {
                 {(import.meta.env.DEV || import.meta.env.VITE_SHOW_TESTING_NOTICE === 'true') && <TestingNotice />}
               </BrandingProvider>
             </IndustrySuiteProvider>
-          </Router>
-        </QuickActionsProvider>
+          </QuickActionsProvider>
+        </Router>
       </SidebarProvider>
     </AuthProvider>
   );
