@@ -4,6 +4,7 @@ import { FiSearch, FiTarget, FiTrendingUp, FiCheckCircle, FiClock, FiFilter, FiC
 import { useRef } from 'react';
 import { hrmService } from '../../../services/hrmService';
 import Loader from '../../../components/common/Loader';
+import HrmWorkflowStepper from '../../../components/hrm/HrmWorkflowStepper';
 import '../../../styles/employee/employees.css';
 
 const PerformanceDashboard = () => {
@@ -146,6 +147,7 @@ const PerformanceDashboard = () => {
 
   return (
     <div className="employee-list-page">
+      <HrmWorkflowStepper active="performance" />
       {/* Header Row */}
       <div className="employee-page-header">
         <div className="header-title-group">

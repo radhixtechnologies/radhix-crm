@@ -6,6 +6,7 @@ import Loader from '../../components/common/Loader';
 import AddOldAttendanceModal from '../../components/Employees/AddOldAttendanceModal';
 import { formatDate } from '../../utils/format';
 import dayjs from 'dayjs';
+import HrmWorkflowStepper from '../../components/hrm/HrmWorkflowStepper';
 import '../../styles/employee/attendance.css';
 
 const HRMAttendance = () => {
@@ -315,6 +316,7 @@ const HRMAttendance = () => {
 
     return (
         <div className="attendance-list-page">
+            <HrmWorkflowStepper active="attendance" />
             <div className="hr-period" role="group" aria-label="Attendance period">
                 {[['Today', today], ['Last 7 days', dayjs().subtract(6, 'days').format('YYYY-MM-DD')], ['This month', dayjs().startOf('month').format('YYYY-MM-DD')]].map(([label, start]) =>
                     <button key={label} type="button" aria-pressed={activeFilters.dateFrom === start && activeFilters.dateTo === today}

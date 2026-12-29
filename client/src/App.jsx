@@ -210,6 +210,7 @@ const CalendarView = lazy(() => import('./pages/activities/CalendarView'));
 
 // HRM
 const HRMDashboard = lazy(() => import('./pages/hrm/HRMDashboard'));
+const HrmWorkflowHub = lazy(() => import('./pages/hrm/HrmWorkflowHub'));
 const HRMAttendance = lazy(() => import('./pages/hrm/HRMAttendance'));
 const HRAnalyticsDashboard = lazy(() => import('./pages/hrm/Analytics/HRAnalyticsDashboard'));
 const PolicyCenter = lazy(() => import('./pages/hrm/Policies/PolicyCenter'));
@@ -1805,6 +1806,16 @@ const AppRoutes = () => {
           <ProtectedRoute>
             <Layout>
               <SalesWorkflowHub />
+            </Layout>
+          </ProtectedRoute>
+        }
+      />
+      <Route
+        path="/hrm/workflow"
+        element={
+          <ProtectedRoute requiredModule="hrm">
+            <Layout>
+              <HrmWorkflowHub />
             </Layout>
           </ProtectedRoute>
         }

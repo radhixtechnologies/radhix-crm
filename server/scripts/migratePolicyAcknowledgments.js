@@ -1,102 +1,65 @@
 const mongoose = require('mongoose');
 const Policy = require('../models/Policy');
-const PolicyAcknowledgment = require('../models/PolicyAcknowledgment');
 
 /**
- * Migration Script: Migrate Policy Acknowledgments
- * 
- * This script migrates embedded acknowledgments from the old Policy model
- * to the new PolicyAcknowledgment collection.
- * 
- * Run this script once after deploying the new policy models.
+ * Normalizes legacy `acknowledgements` (British spelling) entries onto the
+ * embedded `Policy.acknowledgments` array defined in `server/models/Policy.js`.
  */
-
 async function migratePolicyAcknowledgments() {
     try {
-        console.log('Starting policy acknowledgment migration...\n');
+        console.log('Checking legacy policy acknowledgements...\n');
 
-        // Connect to database if not already connected
         if (mongoose.connection.readyState === 0) {
-            const dbUri = process.env.MONGO_URI || 'mongodb://localhost:27017/crm';
+            const dbUri = process.env.MONGODB_URI || process.env.MONGO_URI || 'mongodb://localhost:27017/crm';
             await mongoose.connect(dbUri);
             console.log('Connected to database');
         }
 
-        // Find all policies with embedded acknowledgments
-        const policies = await Policy.find({
-            acknowledgements: { $exists: true, $ne: [] }
-        });
-
-        console.log(`Found ${policies.length} policies with acknowledgments\n`);
+        const policies = await Policy.collection.find({
+            acknowledgements: { $exists: true, $ne: [] },
+        }).toArray();
 
         let totalMigrated = 0;
         let totalSkipped = 0;
         let errors = 0;
 
         for (const policy of policies) {
-            console.log(`\nProcessing policy: ${policy.title} (v${policy.version})`);
-            console.log(`  - ${policy.acknowledgements.length} acknowledgments to migrate`);
+            const existingIds = new Set(
+                (policy.acknowledgments || []).map((a) => (a.employee ? String(a.employee) : ''))
+            );
+            const toAdd = [];
 
-            for (const ack of policy.acknowledgements) {
+            for (const ack of policy.acknowledgements || []) {
+                const empKey = ack.employee ? String(ack.employee) : '';
+                if (!empKey || existingIds.has(empKey)) {
+                    totalSkipped++;
+                    continue;
+                }
+                toAdd.push({
+                    employee: ack.employee,
+                    user: ack.user || undefined,
+                    comments: ack.comments || '',
+                    acknowledgedAt: ack.acknowledgedAt || new Date(),
+                });
+                existingIds.add(empKey);
+                totalMigrated++;
+            }
+
+            if (toAdd.length > 0) {
                 try {
-                    // Check if acknowledgment already exists in new collection
-                    const existing = await PolicyAcknowledgment.findOne({
-                        policy: policy._id,
-                        policyVersion: policy.versionNumber || 1,
-                        employee: ack.employee,
-                    });
-
-                    if (existing) {
-                        console.log(`  - Skipped: Acknowledgment already exists for employee ${ack.employee}`);
-                        totalSkipped++;
-                        continue;
-                    }
-
-                    // Create new acknowledgment record
-                    await PolicyAcknowledgment.create({
-                        policy: policy._id,
-                        policyVersion: policy.versionNumber || 1,
-                        policyTitle: policy.title,
-                        employee: ack.employee,
-                        acknowledgedAt: ack.acknowledgedAt || new Date(),
-                        ipAddress: ack.ipAddress || '',
-                        userAgent: ack.userAgent || '',
-                        status: 'acknowledged',
-                    });
-
-                    totalMigrated++;
-                    console.log(`  ✓ Migrated acknowledgment for employee ${ack.employee}`);
-                } catch (error) {
+                    await Policy.updateOne(
+                        { _id: policy._id },
+                        { $push: { acknowledgments: { $each: toAdd } } }
+                    );
+                } catch (err) {
                     errors++;
-                    console.error(`  ✗ Error migrating acknowledgment: ${error.message}`);
+                    console.error(`Error updating policy ${policy._id}: ${err.message}`);
                 }
             }
         }
 
-        console.log('\n' + '='.repeat(60));
-        console.log('Migration Summary:');
-        console.log('='.repeat(60));
-        console.log(`Total acknowledgments migrated: ${totalMigrated}`);
-        console.log(`Total acknowledgments skipped: ${totalSkipped}`);
-        console.log(`Total errors: ${errors}`);
-        console.log('='.repeat(60));
-
-        if (errors === 0) {
-            console.log('\n✓ Migration completed successfully!');
-            console.log('\nNext steps:');
-            console.log('1. Verify the migrated data in PolicyAcknowledgment collection');
-            console.log('2. Test policy acknowledgment functionality');
-            console.log('3. Once verified, you can optionally remove the acknowledgements field from Policy documents');
-        } else {
-            console.log('\n⚠ Migration completed with errors. Please review the errors above.');
-        }
-
-        return {
-            success: errors === 0,
-            totalMigrated,
-            totalSkipped,
-            errors,
-        };
+        console.log(JSON.stringify({ success: errors === 0, policiesChecked: policies.length, totalMigrated, totalSkipped, errors }, null, 2));
+        return { success: errors === 0, totalMigrated, totalSkipped, errors };
     } catch (error) {
         console.error('Migration failed:', error);
         throw error;

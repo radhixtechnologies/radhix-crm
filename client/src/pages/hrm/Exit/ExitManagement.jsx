@@ -8,6 +8,7 @@ import { useAuth } from '../../../context/AuthContext';
 import Loader from '../../../components/common/Loader';
 import Modal from '../../../components/common/Modal';
 import { formatDate } from '../../../utils/format';
+import HrmWorkflowStepper from '../../../components/hrm/HrmWorkflowStepper';
 import '../../../styles/employee/timesheets.css';
 
 const ExitManagement = () => {
@@ -240,6 +241,7 @@ const ExitManagement = () => {
 
     return (
         <div className="timesheets-list-page">
+            <HrmWorkflowStepper active="exit" />
             {/* Header Row */}
             <div className="timesheets-page-header">
                 <div className="header-title-group">

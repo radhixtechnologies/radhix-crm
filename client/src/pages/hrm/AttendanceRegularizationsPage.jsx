@@ -5,6 +5,7 @@ import { toast } from '../../utils/toast';
 import { formatDate } from '../../utils/format';
 import { useAuth } from '../../context/AuthContext';
 import Modal from '../../components/common/Modal';
+import HrmWorkflowStepper from '../../components/hrm/HrmWorkflowStepper';
 import '../../styles/pro-suite.css';
 
 export default function AttendanceRegularizationsPage() {
@@ -71,6 +72,7 @@ export default function AttendanceRegularizationsPage() {
 
   return (
     <div className="pro-page">
+      <HrmWorkflowStepper active="attendance" />
       <div className="pro-hero">
         <div>
           <h1 className="pro-hero-title">Attendance Regularisation</h1>

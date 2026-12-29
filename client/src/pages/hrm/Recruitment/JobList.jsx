@@ -8,6 +8,7 @@ import { SelectAllCheckbox, RowCheckbox } from '../../../components/common/Selec
 import BulkActionBar from '../../../components/common/BulkActionBar';
 import { useBulkSelect } from '../../../hooks/useBulkSelect';
 import { runBulkSettled } from '../../../utils/bulkActions';
+import HrmWorkflowStepper from '../../../components/hrm/HrmWorkflowStepper';
 import '../../../styles/employee/employees.css';
 
 const JobList = () => {
@@ -208,6 +209,7 @@ const JobList = () => {
 
   return (
     <div className="employee-list-page">
+      <HrmWorkflowStepper active="hiring" />
       {/* Header Row */}
       <div className="employee-page-header">
         <div className="header-title-group">

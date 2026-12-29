@@ -35,6 +35,7 @@ import useBulkSelect from '../../hooks/useBulkSelect';
 import { runBulkSettled } from '../../utils/bulkActions';
 import Loader from '../../components/common/Loader';
 import { formatDate } from '../../utils/format';
+import HrmWorkflowStepper from '../../components/hrm/HrmWorkflowStepper';
 import '../../styles/employee/employees.css';
 
 const EmployeeDirectory = () => {
@@ -305,6 +306,7 @@ const EmployeeDirectory = () => {
 
   return (
     <div className="employee-list-page">
+      <HrmWorkflowStepper active="employees" />
       {/* Header Row */}
       <div className="employee-page-header">
         <div className="header-title-group">

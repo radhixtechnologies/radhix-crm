@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import dayjs from 'dayjs';
-import '../../styles/attendance.css';
+import '../../styles/employee/attendance.css';
 
 const AttendanceCalendar = ({ attendance }) => {
   const [currentMonth, setCurrentMonth] = useState(dayjs());

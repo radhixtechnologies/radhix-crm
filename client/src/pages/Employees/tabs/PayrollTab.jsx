@@ -1,5 +1,5 @@
 import { formatCurrency } from '../../../utils/format';
-import '../../../styles/payroll.css';
+import '../../../styles/finance/payroll.css';
 
 const PayrollTab = ({ employee }) => {
   return (

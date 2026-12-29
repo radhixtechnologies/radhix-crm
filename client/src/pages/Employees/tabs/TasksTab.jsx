@@ -1,7 +1,6 @@
 import { useCallback, useState, useEffect } from 'react';
 import { employeeService } from '../../../services/employeeService';
 
-import TaskBoard from '../../../components/Employees/TaskBoard';
 import '../../../styles/forms.css';
 
 const TasksTab = ({ employeeId }) => {
@@ -38,7 +37,34 @@ const TasksTab = ({ employeeId }) => {
       <div className="card">
         <h3 className="card-title">Assigned Tasks</h3>
         {tasks.length > 0 ? (
-          <TaskBoard tasks={tasks} />
+          <div style={{ display: 'grid', gap: '10px' }}>
+            {tasks.map((task) => (
+              <div
+                key={task._id}
+                style={{
+                  padding: '12px 14px',
+                  border: '1px solid var(--border, #e2e8f0)',
+                  borderRadius: '10px',
+                  display: 'flex',
+                  justifyContent: 'space-between',
+                  alignItems: 'center',
+                  gap: '12px',
+                }}
+              >
+                <div>
+                  <div style={{ fontWeight: 600, color: 'var(--text-primary, #0f172a)' }}>{task.title || 'Untitled task'}</div>
+                  {task.description && (
+                    <div style={{ fontSize: '12.5px', color: 'var(--text-secondary, #64748b)', marginTop: '2px' }}>
+                      {task.description}
+                    </div>
+                  )}
+                </div>
+                <span style={{ fontSize: '12px', fontWeight: 600, textTransform: 'capitalize', color: 'var(--primary-color, #4f46e5)' }}>
+                  {task.status || 'pending'}
+                </span>
+              </div>
+            ))}
+          </div>
         ) : (
           <div style={{ textAlign: 'center', padding: '40px', color: 'var(--text-secondary)' }}>
             No tasks assigned

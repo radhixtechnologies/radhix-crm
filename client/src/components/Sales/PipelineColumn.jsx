@@ -2,21 +2,24 @@ import { useState } from 'react';
 import DealCard from './DealCard';
 import '../../styles/sales/pipeline.css';
 
-// Utility function to format large numbers
-const formatLargeNumber = (num) => {
-  if (num >= 1000000000) {
-    return (num / 1000000000).toFixed(1) + 'B';
-  }
-  if (num >= 1000000) {
-    return (num / 1000000).toFixed(1) + 'M';
-  }
-  if (num >= 1000) {
-    return (num / 1000).toFixed(1) + 'K';
-  }
-  return num.toFixed(0);
+// Indian compact currency format (K / L / Cr) — no US M/B mixing
+const formatCompactINR = (num) => {
+  const n = Number(num) || 0;
+  if (n >= 10000000) return `${(n / 10000000).toFixed(n >= 100000000 ? 0 : 1).replace(/\.0$/, '')}Cr`;
+  if (n >= 100000) return `${(n / 100000).toFixed(n >= 1000000 ? 1 : 1).replace(/\.0$/, '')}L`;
+  if (n >= 1000) return `${(n / 1000).toFixed(1).replace(/\.0$/, '')}K`;
+  return n.toFixed(0);
 };
 
-const PipelineColumn = ({ stage, deals, onDragOver, onDrop, onDealClick }) => {
+const PipelineColumn = ({
+  stage,
+  stages = [],
+  deals = [],
+  onDragOver,
+  onDrop,
+  onStageChange,
+  onDealClick,
+}) => {
   const [isDragging, setIsDragging] = useState(false);
 
   const handleDragOver = (e) => {
@@ -39,7 +42,7 @@ const PipelineColumn = ({ stage, deals, onDragOver, onDrop, onDealClick }) => {
     }
   };
 
-  const totalValue = deals.reduce((sum, deal) => sum + (deal.value || 0), 0);
+  const totalValue = deals.reduce((sum, deal) => sum + (Number(deal.value) || 0), 0);
 
   return (
     <div
@@ -47,27 +50,37 @@ const PipelineColumn = ({ stage, deals, onDragOver, onDrop, onDealClick }) => {
       onDragOver={handleDragOver}
       onDragLeave={handleDragLeave}
       onDrop={handleDrop}
-      style={{ '--stage-color': stage.color }}
+      style={{ '--stage-color': stage.color || '#6366f1' }}
     >
       <div className="column-header">
         <div className="column-header-top">
-          <h3 className="column-title">{stage.name}</h3>
+          <div className="column-title-wrap">
+            <span className="column-stage-dot" aria-hidden="true" />
+            <h3 className="column-title">{stage.name}</h3>
+          </div>
           <span className="deal-count-badge">{deals.length}</span>
         </div>
         <div className="column-total">
-          {'\u20B9'}{formatLargeNumber(totalValue)}
+          {'\u20B9'}{formatCompactINR(totalValue)}
         </div>
       </div>
+
       <div className="deals-container">
         {deals.length > 0 ? (
           deals.map((deal) => (
-            <DealCard key={deal._id} deal={deal} onClick={() => onDealClick(deal._id)} />
+            <DealCard
+              key={deal._id}
+              deal={deal}
+              stage={stage}
+              stages={stages}
+              onStageChange={onStageChange}
+              onClick={() => onDealClick(deal._id)}
+            />
           ))
         ) : (
           <div className="empty-column">
-            <div className="empty-icon">📋</div>
-            <div className="empty-title">No deals yet</div>
-            <div className="empty-subtitle">Drag a deal here</div>
+            <div className="empty-title">No deals</div>
+            <div className="empty-subtitle">Drop card here or use Move</div>
           </div>
         )}
       </div>
@@ -76,4 +89,3 @@ const PipelineColumn = ({ stage, deals, onDragOver, onDrop, onDealClick }) => {
 };
 
 export default PipelineColumn;
-

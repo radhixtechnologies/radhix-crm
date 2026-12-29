@@ -9,6 +9,7 @@ import { runBulkSettled } from '../../utils/bulkActions';
 import Loader from '../../components/common/Loader';
 import { formatDate } from '../../utils/format';
 import 'dayjs';
+import HrmWorkflowStepper from '../../components/hrm/HrmWorkflowStepper';
 import '../../styles/employee/leaves.css';
 
 const HRMLeaves = () => {
@@ -216,6 +217,7 @@ const HRMLeaves = () => {
 
     return (
         <div className="leaves-list-page">
+            <HrmWorkflowStepper active="leaves" />
             {notice && <p className="hr-feedback" role="status">{notice}</p>}
             <div className="leaves-page-header">
                 <div className="header-title-group">

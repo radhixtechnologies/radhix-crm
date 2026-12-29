@@ -4,6 +4,7 @@ import { FiUserPlus, FiCheckSquare, FiList, FiLayout, FiSearch } from 'react-ico
 import { employeeService } from '../../../services/employeeService';
 import { formatDate } from '../../../utils/format';
 import { toast } from '../../../utils/toast';
+import HrmWorkflowStepper from '../../../components/hrm/HrmWorkflowStepper';
 import '../../../styles/pro-suite.css';
 
 export default function OnboardingIndex() {
@@ -37,6 +38,7 @@ export default function OnboardingIndex() {
 
   return (
     <div className="pro-page">
+      <HrmWorkflowStepper active="onboarding" />
       <div className="pro-hero">
         <div>
           <h1 className="pro-hero-title">Employee Onboarding Hub</h1>
